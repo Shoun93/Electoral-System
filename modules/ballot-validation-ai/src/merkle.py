@@ -1,21 +1,34 @@
 """
-Cây Merkle cho một lô phiếu. Cùng quy tắc với modules/blockchain-ledger/chaincode/ballot/merkle/merkle.go:
-lá = SHA-256 (hex); số lá lẻ thì nhân đôi lá cuối; cặp (a,b) → SHA-256(a||b); rỗng → SHA-256("").
+Cây Merkle cho một lô phiếu. v2 — domain-separated, không nhân đôi lá lẻ.
+Phải khớp với modules/blockchain-ledger/chaincode/ballot/merkle/merkle.go:
+  leaf = SHA-256(0x00 || commitment_32byte)
+  node = SHA-256(0x01 || left || right)
+  số nút lẻ ở một tầng: nút cuối đẩy lên tầng sau, không băm lại, không nhân đôi.
+  không có lá nào: lỗi (lô rỗng dùng cơ chế xác nhận riêng, không qua Merkle).
+Lá là commitment hex (SHA-256) của từng phiếu, không phải bản ghi phiếu thô
+(tránh lỗi ký tự phân cách "|" trong chuỗi trước đây).
 """
 import hashlib
 
+LEAF_TAG = b"\x00"
+NODE_TAG = b"\x01"
 
-def leaf_hash(ballot_id, pred, conf, image_sha256):
-    """Lá của một phiếu: băm bản ghi có thứ tự cố định."""
-    return hashlib.sha256(f"{ballot_id}|{pred}|{conf:.4f}|{image_sha256}".encode("utf-8")).hexdigest()
+
+def _leaf(commit_hex):
+    return hashlib.sha256(LEAF_TAG + bytes.fromhex(commit_hex)).digest()
 
 
 def root(leaves_hex):
     if not leaves_hex:
-        return hashlib.sha256(b"").hexdigest()
-    level = [bytes.fromhex(h) for h in leaves_hex]
+        raise ValueError("danh sách lá rỗng: lô rỗng phải dùng cơ chế xác nhận riêng, không qua Merkle")
+    level = [_leaf(h) for h in leaves_hex]
     while len(level) > 1:
-        if len(level) % 2:
-            level.append(level[-1])
-        level = [hashlib.sha256(level[i] + level[i + 1]).digest() for i in range(0, len(level), 2)]
+        nxt = []
+        i = 0
+        while i + 1 < len(level):
+            nxt.append(hashlib.sha256(NODE_TAG + level[i] + level[i + 1]).digest())
+            i += 2
+        if i < len(level):
+            nxt.append(level[i])
+        level = nxt
     return level[0].hex()

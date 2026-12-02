@@ -1,5 +1,6 @@
 // Chaincode ghi kết quả phân loại phiếu lên sổ cái Hyperledger Fabric.
-// CHƯA KIỂM THỬ: cần chạy trên mạng Fabric thật (xem network/deploy.sh). Chỉ đã kiểm tra cú pháp (gofmt).
+// CHƯA KIỂM THỬ: cần chạy trên mạng Fabric thật (xem network/deploy.sh). Chỉ đã kiểm tra cú pháp (gofmt)
+// và go test với stub giả trong CI.
 package main
 
 import (
@@ -15,26 +16,54 @@ import (
 )
 
 const (
-	mspCommission    = "Org1MSP"              // Org1: ban tổ chức bầu cử, đăng ký mô hình
-	mspCountingBoard = "Org2MSP"              // Org2: tổ kiểm phiếu, ghi kết quả
-	mspSupervisor    = "Org3MSP"              // Org3: giám sát, chỉ đọc + kiểm chứng
-	privateColl      = "CountingBoardPrivate" // collection riêng, xem collections.json
-	saltSize         = 32                     // byte ngẫu nhiên do client sinh, chống dò serial từ băm công khai
+	mspCommission    = "Org1MSP"       // Org1: ban tổ chức bầu cử, đăng ký mô hình
+	mspCountingBoard = "Org2MSP"       // Org2: tổ kiểm phiếu, ghi kết quả + đóng lô
+	mspSupervisor    = "Org3MSP"       // Org3: giám sát, khóa expected set + xác minh
+	privateColl      = "BallotPrivate" // collection riêng, xem collections.json
+
+	roleCountingOfficer = "counting_officer" // thuộc tính (attribute) định danh Fabric CA, không phải MSP
+	roleSupervisor      = "supervisor"
+
+	saltSize     = 32 // byte ngẫu nhiên do client sinh, bảo vệ commit khỏi bị dò ngược
+	pseudoIDSize = 16 // byte -> 32 ký tự hex, thay cho tên file làm định danh công khai của phiếu
+
+	setOpen   = "OPEN"
+	setLocked = "LOCKED"
 )
 
-type BallotRecord struct {
-	BallotID    string `json:"ballotId"`
-	Pred        string `json:"pred"`
-	Conf        string `json:"conf"`
-	ImageSHA256 string `json:"imageSha256"`
-	Recorder    string `json:"recorder"`
+// BallotCommitRecord: PUBLIC. Chỉ chứa cam kết, không chứa pred/conf/imageSha256/ballotID gốc.
+type BallotCommitRecord struct {
+	Commit   string `json:"commit"`
+	Recorder string `json:"recorder"`
 }
 
+// BallotPrivateRecord: PRIVATE (collection BallotPrivate). Bản ghi đầy đủ của một phiếu.
+type BallotPrivateRecord struct {
+	PseudoID    string `json:"pseudoId"`
+	Pred        string `json:"pred"`
+	Conf        string `json:"conf"` // định dạng %.4f cố định, dùng lại nguyên văn khi tái tính commit
+	ImageSHA256 string `json:"imageSha256"`
+	CommitSalt  string `json:"commitSalt"` // hex, lưu riêng để tái tính commit khi xác minh
+}
+
+// ExpectedSetRecord: tập phiếu dự kiến của một lô (PM-04). Refs là danh sách commitment hex.
+type ExpectedSetRecord struct {
+	SetID    string   `json:"setId"`
+	Refs     []string `json:"refs"`
+	Status   string   `json:"status"` // OPEN -> LOCKED
+	Attested bool     `json:"attestedEmpty"`
+	Recorder string   `json:"recorder"`
+}
+
+// BatchRecord: lô đã đóng. Root/Count do chaincode tự tính từ expected set đã khóa,
+// không nhận root/count từ client (PM-04).
 type BatchRecord struct {
 	BatchID  string `json:"batchId"`
-	Root     string `json:"root"`
+	SetID    string `json:"setId"`
+	Root     string `json:"root"` // rỗng nếu lô là lô rỗng đã được xác nhận (AttestEmptySet)
 	Count    int    `json:"count"`
 	Recorder string `json:"recorder"`
+	Status   string `json:"status"`
 }
 
 type BallotChaincode struct {
@@ -55,17 +84,45 @@ func requireMSP(ctx contractapi.TransactionContextInterface, allowed ...string) 
 	return "", fmt.Errorf("MSP %s không được phép thực hiện thao tác này", id)
 }
 
+// requireRole kiểm tra thuộc tính nghiệp vụ (role) của danh tính, tách biệt với MSP:
+// hai danh tính cùng một MSP có thể có role nghiệp vụ khác nhau (PM-01).
+func requireRole(ctx contractapi.TransactionContextInterface, role string) error {
+	v, found, err := ctx.GetClientIdentity().GetAttributeValue("role")
+	if err != nil {
+		return err
+	}
+	if !found || v != role {
+		return fmt.Errorf("role %q không được phép thực hiện thao tác này (cần %q)", v, role)
+	}
+	return nil
+}
+
+// requireMSPRole kết hợp hai điều kiện: tổ chức VÀ vai trò nghiệp vụ.
+func requireMSPRole(ctx contractapi.TransactionContextInterface, msp, role string) (string, error) {
+	id, err := requireMSP(ctx, msp)
+	if err != nil {
+		return "", err
+	}
+	if err := requireRole(ctx, role); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 // validPred: nhãn pipeline được phép ghi (khớp configs/config.yaml, thêm PENDING_REVIEW).
 var validPred = map[string]bool{"valid": true, "blank": true, "erased": true, "wrong_mark": true,
 	"multi_mark": true, "PENDING_REVIEW": true}
 
-// requireSHA256 kiểm tra chuỗi là mã băm SHA-256 dạng hex.
-func requireSHA256(name, v string) error {
-	if b, err := hex.DecodeString(v); err != nil || len(b) != sha256.Size {
-		return fmt.Errorf("%s phải là SHA-256 hex", name)
+// requireHex kiểm tra chuỗi là hex đúng số byte.
+func requireHex(name, v string, nbytes int) error {
+	b, err := hex.DecodeString(v)
+	if err != nil || len(b) != nbytes {
+		return fmt.Errorf("%s phải là hex %d byte", name, nbytes)
 	}
 	return nil
 }
+
+func requireSHA256(name, v string) error { return requireHex(name, v, sha256.Size) }
 
 // putNew ghi một khóa MỘT LẦN: không ghi đè, để bản ghi không thể bị sửa sau khi đã commit.
 func putNew(ctx contractapi.TransactionContextInterface, key string, v interface{}) error {
@@ -83,6 +140,35 @@ func putNew(ctx contractapi.TransactionContextInterface, key string, v interface
 	return ctx.GetStub().PutState(key, b)
 }
 
+// putNewPrivate: tương tự putNew nhưng cho private data (chống ghi đè pseudoID bị tái sử dụng).
+func putNewPrivate(ctx contractapi.TransactionContextInterface, coll, key string, v interface{}) error {
+	existing, err := ctx.GetStub().GetPrivateData(coll, key)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return fmt.Errorf("khóa private %s đã tồn tại, không ghi đè", key)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return ctx.GetStub().PutPrivateData(coll, key, b)
+}
+
+// canonicalBallot: thứ tự trường cố định, dùng để tính commit. Phải khớp
+// modules/ballot-validation-ai/src/commitment.py (hàm canonical). pseudoID/imageSHA là hex,
+// pred thuộc tập đóng validPred, conf định dạng %.4f cố định — không trường nào chứa '|',
+// nên không có nhập nhằng phân cách.
+func canonicalBallot(pseudoID, pred string, conf float64, imageSHA string) []byte {
+	return []byte(fmt.Sprintf("%s|%s|%.4f|%s", pseudoID, pred, conf, imageSHA))
+}
+
+func computeCommit(salt []byte, pseudoID, pred string, conf float64, imageSHA string) string {
+	h := sha256.Sum256(append(append([]byte{}, salt...), canonicalBallot(pseudoID, pred, conf, imageSHA)...))
+	return hex.EncodeToString(h[:])
+}
+
 func (c *BallotChaincode) RecordModelAnchor(ctx contractapi.TransactionContextInterface, modelSHA, manifestSHA string) error {
 	msp, err := requireMSP(ctx, mspCommission)
 	if err != nil {
@@ -97,56 +183,283 @@ func (c *BallotChaincode) RecordModelAnchor(ctx contractapi.TransactionContextIn
 	return putNew(ctx, "model:"+modelSHA, map[string]string{"modelSha256": modelSHA, "manifestSha256": manifestSHA, "recorder": msp})
 }
 
-func (c *BallotChaincode) RecordBallot(ctx contractapi.TransactionContextInterface, ballotID, pred, conf, imageSHA string) error {
-	msp, err := requireMSP(ctx, mspCountingBoard)
+// RecordBallot ghi một phiếu: public state chỉ nhận "commit" (cam kết), bản ghi đầy đủ
+// (pred/conf/imageSha256/salt) đi qua transient và chỉ vào private collection (WP-01).
+// pseudoID thay cho tên file làm định danh công khai — client tự sinh, không liên quan tới file/cử tri.
+func (c *BallotChaincode) RecordBallot(ctx contractapi.TransactionContextInterface, pseudoID, commit string) error {
+	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
 	if err != nil {
 		return err
 	}
-	if ballotID == "" || !validPred[pred] {
-		return fmt.Errorf("ballotID rỗng hoặc nhãn %q không hợp lệ", pred)
-	}
-	// So sánh dạng này loại cả NaN.
-	if v, err := strconv.ParseFloat(conf, 64); err != nil || !(v >= 0 && v <= 1) {
-		return fmt.Errorf("conf %q phải là số trong [0,1]", conf)
-	}
-	if err := requireSHA256("imageSHA", imageSHA); err != nil {
+	if err := requireHex("pseudoID", pseudoID, pseudoIDSize); err != nil {
 		return err
 	}
-	return putNew(ctx, "ballot:"+ballotID, BallotRecord{ballotID, pred, conf, imageSHA, msp})
+	if err := requireSHA256("commit", commit); err != nil {
+		return err
+	}
+	transient, err := ctx.GetStub().GetTransient()
+	if err != nil {
+		return err
+	}
+	salt := transient["salt"]
+	if len(salt) != saltSize {
+		return fmt.Errorf("transient 'salt' phải dài đúng %d byte", saltSize)
+	}
+	recordJSON, ok := transient["record"]
+	if !ok {
+		return fmt.Errorf("thiếu transient 'record'")
+	}
+	var rec struct {
+		Pred        string `json:"pred"`
+		Conf        string `json:"conf"`
+		ImageSha256 string `json:"imageSha256"`
+	}
+	if err := json.Unmarshal(recordJSON, &rec); err != nil {
+		return err
+	}
+	if !validPred[rec.Pred] {
+		return fmt.Errorf("nhãn %q không hợp lệ", rec.Pred)
+	}
+	confF, err := strconv.ParseFloat(rec.Conf, 64)
+	if err != nil || !(confF >= 0 && confF <= 1) {
+		return fmt.Errorf("conf %q phải là số trong [0,1]", rec.Conf)
+	}
+	if err := requireSHA256("imageSha256", rec.ImageSha256); err != nil {
+		return err
+	}
+	if computeCommit(salt, pseudoID, rec.Pred, confF, rec.ImageSha256) != commit {
+		return fmt.Errorf("commit không khớp với bản ghi private đi kèm")
+	}
+	if err := putNew(ctx, "ballotcommit:"+commit, BallotCommitRecord{commit, msp}); err != nil {
+		return err
+	}
+	priv := BallotPrivateRecord{pseudoID, rec.Pred, fmt.Sprintf("%.4f", confF), rec.ImageSha256, hex.EncodeToString(salt)}
+	return putNewPrivate(ctx, privateColl, "ballotpriv:"+pseudoID, priv)
 }
 
-func (c *BallotChaincode) GetBallot(ctx contractapi.TransactionContextInterface, ballotID string) (*BallotRecord, error) {
-	b, err := ctx.GetStub().GetState("ballot:" + ballotID)
+// GetBallotCommit: đọc công khai — chỉ trả về cam kết, không có pred/conf/imageSha256.
+func (c *BallotChaincode) GetBallotCommit(ctx contractapi.TransactionContextInterface, commit string) (*BallotCommitRecord, error) {
+	b, err := ctx.GetStub().GetState("ballotcommit:" + commit)
 	if err != nil {
 		return nil, err
 	}
 	if b == nil {
-		return nil, fmt.Errorf("không có phiếu %s", ballotID)
+		return nil, fmt.Errorf("không có commit %s", commit)
 	}
-	var r BallotRecord
+	var r BallotCommitRecord
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
 	return &r, nil
 }
 
-// CommitBatch ghi gốc Merkle của một lô phiếu.
-func (c *BallotChaincode) CommitBatch(ctx contractapi.TransactionContextInterface, batchID, root string, count int) error {
-	msp, err := requireMSP(ctx, mspCountingBoard)
+// VerifyBallot: thành viên private collection (kiểm phiếu hoặc giám sát) đọc bản ghi private,
+// tái tính commit và đối chiếu với cam kết công khai.
+func (c *BallotChaincode) VerifyBallot(ctx contractapi.TransactionContextInterface, pseudoID string) (bool, error) {
+	msp, err := ctx.GetClientIdentity().GetMSPID()
+	if err != nil {
+		return false, err
+	}
+	role, found, err := ctx.GetClientIdentity().GetAttributeValue("role")
+	if err != nil {
+		return false, err
+	}
+	allowed := (msp == mspCountingBoard && found && role == roleCountingOfficer) ||
+		(msp == mspSupervisor && found && role == roleSupervisor)
+	if !allowed {
+		return false, fmt.Errorf("MSP/role %s/%s không được phép xác minh phiếu", msp, role)
+	}
+	priv, err := ctx.GetStub().GetPrivateData(privateColl, "ballotpriv:"+pseudoID)
+	if err != nil {
+		return false, err
+	}
+	if priv == nil {
+		return false, fmt.Errorf("không đọc được private data của %s", pseudoID)
+	}
+	var rec BallotPrivateRecord
+	if err := json.Unmarshal(priv, &rec); err != nil {
+		return false, err
+	}
+	salt, err := hex.DecodeString(rec.CommitSalt)
+	if err != nil {
+		return false, err
+	}
+	confF, err := strconv.ParseFloat(rec.Conf, 64)
+	if err != nil {
+		return false, err
+	}
+	commit := computeCommit(salt, pseudoID, rec.Pred, confF, rec.ImageSHA256)
+	pub, err := ctx.GetStub().GetState("ballotcommit:" + commit)
+	if err != nil {
+		return false, err
+	}
+	return pub != nil, nil
+}
+
+// RegisterExpectedBallots: counting officer đăng ký (có thể nhiều lần, cộng dồn) danh sách
+// commitment dự kiến thuộc một lô, trước khi lô được khóa (PM-04).
+func (c *BallotChaincode) RegisterExpectedBallots(ctx contractapi.TransactionContextInterface, setID, refsJSON string) error {
+	if _, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer); err != nil {
+		return err
+	}
+	if setID == "" {
+		return fmt.Errorf("setID rỗng")
+	}
+	var refs []string
+	if err := json.Unmarshal([]byte(refsJSON), &refs); err != nil {
+		return err
+	}
+	if len(refs) == 0 {
+		return fmt.Errorf("refs rỗng: lô không có phiếu phải dùng AttestEmptySet")
+	}
+	for _, r := range refs {
+		if err := requireSHA256("ref", r); err != nil {
+			return err
+		}
+	}
+	key := "expectedset:" + setID
+	b, err := ctx.GetStub().GetState(key)
 	if err != nil {
 		return err
 	}
-	if batchID == "" || count <= 0 {
-		return fmt.Errorf("batchID rỗng hoặc count %d không dương", count)
+	var rec ExpectedSetRecord
+	seen := map[string]bool{}
+	if b != nil {
+		if err := json.Unmarshal(b, &rec); err != nil {
+			return err
+		}
+		if rec.Status != setOpen {
+			return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
+		}
+		for _, r := range rec.Refs {
+			seen[r] = true
+		}
+	} else {
+		rec = ExpectedSetRecord{SetID: setID, Status: setOpen}
 	}
-	if err := requireSHA256("root", root); err != nil {
+	for _, r := range refs {
+		if seen[r] {
+			return fmt.Errorf("ref %s trùng lặp trong tập %s", r, setID)
+		}
+		seen[r] = true
+		rec.Refs = append(rec.Refs, r)
+	}
+	b2, err := json.Marshal(rec)
+	if err != nil {
 		return err
 	}
-	return putNew(ctx, "batch:"+batchID, BatchRecord{batchID, root, count, msp})
+	return ctx.GetStub().PutState(key, b2)
 }
 
-// VerifyBatch tính lại gốc Merkle từ danh sách lá (JSON mảng hex) và so với gốc đã commit.
-func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterface, batchID, leavesJSON string) (bool, error) {
+// LockExpectedSet: giám sát (Org3, role supervisor) khóa tập — sau khi khóa, refs bất biến.
+func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInterface, setID string) error {
+	if _, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor); err != nil {
+		return err
+	}
+	key := "expectedset:" + setID
+	b, err := ctx.GetStub().GetState(key)
+	if err != nil {
+		return err
+	}
+	if b == nil {
+		return fmt.Errorf("không có tập %s", setID)
+	}
+	var rec ExpectedSetRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return err
+	}
+	if rec.Status != setOpen {
+		return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
+	}
+	if len(rec.Refs) == 0 {
+		return fmt.Errorf("tập rỗng: dùng AttestEmptySet thay vì LockExpectedSet")
+	}
+	rec.Status = setLocked
+	b2, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return ctx.GetStub().PutState(key, b2)
+}
+
+// AttestEmptySet: giám sát xác nhận một điểm kiểm phiếu không nhận phiếu nào (lô rỗng hợp lệ,
+// PM: "Hợp lệ, cần cơ chế xác nhận riêng"). Tạo trực tiếp ở trạng thái LOCKED, ghi một lần.
+func (c *BallotChaincode) AttestEmptySet(ctx contractapi.TransactionContextInterface, setID string) error {
+	msp, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor)
+	if err != nil {
+		return err
+	}
+	if setID == "" {
+		return fmt.Errorf("setID rỗng")
+	}
+	return putNew(ctx, "expectedset:"+setID, ExpectedSetRecord{SetID: setID, Status: setLocked, Attested: true, Recorder: msp})
+}
+
+// CommitBatch đóng một lô: root/count do chaincode tự tính từ expected set đã khóa và đối chiếu
+// với các commit thực có trên sổ cái — không nhận root/count từ client (PM-04).
+func (c *BallotChaincode) CommitBatch(ctx contractapi.TransactionContextInterface, batchID, setID string) error {
+	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
+	if err != nil {
+		return err
+	}
+	if batchID == "" || setID == "" {
+		return fmt.Errorf("batchID hoặc setID rỗng")
+	}
+	sb, err := ctx.GetStub().GetState("expectedset:" + setID)
+	if err != nil {
+		return err
+	}
+	if sb == nil {
+		return fmt.Errorf("không có tập %s", setID)
+	}
+	var set ExpectedSetRecord
+	if err := json.Unmarshal(sb, &set); err != nil {
+		return err
+	}
+	if set.Status != setLocked {
+		return fmt.Errorf("tập %s chưa khóa", setID)
+	}
+
+	existing, err := ctx.GetStub().GetState("batch:" + batchID)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		var old BatchRecord
+		if err := json.Unmarshal(existing, &old); err != nil {
+			return err
+		}
+		if old.SetID == setID {
+			return nil // retry an toàn: cùng nội dung, không ghi lại (idempotent)
+		}
+		return fmt.Errorf("batchID %s đã dùng cho tập khác (%s)", batchID, old.SetID)
+	}
+
+	var root string
+	if len(set.Refs) == 0 {
+		if !set.Attested {
+			return fmt.Errorf("tập %s rỗng nhưng chưa được xác nhận qua AttestEmptySet", setID)
+		}
+	} else {
+		for _, ref := range set.Refs {
+			v, err := ctx.GetStub().GetState("ballotcommit:" + ref)
+			if err != nil {
+				return err
+			}
+			if v == nil {
+				return fmt.Errorf("thiếu bản ghi trên sổ cái cho ref %s thuộc tập %s", ref, setID)
+			}
+		}
+		root, err = merkle.Root(set.Refs)
+		if err != nil {
+			return err
+		}
+	}
+	return putNew(ctx, "batch:"+batchID, BatchRecord{batchID, setID, root, len(set.Refs), msp, "COMMITTED"})
+}
+
+// VerifyBatch: tái tính từ expected set đã khóa và dữ liệu sổ cái — không nhận lá từ client.
+func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterface, batchID string) (bool, error) {
 	b, err := ctx.GetStub().GetState("batch:" + batchID)
 	if err != nil {
 		return false, err
@@ -158,69 +471,37 @@ func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterfac
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return false, err
 	}
-	var leaves []string
-	if err := json.Unmarshal([]byte(leavesJSON), &leaves); err != nil {
-		return false, err
-	}
-	root, err := merkle.Root(leaves)
+	sb, err := ctx.GetStub().GetState("expectedset:" + rec.SetID)
 	if err != nil {
 		return false, err
 	}
-	return root == rec.Root && len(leaves) == rec.Count, nil
-}
-
-// PutTallyPrivate lưu salt || serial vào private data. Cả hai đi qua transient map
-// để KHÔNG xuất hiện trong đối số giao dịch hay sổ cái công khai.
-func (c *BallotChaincode) PutTallyPrivate(ctx contractapi.TransactionContextInterface, ballotID string) error {
-	if _, err := requireMSP(ctx, mspCountingBoard); err != nil {
-		return err
+	if sb == nil {
+		return false, fmt.Errorf("không có tập %s", rec.SetID)
 	}
-	transient, err := ctx.GetStub().GetTransient()
-	if err != nil {
-		return err
+	var set ExpectedSetRecord
+	if err := json.Unmarshal(sb, &set); err != nil {
+		return false, err
 	}
-	serial, ok := transient["serial"]
-	if !ok || len(serial) == 0 {
-		return fmt.Errorf("thiếu transient 'serial'")
+	if len(set.Refs) != rec.Count {
+		return false, nil
 	}
-	// Chaincode không tự sinh salt: mọi peer endorse phải ra cùng kết quả.
-	salt := transient["salt"]
-	if len(salt) != saltSize {
-		return fmt.Errorf("transient 'salt' phải dài đúng %d byte", saltSize)
+	if len(set.Refs) == 0 {
+		return set.Attested && rec.Root == "", nil
 	}
-	if ballotID == "" {
-		return fmt.Errorf("ballotID rỗng")
+	for _, ref := range set.Refs {
+		v, err := ctx.GetStub().GetState("ballotcommit:" + ref)
+		if err != nil {
+			return false, err
+		}
+		if v == nil {
+			return false, nil
+		}
 	}
-	// Ghi một lần: kiểm tra qua băm công khai (mọi peer đọc được). Giữ nguyên định dạng hex thô.
-	key := "tallyhash:" + ballotID
-	old, err := ctx.GetStub().GetState(key)
-	if err != nil {
-		return err
-	}
-	if old != nil {
-		return fmt.Errorf("khóa %s đã tồn tại, không ghi đè", key)
-	}
-	value := append(append([]byte{}, salt...), serial...)
-	if err := ctx.GetStub().PutPrivateData(privateColl, "tally:"+ballotID, value); err != nil {
-		return err
-	}
-	h := sha256.Sum256(value)
-	// Chỉ băm được công khai: người không thuộc collection kiểm chứng được qua hàm dưới.
-	return ctx.GetStub().PutState(key, []byte(hex.EncodeToString(h[:])))
-}
-
-// VerifyTallyPrivate: thành viên collection đọc private data và so với băm công khai.
-func (c *BallotChaincode) VerifyTallyPrivate(ctx contractapi.TransactionContextInterface, ballotID string) (bool, error) {
-	priv, err := ctx.GetStub().GetPrivateData(privateColl, "tally:"+ballotID)
-	if err != nil || priv == nil {
-		return false, fmt.Errorf("không đọc được private data của %s", ballotID)
-	}
-	pub, err := ctx.GetStub().GetState("tallyhash:" + ballotID)
+	root, err := merkle.Root(set.Refs)
 	if err != nil {
 		return false, err
 	}
-	h := sha256.Sum256(priv)
-	return hex.EncodeToString(h[:]) == string(pub), nil
+	return root == rec.Root, nil
 }
 
 func main() {

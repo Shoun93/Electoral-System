@@ -12,6 +12,7 @@ from c45 import C45Classifier, pessimistic_errors            # noqa: E402
 from hashchain import HashChain                                # noqa: E402
 from monitor import psi                                        # noqa: E402
 from merkle import root as merkle_root                         # noqa: E402
+from commitment import commit_hash                              # noqa: E402
 from preprocess import check_group_disjoint, split_train_val  # noqa: E402
 
 
@@ -77,15 +78,51 @@ class TestPSI(unittest.TestCase):
 
 
 class TestMerkle(unittest.TestCase):
-    def test_vector_matches_go(self):
-        # Cùng vector với chaincode/ballot/merkle/merkle_test.go (đã chạy được trên Go)
+    def _leaves(self, *chars):
         import hashlib
-        leaves = [hashlib.sha256(s.encode()).hexdigest() for s in ["a", "b", "c"]]
-        self.assertEqual(merkle_root(leaves),
-                         "d31a37ef6ac14a2db1470c4316beb5592e6afd4465022339adafda76a18ffabe")
+        return [hashlib.sha256(c.encode()).hexdigest() for c in chars]
 
-    def test_single_leaf_is_root(self):
-        self.assertEqual(merkle_root(["ab" * 32]), "ab" * 32)
+    def test_vector_matches_go(self):
+        # Cùng vector với chaincode/ballot/merkle/merkle_test.go (TestVector3)
+        self.assertEqual(merkle_root(self._leaves("a", "b", "c")),
+                         "cac3d448d4e20a2ad5eae1f500e63c2a7f9217cd14572ba7fd22e26dc1ec2648")
+
+    def test_single_leaf_is_not_itself(self):
+        # Domain separation: gốc một lá phải khác chính lá đó (TestVector1 bên Go).
+        leaves = self._leaves("a")
+        got = merkle_root(leaves)
+        self.assertNotEqual(got, leaves[0])
+        self.assertEqual(got, "a23bd5b06da9048238a65b3f1d9d0b9e15fae3dde262688e6489aa4c763d1820")
+
+    def test_four_and_five_leaves_match_go(self):
+        self.assertEqual(merkle_root(self._leaves("a", "b", "c", "d")),
+                         "3baac34fdbf4f2297a37c0613822d0c48efdcd6602ca7a4f48ceb31339ffb3d5")
+        self.assertEqual(merkle_root(self._leaves("a", "b", "c", "d", "e")),
+                         "4dc1abc938a0141a3c7cd1fed88948c35c4452e7e8aff9b1503eb5100a2c77b3")
+
+    def test_odd_leaf_not_duplicated(self):
+        a, b, c = self._leaves("a", "b", "c")
+        self.assertNotEqual(merkle_root([a, b, c]), merkle_root([a, b, c, c]))
+
+    def test_empty_batch_rejected(self):
+        with self.assertRaises(ValueError):
+            merkle_root([])
+
+    def test_reordered_input_differs(self):
+        a, b, c = self._leaves("a", "b", "c")
+        self.assertNotEqual(merkle_root([a, b, c]), merkle_root([c, b, a]))
+
+    def test_invalid_encoding_rejected(self):
+        with self.assertRaises(ValueError):
+            merkle_root(["zz"])
+
+
+class TestCommitment(unittest.TestCase):
+    def test_vector_matches_go(self):
+        # Cùng vector với TestComputeCommitMatchesPython trong main_test.go
+        salt = b"k" * 32
+        got = commit_hash(salt, "ab" * 16, "valid", 0.9823, "cd" * 32)
+        self.assertEqual(got, "cbb6bef131f0adf80dd5a53b9d458a0ea9ac09900675af50479834b432be790a")
 
 
 def _fixture(n_groups=60, n_test_groups=10):

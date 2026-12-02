@@ -1,8 +1,11 @@
 // Package merkle tính gốc Merkle của một lô phiếu. Thư viện chuẩn, không phụ thuộc Fabric.
-// Quy tắc (phải khớp với src/merkle.py của pipeline):
-//   - lá là mã băm SHA-256 (hex) của bản ghi phiếu
-//   - số lá lẻ thì nhân đôi lá cuối; cặp (a,b) → SHA-256(a || b)
-//   - không có lá nào → SHA-256 của chuỗi rỗng
+// v2 — domain-separated (chống nhầm lá với nút), không nhân đôi lá lẻ (chống trùng gốc
+// kiểu [a,b,c] == [a,b,c,c]). Phải khớp với src/merkle.py của pipeline.
+//
+//	leaf = SHA-256(0x00 || commitment_32byte)
+//	node = SHA-256(0x01 || left || right)
+//	số nút lẻ ở một tầng: nút cuối đẩy lên tầng sau, không băm lại, không nhân đôi.
+//	không có lá nào: lỗi (lô rỗng phải qua AttestEmptySet, không qua Merkle).
 package merkle
 
 import (
@@ -11,11 +14,15 @@ import (
 	"errors"
 )
 
-// Root trả về gốc Merkle (hex) của danh sách lá dạng hex.
+const (
+	leafTag byte = 0x00
+	nodeTag byte = 0x01
+)
+
+// Root trả về gốc Merkle (hex) của danh sách lá dạng hex (mỗi lá là SHA-256 hex, ví dụ một commitment).
 func Root(leavesHex []string) (string, error) {
 	if len(leavesHex) == 0 {
-		e := sha256.Sum256(nil)
-		return hex.EncodeToString(e[:]), nil
+		return "", errors.New("danh sách lá rỗng: lô rỗng phải dùng cơ chế xác nhận riêng, không qua Merkle")
 	}
 	level := make([][]byte, 0, len(leavesHex))
 	for _, h := range leavesHex {
@@ -23,16 +30,19 @@ func Root(leavesHex []string) (string, error) {
 		if err != nil || len(b) != sha256.Size {
 			return "", errors.New("lá không phải SHA-256 hex: " + h)
 		}
-		level = append(level, b)
+		leaf := sha256.Sum256(append([]byte{leafTag}, b...))
+		level = append(level, leaf[:])
 	}
 	for len(level) > 1 {
-		if len(level)%2 == 1 {
-			level = append(level, level[len(level)-1])
-		}
-		next := make([][]byte, 0, len(level)/2)
-		for i := 0; i < len(level); i += 2 {
-			s := sha256.Sum256(append(append([]byte{}, level[i]...), level[i+1]...))
+		next := make([][]byte, 0, (len(level)+1)/2)
+		i := 0
+		for ; i+1 < len(level); i += 2 {
+			s := sha256.Sum256(append(append([]byte{nodeTag}, level[i]...), level[i+1]...))
 			next = append(next, s[:])
+		}
+		if i < len(level) {
+			// lá/nút lẻ cuối cùng ở tầng này: đẩy lên nguyên trạng, không băm lại, không nhân đôi.
+			next = append(next, level[i])
 		}
 		level = next
 	}
