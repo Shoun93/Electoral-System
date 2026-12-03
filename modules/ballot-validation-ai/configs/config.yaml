@@ -41,6 +41,26 @@ stray_cnn:                   # CNN phát hiện dấu ngoài ô (wrong_mark) là
   folds: 5
   recall_targets: [0.95, 0.97, 0.99]   # lưới ngưỡng cờ; chọn bên trong bước selection đang bị khóa
 
+# legal_label registry (BA v15 §14 item 4): KHÔNG được PM/pháp lý phê duyệt handbook trong
+# Phase 1 -> mọi phiếu là LEGAL_UNRESOLVED theo mặc định (an toàn có chủ đích).
+legal_label:
+  approved: false
+  handbook_version: null
+
+# Ngưỡng cho các detector BR-07 khách quan (R03, R10). UNAPPROVED/thiếu -> REVIEW_REQUIRED,
+# không tự ý coi là PASS. Giá trị dưới đây là placeholder minh họa thứ tự tham số, CHƯA phải
+# ngưỡng được PM/pháp lý duyệt (approved: false ở từng mục).
+reason_codes:
+  r10:
+    approved: false
+    min_blur_variance: null
+    brightness_range: null
+    min_contrast: null
+  r03:
+    approved: false
+    mark_threshold: null
+    max_candidates: null
+
 decision:
   # PM policy not yet reconciled: no INVALID label set or acceptance threshold is assumed.
   acceptance_policy_approved: false
