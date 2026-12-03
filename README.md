@@ -274,11 +274,12 @@ Chi tiết và trạng thái từng thành phần: [`modules/blockchain-ledger/R
 
 Tóm tắt thiết kế:
 
-- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả), `Org3MSP` (giám sát, chỉ đọc). Chaincode kiểm tra MSP người gọi bằng `requireMSP`.
+- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả, đóng lô), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo).
 - **Endorsement:** `OutOf(2, Org1MSP.peer, Org2MSP.peer, Org3MSP.peer)`.
-- **Ghi một lần:** `putNew` từ chối ghi đè khóa đã có.
-- **Private data:** collection `CountingBoardPrivate` (chỉ Org2 và Org3 đọc/ghi). Sổ cái công khai chỉ có mã băm SHA-256.
-- **Merkle theo lô:** `CommitBatch` ghi gốc Merkle, `VerifyBatch` tính lại từ danh sách lá và so sánh.
+- **Ghi một lần:** `putNew`/`putNewPrivate` từ chối ghi đè khóa đã có.
+- **Private data (WP-01):** collection `BallotPrivate` (chỉ Org2 và Org3 đọc/ghi) giữ bản ghi đầy đủ khóa bằng `pseudoID` ngẫu nhiên. Sổ cái công khai chỉ có cam kết (`ballotcommit:<commit>`), không có `pred`/`conf`/`imageSha256`/tên file.
+- **Toàn vẹn lô (WP-02, PM-04):** `RegisterExpectedBallots`/`LockExpectedSet`/`AttestEmptySet` tạo expected set đã khóa; `CommitBatch(batchID, setID)` tự đối chiếu với sổ cái và tự tính root/count (không nhận từ client); `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi.
+- Chi tiết thiết kế đầy đủ: [`modules/blockchain-ledger/README.md`](modules/blockchain-ledger/README.md).
 - **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, đồng thuận Raft hiện tại. PBFT (SmartBFT) chưa làm.
 
 ### Trạng thái

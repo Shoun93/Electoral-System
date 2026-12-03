@@ -1,86 +1,589 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperledger/fabric-chaincode-go/v2/pkg/cid"
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// txState là trạng thái sổ cái dùng chung giữa nhiều fakeStub (nhiều danh tính) trong một test,
+// để mô phỏng nhiều giao dịch nối tiếp của các vai trò khác nhau trên cùng một "mạng".
+// events ghi lại mọi SetEvent đã phát ra (tên + payload), dùng để test audit trail (WP-02/WP-04).
+type txState struct {
+	state, private map[string][]byte
+	transient      map[string][]byte
+	events         []fakeEvent
+	txCounter      int
+}
+
+type fakeEvent struct {
+	Name    string
+	Payload []byte
+}
 
 type fakeStub struct {
 	shim.ChaincodeStubInterface
-	state, private map[string][]byte
+	st *txState
 }
 
-func (s fakeStub) GetState(k string) ([]byte, error)          { return s.state[k], nil }
-func (s fakeStub) PutState(k string, v []byte) error          { s.state[k] = v; return nil }
-func (s fakeStub) PutPrivateData(_, k string, v []byte) error { s.private[k] = v; return nil }
-func (s fakeStub) GetPrivateData(_, k string) ([]byte, error) { return s.private[k], nil }
-func (s fakeStub) GetTransient() (map[string][]byte, error) {
-	return map[string][]byte{"serial": s.state["_serial"], "salt": s.state["_salt"]}, nil
+func (s fakeStub) GetState(k string) ([]byte, error)          { return s.st.state[k], nil }
+func (s fakeStub) PutState(k string, v []byte) error          { s.st.state[k] = v; return nil }
+func (s fakeStub) PutPrivateData(_, k string, v []byte) error { s.st.private[k] = v; return nil }
+func (s fakeStub) GetPrivateData(_, k string) ([]byte, error) { return s.st.private[k], nil }
+func (s fakeStub) GetTransient() (map[string][]byte, error)   { return s.st.transient, nil }
+func (s fakeStub) SetEvent(name string, payload []byte) error {
+	s.st.events = append(s.st.events, fakeEvent{name, payload})
+	return nil
 }
 
-type fakeID struct{ cid.ClientIdentity }
+// GetTxTimestamp: giờ giả lập cố định (không phải time.Now()) để test xác định được.
+func (s fakeStub) GetTxTimestamp() (*timestamppb.Timestamp, error) {
+	return timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), nil
+}
 
-func (fakeID) GetMSPID() (string, error) { return mspCountingBoard, nil }
+// GetTxID: mỗi lần gọi trong một test tăng dần, mô phỏng txID duy nhất mỗi giao dịch.
+func (s fakeStub) GetTxID() string {
+	s.st.txCounter++
+	return "tx" + strconv.Itoa(s.st.txCounter)
+}
+
+type fakeID struct {
+	cid.ClientIdentity
+	msp, role, id string
+}
+
+func (f fakeID) GetMSPID() (string, error) { return f.msp, nil }
+func (f fakeID) GetID() (string, error) {
+	if f.id != "" {
+		return f.id, nil
+	}
+	return f.msp + "/" + f.role, nil
+}
+func (f fakeID) GetAttributeValue(name string) (string, bool, error) {
+	if name == "role" {
+		return f.role, f.role != "", nil
+	}
+	return "", false, nil
+}
+
+func newLedger() *txState {
+	return &txState{state: map[string][]byte{}, private: map[string][]byte{}}
+}
+
+func ctxAs(st *txState, msp, role string) *contractapi.TransactionContext {
+	return ctxAsID(st, msp, role, "")
+}
+
+// ctxAsID: như ctxAs nhưng cho phép ép định danh client cụ thể — dùng để test ràng buộc
+// "người khóa phải khác người đăng ký" (PM-04), nơi hai lời gọi cần CÙNG định danh.
+func ctxAsID(st *txState, msp, role, id string) *contractapi.TransactionContext {
+	ctx := &contractapi.TransactionContext{}
+	ctx.SetStub(fakeStub{st: st})
+	ctx.SetClientIdentity(fakeID{msp: msp, role: role, id: id})
+	return ctx
+}
 
 var testSalt = strings.Repeat("k", saltSize)
 
-func newCtx() (*contractapi.TransactionContext, fakeStub) {
-	s := fakeStub{state: map[string][]byte{"_serial": []byte("s-1"), "_salt": []byte(testSalt)}, private: map[string][]byte{}}
-	ctx := &contractapi.TransactionContext{}
-	ctx.SetStub(s)
-	ctx.SetClientIdentity(fakeID{})
-	return ctx, s
+func recordJSON(pred, conf, imageSHA string) []byte {
+	b, _ := json.Marshal(map[string]string{"pred": pred, "conf": conf, "imageSha256": imageSHA})
+	return b
 }
 
-func TestTallyPrivateIsWriteOnce(t *testing.T) {
-	ctx, s := newCtx()
+var testImageSHA = strings.Repeat("cd", 32) // 64 ký tự hex giả lập
+var testPseudoID = strings.Repeat("ab", 16) // 32 ký tự hex (16 byte)
+
+func TestComputeCommitMatchesPython(t *testing.T) {
+	// Cùng vector với test_vector_matches_go trong tests/test_units.py (TestCommitment).
+	got := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	const want = "cbb6bef131f0adf80dd5a53b9d458a0ea9ac09900675af50479834b432be790a"
+	if got != want {
+		t.Fatalf("commit=%s want=%s", got, want)
+	}
+}
+
+func TestRecordBallotAndVerify(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
 	c := &BallotChaincode{}
-	if err := c.PutTallyPrivate(ctx, "b1"); err != nil {
+
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit); err != nil {
 		t.Fatal(err)
 	}
-	s.state["_serial"] = []byte("s-2")
-	if err := c.PutTallyPrivate(ctx, "b1"); err == nil {
-		t.Fatal("ghi đè private data phải bị từ chối")
+	// Public state không được chứa pred/conf/imageSha256.
+	rawPub := st.state["ballotcommit:"+commit]
+	if strings.Contains(string(rawPub), "valid") || strings.Contains(string(rawPub), testImageSHA) {
+		t.Fatal("public state lộ pred/conf/imageSha256")
 	}
-	if string(s.private["tally:b1"]) != testSalt+"s-1" {
-		t.Fatal("private data đã bị đổi")
+	ok, err := c.VerifyBallot(officer, testPseudoID)
+	if err != nil || !ok {
+		t.Fatalf("verify = %v, %v", ok, err)
 	}
-	if ok, err := c.VerifyTallyPrivate(ctx, "b1"); err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-}
-
-func TestTallyPrivateRequiresSalt(t *testing.T) {
-	ctx, s := newCtx()
-	s.state["_salt"] = []byte("ngan")
-	if (&BallotChaincode{}).PutTallyPrivate(ctx, "b1") == nil {
-		t.Fatal("salt ngắn phải bị từ chối")
-	}
-	if len(s.private) != 0 {
-		t.Fatal("không được ghi private data")
+	ok, err = c.VerifyBallot(supervisor, testPseudoID)
+	if err != nil || !ok {
+		t.Fatalf("supervisor verify = %v, %v", ok, err)
 	}
 }
 
-func TestRecordBallotValidatesInput(t *testing.T) {
-	ctx, _ := newCtx()
+func TestRecordBallotRejectsCommitMismatch(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	c := &BallotChaincode{}
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	wrongCommit := computeCommit([]byte(testSalt), testPseudoID, "blank", 0.9823, testImageSHA)
+	if err := c.RecordBallot(officer, testPseudoID, wrongCommit); err == nil {
+		t.Fatal("commit không khớp phải bị từ chối")
+	}
+	if len(st.state) != 0 || len(st.private) != 0 {
+		t.Fatal("không được ghi gì khi commit sai")
+	}
+}
+
+func TestRecordBallotRejectsWrongRole(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+
+	// Cùng MSP (Org2), khác role nghiệp vụ -> vẫn phải bị từ chối (AC-01.9).
+	noRole := ctxAs(st, mspCountingBoard, "")
+	if err := c.RecordBallot(noRole, testPseudoID, commit); err == nil {
+		t.Fatal("thiếu role phải bị từ chối dù đúng MSP")
+	}
+	supervisorWrongOp := ctxAs(st, mspSupervisor, roleSupervisor)
+	if err := c.RecordBallot(supervisorWrongOp, testPseudoID, commit); err == nil {
+		t.Fatal("supervisor không được ghi phiếu")
+	}
+}
+
+func TestRecordBallotReplayRejected(t *testing.T) {
+	// Gửi lại đúng y hệt một giao dịch đã thành công (retry mạng) phải bị từ chối, không ghi đè im lặng.
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	c := &BallotChaincode{}
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit); err != nil {
+		t.Fatal(err)
+	}
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit); err == nil {
+		t.Fatal("replay (gửi lại đúng giao dịch cũ) phải bị từ chối")
+	}
+}
+
+func TestRecordBallotRejectsMissingOrMalformedTransient(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	c := &BallotChaincode{}
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+
+	st.transient = map[string][]byte{"salt": []byte(testSalt)} // thiếu "record"
+	if err := c.RecordBallot(officer, testPseudoID, commit); err == nil {
+		t.Fatal("thiếu transient 'record' phải bị từ chối")
+	}
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": []byte("{không phải json")}
+	if err := c.RecordBallot(officer, testPseudoID, commit); err == nil {
+		t.Fatal("record JSON hỏng phải bị từ chối")
+	}
+}
+
+func TestRecordBallotRejectsBadSalt(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	c := &BallotChaincode{}
+	rec := recordJSON("valid", "0.9823", testImageSHA)
+
+	st.transient = map[string][]byte{"salt": []byte(""), "record": rec}
+	commitEmpty := computeCommit([]byte(""), testPseudoID, "valid", 0.9823, testImageSHA)
+	if err := c.RecordBallot(officer, testPseudoID, commitEmpty); err == nil {
+		t.Fatal("salt rỗng phải bị từ chối")
+	}
+	short := strings.Repeat("k", saltSize-1)
+	st.transient = map[string][]byte{"salt": []byte(short), "record": rec}
+	commitShort := computeCommit([]byte(short), testPseudoID, "valid", 0.9823, testImageSHA)
+	if err := c.RecordBallot(officer, testPseudoID, commitShort); err == nil {
+		t.Fatal("salt sai độ dài phải bị từ chối")
+	}
+}
+
+func TestVerifyBallotRejectsUnauthorizedAccess(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	c := &BallotChaincode{}
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit); err != nil {
+		t.Fatal(err)
+	}
+	// Org1 (ban tổ chức) không có role counting_officer/supervisor -> không được đọc private data.
+	commission := ctxAs(st, mspCommission, "")
+	if ok, err := c.VerifyBallot(commission, testPseudoID); err == nil || ok {
+		t.Fatal("Org1 không được xác minh/đọc private data")
+	}
+}
+
+func TestRegisterExpectedBallotsRejectsAfterLock(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	refs := setupLockedSet(t, st, c, "set-locked", 1)
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	more, _ := json.Marshal(refs)
+	if err := c.RegisterExpectedBallots(officer, "set-locked", string(more)); err == nil {
+		t.Fatal("đăng ký thêm vào tập đã khóa phải bị từ chối")
+	}
+}
+
+func TestRegisterExpectedBallotsRejectsWrongRole(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
+	refsJSON, _ := json.Marshal([]string{commit})
+	if err := c.RegisterExpectedBallots(supervisor, "set-y", string(refsJSON)); err == nil {
+		t.Fatal("supervisor không được tự đăng ký expected set")
+	}
+}
+
+func TestCommitBatchSingleBallot(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-single", 1)
+	if err := c.CommitBatch(officer, "batch-single", "set-single"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := c.VerifyBatch(officer, "batch-single")
+	if err != nil || !ok {
+		t.Fatalf("verify = %v, %v", ok, err)
+	}
+}
+
+func TestRecordBallotDuplicatePseudoIDRejected(t *testing.T) {
+	st := newLedger()
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	c := &BallotChaincode{}
+	commit1 := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit1); err != nil {
+		t.Fatal(err)
+	}
+	salt2 := strings.Repeat("j", saltSize)
+	commit2 := computeCommit([]byte(salt2), testPseudoID, "blank", 0.5000, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(salt2), "record": recordJSON("blank", "0.5000", testImageSHA)}
+	if err := c.RecordBallot(officer, testPseudoID, commit2); err == nil {
+		t.Fatal("tái sử dụng pseudoID phải bị từ chối")
+	}
+}
+
+func setupLockedSet(t *testing.T, st *txState, c *BallotChaincode, setID string, n int) []string {
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+	var refs []string
+	for i := 0; i < n; i++ {
+		tag := setID + "-" + string(rune('a'+i))
+		h := sha256.Sum256([]byte(tag))
+		pseudoID := hex.EncodeToString(h[:pseudoIDSize])
+		saltH := sha256.Sum256([]byte("salt-" + tag))
+		salt := string(saltH[:])[:saltSize]
+		commit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, testImageSHA)
+		st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", testImageSHA)}
+		if err := c.RecordBallot(officer, pseudoID, commit); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, commit)
+	}
+	refsJSON, _ := json.Marshal(refs)
+	if err := c.RegisterExpectedBallots(officer, setID, string(refsJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LockExpectedSet(supervisor, setID); err != nil {
+		t.Fatal(err)
+	}
+	return refs
+}
+
+func TestCommitBatchHappyPath(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	refs := setupLockedSet(t, st, c, "set-1", 3)
+
+	if err := c.CommitBatch(officer, "batch-1", "set-1"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := c.VerifyBatch(officer, "batch-1")
+	if err != nil || !ok {
+		t.Fatalf("verify = %v, %v", ok, err)
+	}
+	_ = refs
+}
+
+func TestCommitBatchIdempotentRetry(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-1", 2)
+	if err := c.CommitBatch(officer, "batch-1", "set-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommitBatch(officer, "batch-1", "set-1"); err != nil {
+		t.Fatal("retry cùng setID phải thành công, không lỗi:", err)
+	}
+}
+
+func TestCommitBatchConflictingBatchIDRejected(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-1", 1)
+	setupLockedSet(t, st, c, "set-2", 1)
+	if err := c.CommitBatch(officer, "batch-1", "set-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommitBatch(officer, "batch-1", "set-2"); err == nil {
+		t.Fatal("batchID trùng nhưng khác setID phải bị từ chối")
+	}
+}
+
+func TestCommitBatchRejectsMissingLedgerRecord(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+	fakeCommit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
+	refsJSON, _ := json.Marshal([]string{fakeCommit})
+	if err := c.RegisterExpectedBallots(officer, "set-ghost", string(refsJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LockExpectedSet(supervisor, "set-ghost"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommitBatch(officer, "batch-ghost", "set-ghost"); err == nil {
+		t.Fatal("ref chưa có bản ghi thật trên sổ cái phải bị từ chối")
+	}
+	if st.state["batch:batch-ghost"] != nil {
+		t.Fatal("không được ghi batch khi thiếu bản ghi")
+	}
+}
+
+func TestRegisterExpectedBallotsRejectsDuplicateRef(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
+	refsJSON, _ := json.Marshal([]string{commit, commit})
+	if err := c.RegisterExpectedBallots(officer, "set-dup", string(refsJSON)); err == nil {
+		t.Fatal("ref trùng trong cùng lần đăng ký phải bị từ chối")
+	}
+}
+
+func TestLockExpectedSetRejectsWrongRole(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
+	refsJSON, _ := json.Marshal([]string{commit})
+	if err := c.RegisterExpectedBallots(officer, "set-x", string(refsJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LockExpectedSet(officer, "set-x"); err == nil {
+		t.Fatal("counting officer không được khóa tập (chỉ supervisor)")
+	}
+}
+
+func TestAttestEmptySetAndCommit(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+	if err := c.AttestEmptySet(supervisor, "set-empty"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommitBatch(officer, "batch-empty", "set-empty"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := c.VerifyBatch(officer, "batch-empty")
+	if err != nil || !ok {
+		t.Fatalf("verify lô rỗng = %v, %v", ok, err)
+	}
+}
+
+func TestCommitBatchRejectsUnattestedEmptySet(t *testing.T) {
+	// Không thể có set LOCKED rỗng mà không qua AttestEmptySet (LockExpectedSet đã chặn refs rỗng),
+	// nhưng CommitBatch tự nó cũng phải kiểm tra cờ Attested độc lập — kiểm tra phòng thủ ở đây
+	// bằng cách build trực tiếp state giả lập một set LOCKED rỗng không có cờ Attested.
+	st := newLedger()
+	c := &BallotChaincode{}
+	b, _ := json.Marshal(ExpectedSetRecord{SetID: "set-bad", Status: setLocked, Attested: false})
+	st.state["expectedset:set-bad"] = b
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	if err := c.CommitBatch(officer, "batch-bad", "set-bad"); err == nil {
+		t.Fatal("set rỗng chưa Attested phải bị từ chối")
+	}
+}
+
+func TestRecordModelAnchorUnchanged(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	commission := ctxAs(st, mspCommission, "")
 	sha := strings.Repeat("ab", 32)
-	for _, a := range [][4]string{
-		{"", "valid", "0.9", sha}, {"b", "abc", "0.9", sha}, {"b", "valid", "NaN", sha},
-		{"b", "valid", "1.5", sha}, {"b", "valid", "0.9", "xyz"},
-	} {
-		if c.RecordBallot(ctx, a[0], a[1], a[2], a[3]) == nil {
-			t.Fatalf("phải từ chối %v", a)
+	if err := c.RecordModelAnchor(commission, sha, sha); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RecordModelAnchor(commission, sha, sha); err == nil {
+		t.Fatal("ghi đè model anchor phải bị từ chối")
+	}
+}
+
+func TestCommitBatchVariousSizes(t *testing.T) {
+	for _, n := range []int{2, 4, 6} {
+		n := n
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			st := newLedger()
+			c := &BallotChaincode{}
+			officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+			setupLockedSet(t, st, c, "set-size-"+strconv.Itoa(n), n)
+			bid := "batch-size-" + strconv.Itoa(n)
+			if err := c.CommitBatch(officer, bid, "set-size-"+strconv.Itoa(n)); err != nil {
+				t.Fatal(err)
+			}
+			ok, err := c.VerifyBatch(officer, bid)
+			if err != nil || !ok {
+				t.Fatalf("verify n=%d = %v, %v", n, ok, err)
+			}
+		})
+	}
+}
+
+func TestLockExpectedSetRejectsSameIdentityAsRegistrar(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	// Cùng một định danh (id ép giống nhau) nhưng mượn vai trò counting_officer để đăng ký,
+	// rồi supervisor để khóa — PM-04: người khóa phải khác người đăng ký.
+	registrar := ctxAsID(st, mspCountingBoard, roleCountingOfficer, "same-person")
+	locker := ctxAsID(st, mspSupervisor, roleSupervisor, "same-person")
+	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
+	refsJSON, _ := json.Marshal([]string{commit})
+	if err := c.RegisterExpectedBallots(registrar, "set-same-id", string(refsJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LockExpectedSet(locker, "set-same-id"); err == nil {
+		t.Fatal("người khóa trùng định danh người đăng ký phải bị từ chối")
+	}
+}
+
+func TestAuditEventsEmittedForStateChanges(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	setupLockedSet(t, st, c, "set-audit", 1) // RecordBallot + RegisterExpectedBallots + LockExpectedSet
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	if err := c.CommitBatch(officer, "batch-audit", "set-audit"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"ballot.audit.RecordBallot": false, "ballot.audit.RegisterExpectedBallots": false,
+		"ballot.audit.LockExpectedSet": false, "ballot.audit.CommitBatch": false,
+	}
+	for _, ev := range st.events {
+		if _, ok := want[ev.Name]; ok {
+			want[ev.Name] = true
+			var payload map[string]string
+			if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+				t.Fatalf("event %s payload không phải JSON hợp lệ: %v", ev.Name, err)
+			}
+			if payload["txId"] == "" || payload["ts"] == "" || payload["action"] == "" {
+				t.Fatalf("event %s thiếu trường bắt buộc: %+v", ev.Name, payload)
+			}
 		}
 	}
-	if err := c.RecordBallot(ctx, "b", "PENDING_REVIEW", "0.9", sha); err != nil {
+	for name, seen := range want {
+		if !seen {
+			t.Fatalf("thiếu audit event %s", name)
+		}
+	}
+}
+
+func TestProposeSupersedeExpectedSetHappyPath(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-old", 1)
+
+	h := sha256.Sum256([]byte("set-new-a"))
+	pseudoID := hex.EncodeToString(h[:pseudoIDSize])
+	saltH := sha256.Sum256([]byte("salt-set-new-a"))
+	salt := string(saltH[:])[:saltSize]
+	newCommit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, testImageSHA)
+	st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", testImageSHA)}
+	if err := c.RecordBallot(officer, pseudoID, newCommit); err != nil {
 		t.Fatal(err)
 	}
-	if c.CommitBatch(ctx, "x", sha, 0) == nil || c.CommitBatch(ctx, "x", "zz", 1) == nil {
-		t.Fatal("lô sai phải bị từ chối")
+	refsJSON, _ := json.Marshal([]string{newCommit})
+	if err := c.ProposeSupersedeExpectedSet(officer, "set-old", "set-new", string(refsJSON), "sửa sai: nhầm lô"); err != nil {
+		t.Fatal(err)
+	}
+
+	var old ExpectedSetRecord
+	if err := json.Unmarshal(st.state["expectedset:set-old"], &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Status != setSuperseded {
+		t.Fatalf("tập cũ phải SUPERSEDED, còn %q", old.Status)
+	}
+	if len(old.Refs) != 1 {
+		t.Fatal("refs của tập cũ không được bị xóa")
+	}
+	var newRec ExpectedSetRecord
+	if err := json.Unmarshal(st.state["expectedset:set-new"], &newRec); err != nil {
+		t.Fatal(err)
+	}
+	if newRec.Status != setOpen || newRec.Supersedes != "set-old" || newRec.Reason == "" {
+		t.Fatalf("tập mới không đúng: %+v", newRec)
+	}
+
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+	if err := c.LockExpectedSet(supervisor, "set-new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommitBatch(officer, "batch-new", "set-new"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProposeSupersedeExpectedSetRejectsAfterCommit(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-committed", 1)
+	if err := c.CommitBatch(officer, "batch-committed", "set-committed"); err != nil {
+		t.Fatal(err)
+	}
+	refsJSON, _ := json.Marshal([]string{computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)})
+	if err := c.ProposeSupersedeExpectedSet(officer, "set-committed", "set-committed-v2", string(refsJSON), "lý do"); err == nil {
+		t.Fatal("supersede một tập đã commit lô phải bị từ chối")
+	}
+}
+
+func TestProposeSupersedeExpectedSetRejectsEmptyReason(t *testing.T) {
+	st := newLedger()
+	c := &BallotChaincode{}
+	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	setupLockedSet(t, st, c, "set-noreason", 1)
+	refsJSON, _ := json.Marshal([]string{computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)})
+	if err := c.ProposeSupersedeExpectedSet(officer, "set-noreason", "set-noreason-v2", string(refsJSON), ""); err == nil {
+		t.Fatal("thiếu reason phải bị từ chối")
 	}
 }

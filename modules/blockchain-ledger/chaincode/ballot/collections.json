@@ -1,6 +1,6 @@
 [
   {
-    "name": "CountingBoardPrivate",
+    "name": "BallotPrivate",
     "policy": "OR('Org2MSP.member','Org3MSP.member')",
     "requiredPeerCount": 1,
     "maxPeerCount": 3,

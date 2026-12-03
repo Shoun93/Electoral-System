@@ -20,6 +20,8 @@ from decision import (PolicyNotApprovedError, confidences, feasible, grid_search
                       rank, screening_report)
 from hashchain import HashChain, sha256_file
 import manifest as mf
+import commitment as cm
+import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
 from feature_c45 import FEATURE_NAMES
@@ -215,13 +217,32 @@ def _run(run_id, run_dir, results_dir):
                       "manifest_sha256": sha256_file(labels_path)})
     image_sha = [sha256_file(os.path.join(raw_dir, str(files[i]))) for i in te]
     pred_label = ["PENDING_REVIEW" if pend_te[k] else labels[pred_h[k]] for k in range(len(te))]
-    for k, index in enumerate(te):
-        chain.add_ballot(ballot_id=str(files[index]), pred=pred_label[k], conf=p_h[k].max(), image_sha256=image_sha[k])
-    leaves = [merkle.leaf_hash(files[index], pred_label[k], p_h[k].max(), image_sha[k])
-              for k, index in enumerate(te)]
-    root = merkle.root(leaves)   # batch_id kèm gốc: chaincode ghi một lần, hai lô khác nhau không được trùng khóa
-    batch = {"batch_id": f"observed-test-{len(te)}-{root[:16]}", "root": root, "count": len(leaves), "leaves": leaves}
+    # WP-01: pseudoID thay cho tên file làm định danh công khai. salt là bí mật, KHÔNG đưa vào
+    # fabric_batch.json (artifact có thể được chia sẻ/đẩy lên sổ cái) — xem commitment.py.
+    pseudo_ids = [cm.new_pseudo_id() for _ in te]
+    salts = [cm.new_salt() for _ in te]
+    confs = [round(float(p_h[k].max()), 4) for k in range(len(te))]
+    commits = [cm.commit_hash(salts[k], pseudo_ids[k], pred_label[k], confs[k], image_sha[k])
+               for k in range(len(te))]
+    for k in range(len(te)):
+        chain.add_ballot(ballot_id=pseudo_ids[k], pred=pred_label[k], conf=confs[k], image_sha256=image_sha[k])
+    # Gốc dưới đây chỉ để đối chiếu cục bộ trước khi gửi; CommitBatch trên chaincode tự tính lại
+    # root/count từ expected set đã khóa, không nhận root/count từ client (PM-04).
+    expected_root_local_only = merkle.root(commits)
+    batch_id = f"observed-test-{len(te)}-{expected_root_local_only[:16]}"
+    set_id = f"set-{batch_id}"
+    batch = {"batch_id": batch_id, "set_id": set_id, "refs": commits, "count": len(commits),
+             "expected_root_local_only": expected_root_local_only}
     mf.write_exclusive(os.path.join(run_dir, "fabric_batch.json"), _dump(batch))
+    # Bí mật, chỉ dùng cục bộ để sau này submit RecordBallot (transient salt+record) lên Fabric.
+    # Mã hóa tại chỗ (secrets_store) — KHÔNG đưa vào manifest.artifacts (không hash/khóa như
+    # các artifact công khai khác). used_kms_key=False nghĩa là đang dùng khóa fallback tự sinh
+    # (PROPOSED, chưa có KMS thật) — xem cảnh báo trong secrets_store.py.
+    salts_path = os.path.join(run_dir, "ballot_salts_SECRET_LOCAL_ONLY.enc")
+    used_kms_key = sec.encrypt_salts({pseudo_ids[k]: salts[k].hex() for k in range(len(te))}, salts_path)
+    if not used_kms_key:
+        print(f"[secrets] CẢNH BÁO: BALLOT_SALT_KEY chưa đặt, dùng khóa fallback cạnh file "
+              f"({salts_path}{sec.FALLBACK_KEY_SUFFIX}) — PROPOSED, cần KMS thật trước production.")
     chain_path = os.path.join(run_dir, "hashchain.json")
     chain.save(chain_path)
     print(f"[blockchain] {len(chain.blocks)} block | valid={chain.verify()} → {chain_path}")

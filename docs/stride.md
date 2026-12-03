@@ -6,16 +6,19 @@ Trạng thái: kiểm thử trên mạng cục bộ. Chưa có PBFT, chưa có k
 | Mối đe dọa | Mô tả | Biện pháp trong hệ thống | Kịch bản kiểm thử | Kết quả |
 |---|---|---|---|---|
 | Spoofing (giả mạo danh tính) | Tổ chức không được phép ghi bản ghi | `requireMSP`: chỉ Org2MSP ghi phiếu | Org1 và Org3 gọi `RecordBallot` | Đạt: bị từ chối `MSP ... không được phép` |
-| Tampering (sửa dữ liệu) | Ghi đè bản ghi đã commit | `putNew`: khóa đã tồn tại thì từ chối | Ghi lại `ballot_0001.png` | Đạt: `khóa ... đã tồn tại, không ghi đè` |
-| Tampering (sửa lô Merkle) | Sửa một lá trong lô | `VerifyBatch` tính lại gốc Merkle | Sửa lá đầu, gọi `VerifyBatch` | Đạt: `false` |
-| Tampering (sửa private data) | Sửa giá trị serial đã ghi | `VerifyTallyPrivate` so băm công khai | Chưa thực hiện | Chưa kiểm thử |
-| Repudiation (chối bỏ) | Không truy được ai ghi | Trường `recorder` (MSP) lưu trong bản ghi | Đọc `GetBallot` sau khi Org2 ghi | Đạt một phần: có `recorder`, chưa có nhật ký riêng |
-| Information disclosure (lộ thông tin) | Org không thuộc collection đọc private data | `member_only_read` trên `CountingBoardPrivate` | Org1 gọi `VerifyTallyPrivate` | Đạt: `không đọc được private data` |
-| Information disclosure (lộ thông tin) | Dữ liệu phiếu công khai trên sổ cái | Không có. `ballot_id`, `pred`, `conf` lưu dạng rõ | Quan sát `GetBallot` | Rủi ro còn lại. `ballot_id` là tên file ảnh, cần thay bằng mã giả danh |
-| Denial of service | Nút sập hoặc nghẽn orderer | Raft chịu được sập một số nút, không chịu được nút độc hại | Chưa thực hiện | Chưa kiểm thử. PBFT chưa làm |
-| Elevation of privilege | Ghi phiếu bằng chữ ký không đủ tổ chức | Endorsement policy `OutOf(2, Org1, Org2, Org3)` | Invoke chỉ endorse qua Org2 | Đạt: giao dịch bị vô hiệu (không có bản ghi `ballot_0004.png`) |
+| Spoofing (đúng MSP, sai vai trò) | Danh tính cùng Org2MSP nhưng không có role `counting_officer` | `requireRole` đọc thuộc tính Fabric CA `role`, tách khỏi MSP | `TestRecordBallotRejectsWrongRole` (stub) | Đạt với stub. Chưa kiểm thử với Fabric CA cấp attribute thật |
+| Tampering (sửa dữ liệu) | Ghi đè bản ghi đã commit | `putNew`/`putNewPrivate`: khóa đã tồn tại thì từ chối | `TestRecordBallotDuplicatePseudoIDRejected` (stub) | Đạt với stub. Chưa kiểm thử trên mạng Fabric thật |
+| Tampering (giả lô, root/count tự đặt) | Client tự gửi root/count cho `CommitBatch` | Đã bỏ tham số root/count; chaincode tự tính từ expected set đã khóa + đối chiếu `ballotcommit:` trên sổ cái | `TestCommitBatchRejectsMissingLedgerRecord` (stub) | Đạt với stub. Chưa kiểm thử trên mạng Fabric thật |
+| Tampering (sửa lô Merkle) | Sửa một lá/đổi thứ tự lá | `VerifyBatch` tự tái tính từ expected set, không nhận lá từ client; Merkle v2 domain-separated, không nhân đôi lá lẻ | `TestReorderedInputDiffersFromOriginal`, `TestVector5OddLeafNotDuplicated` | Đạt |
+| Tampering (sửa private data) | Sửa bản ghi private sau khi ghi | `VerifyBallot` tái tính commit từ private data, so với cam kết công khai | `TestRecordBallotAndVerify` (stub) | Đạt với stub. Chưa kiểm thử trên mạng Fabric thật |
+| Repudiation (chối bỏ) | Không truy được ai ghi | Trường `recorder` (MSP) lưu trong `ballotcommit:`/`batch:`/`expectedset:` | — | Đạt một phần: có `recorder`, chưa có nhật ký riêng |
+| Information disclosure (lộ thông tin) | Org không thuộc collection đọc private data | `member_only_read` trên `BallotPrivate` | Chưa thực hiện trên mạng thật | Chưa kiểm thử |
+| Information disclosure (lộ thông tin) | Dữ liệu phiếu công khai trên sổ cái | Đã sửa: public state (`ballotcommit:`) chỉ chứa cam kết, không còn `pred`/`conf`/`imageSha256`; `pseudoID` thay thế tên file làm định danh | `TestRecordBallotAndVerify` kiểm public state không chứa `"valid"`/băm ảnh | Đạt với stub. Rủi ro còn lại: suy luận qua thời điểm/metadata giao dịch, xem báo cáo WP-01 round 1 |
+| Denial of service | Nút sập hoặc nghẽn orderer | Raft chịu được sập một số nút, không chịu được nút độc hại | Chưa thực hiện | Chưa kiểm thử. PBFT (SmartBFT) chưa làm |
+| Elevation of privilege | Ghi phiếu bằng chữ ký không đủ tổ chức | Endorsement policy `OutOf(2, Org1, Org2, Org3)` | Invoke chỉ endorse qua Org2 | Đạt: giao dịch bị vô hiệu (không có bản ghi `ballot_0004.png`) — **lưu ý**: `ballot_0004.png` là tên kịch bản kiểm thử cũ theo tên file; với thiết kế mới định danh công khai là `pseudoID`, không phải tên file |
 
 ## Giới hạn đã biết
 - Blockchain chỉ chứng minh bản ghi không bị sửa sau khi commit. Không chứng minh nhãn AI đúng với phiếu giấy.
 - Nút độc hại trong orderer và nút độc hại trong peer chưa được kiểm thử. Cần PBFT (SmartBFT, Fabric 3.x) cho phần này.
-- `ballot_id` nên thay bằng mã giả danh trước khi dùng dữ liệu thật.
+- Toàn bộ các dòng "Đạt với stub" ở trên chỉ xác nhận logic chaincode qua `go test` với stub giả lập (không có mạng Fabric thật) — xem `tien-do/wp01-wp02-revision-round1-2026-11-28.md` mục F. Không được coi là bằng chứng Fabric private data collection, Fabric CA attribute, hay endorsement thật đã hoạt động đúng.
+- `role` (`counting_officer`, `supervisor`) là thuộc tính Fabric CA giả định sẽ được cấp khi enroll danh tính; hạ tầng cấp attribute này **chưa tồn tại** trong repo, chỉ có logic kiểm tra phía chaincode.

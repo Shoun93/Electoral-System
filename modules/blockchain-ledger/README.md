@@ -18,18 +18,26 @@ Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã h
 
 ## Thiết kế
 
-- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả), `Org3MSP` (giám sát, chỉ đọc).
-  Chaincode kiểm tra MSP của người gọi qua `requireMSP`.
+- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả, đóng lô), `Org3MSP` (giám sát, khóa expected set, xác minh).
+  Chaincode kiểm tra MSP qua `requireMSP`, **và** vai trò nghiệp vụ qua `requireRole` (thuộc tính Fabric CA `role`,
+  tách biệt với MSP — hai danh tính cùng MSP có thể khác vai trò). Hạ tầng cấp attribute `role` khi enroll
+  **chưa có trong repo**, mới chỉ có logic kiểm tra phía chaincode.
 - **Endorsement:** `OutOf(2, ...)`, cần 2 trong 3 tổ chức. Tên MSP khớp với test-network của fabric-samples.
-- **Ghi một lần:** `putNew` không ghi đè khóa đã có, nên bản ghi đã commit không sửa được.
-- **Private data:** số serial phiếu (`serial`) và 32 byte ngẫu nhiên do client sinh (`salt`) đi qua transient map,
-  chỉ nằm trong collection `CountingBoardPrivate`. Sổ cái công khai chỉ có SHA-256 của `salt || serial`,
-  nên không dò ngược được serial dễ đoán.
-- **Endorse `PutTallyPrivate`:** client chỉ gửi giao dịch tới peer Org2 và Org3. Peer endorse nhận transient map,
-  nên gửi tới Org1 sẽ làm lộ `serial`. `requiredPeerCount: 1` buộc phát private data tới ít nhất một peer
-  thành viên khác trước khi endorse (chưa kiểm thử trên mạng thật).
-- **Merkle:** pipeline tính gốc Merkle cho lô phiếu (`results/runs/<run_id>/fabric_batch.json`), `CommitBatch` ghi gốc lên sổ cái,
-  `VerifyBatch` tính lại từ danh sách lá và so sánh.
+- **Ghi một lần:** `putNew`/`putNewPrivate` không ghi đè khóa đã có, nên bản ghi đã commit không sửa được.
+- **Bí mật phiếu (WP-01):** sổ cái công khai chỉ giữ cam kết `ballotcommit:<commit>` (không có `pred`/`conf`/`imageSha256`/
+  tên file). Bản ghi đầy đủ chỉ nằm trong collection private `BallotPrivate`, khóa bằng `pseudoID` ngẫu nhiên
+  (thay cho tên file — xem `src/commitment.py`). `commit = SHA-256(salt || pseudoID|pred|conf|imageSha256)`,
+  `salt` 32 byte do client sinh, không bao giờ đưa vào artifact công khai (`fabric_batch.json`); `RecordBallot`
+  tái tính commit từ transient và từ chối nếu không khớp. `VerifyBallot` làm điều tương tự để xác minh độc lập.
+- **Toàn vẹn lô (WP-02, PM-04):** `RegisterExpectedBallots`/`LockExpectedSet`/`AttestEmptySet` tạo "expected set" —
+  danh sách commitment dự kiến của một lô, khóa bởi Org3/`supervisor`. `CommitBatch(batchID, setID)` **không nhận**
+  root/count từ client: tự đọc expected set đã khóa, đối chiếu từng ref với `ballotcommit:` trên sổ cái (thiếu một ref
+  là từ chối cả lô), rồi mới tự tính root/count. `VerifyBatch(batchID)` tái tính lại từ dữ liệu sổ cái, không nhận lá
+  từ client. Lô 0 phiếu hợp lệ qua `AttestEmptySet` riêng (không qua Merkle).
+- **Merkle v2:** domain-separated (`leaf=SHA-256(0x00‖commit)`, `node=SHA-256(0x01‖l‖r)`), lá lẻ cuối đẩy lên không
+  nhân đôi (chống `[a,b,c]==[a,b,c,c]`). Lá là commitment hex, không phải chuỗi phân cách `|` như bản cũ.
+- Thiết kế đầy đủ, phương án đã cân nhắc và câu hỏi còn mở: `tien-do/wp01-wp02-ke-hoach-2026-11-28.md` và
+  `tien-do/wp01-wp02-revision-round1-2026-11-28.md` trong project.
 
 ## Chạy (khi có môi trường Docker)
 
