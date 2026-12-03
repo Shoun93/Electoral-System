@@ -21,6 +21,7 @@ from decision import (PolicyNotApprovedError, confidences, feasible, grid_search
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
+import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
 from feature_c45 import FEATURE_NAMES
@@ -234,9 +235,14 @@ def _run(run_id, run_dir, results_dir):
              "expected_root_local_only": expected_root_local_only}
     mf.write_exclusive(os.path.join(run_dir, "fabric_batch.json"), _dump(batch))
     # Bí mật, chỉ dùng cục bộ để sau này submit RecordBallot (transient salt+record) lên Fabric.
-    # KHÔNG đưa vào manifest.artifacts (không hash/khóa như các artifact công khai khác).
-    salts_path = os.path.join(run_dir, "ballot_salts_SECRET_LOCAL_ONLY.json")
-    mf.write_exclusive(salts_path, _dump({pseudo_ids[k]: salts[k].hex() for k in range(len(te))}))
+    # Mã hóa tại chỗ (secrets_store) — KHÔNG đưa vào manifest.artifacts (không hash/khóa như
+    # các artifact công khai khác). used_kms_key=False nghĩa là đang dùng khóa fallback tự sinh
+    # (PROPOSED, chưa có KMS thật) — xem cảnh báo trong secrets_store.py.
+    salts_path = os.path.join(run_dir, "ballot_salts_SECRET_LOCAL_ONLY.enc")
+    used_kms_key = sec.encrypt_salts({pseudo_ids[k]: salts[k].hex() for k in range(len(te))}, salts_path)
+    if not used_kms_key:
+        print(f"[secrets] CẢNH BÁO: BALLOT_SALT_KEY chưa đặt, dùng khóa fallback cạnh file "
+              f"({salts_path}{sec.FALLBACK_KEY_SUFFIX}) — PROPOSED, cần KMS thật trước production.")
     chain_path = os.path.join(run_dir, "hashchain.json")
     chain.save(chain_path)
     print(f"[blockchain] {len(chain.blocks)} block | valid={chain.verify()} → {chain_path}")

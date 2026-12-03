@@ -136,6 +136,35 @@ def _fixture(n_groups=60, n_test_groups=10):
     return {"groups": np.array(groups), "y": np.array(y), "split": np.array(split)}
 
 
+class TestSecretsStore(unittest.TestCase):
+    def test_roundtrip_and_no_plaintext_leak(self):
+        import secrets_store as sec
+        salts = {"pid-" + str(i): ("ab" * 16) for i in range(3)}
+        path = os.path.join(tempfile.mkdtemp(), "salts.enc")
+        os.environ.pop("BALLOT_SALT_KEY", None)
+        used_env_key = sec.encrypt_salts(salts, path)
+        self.assertFalse(used_env_key)  # không có BALLOT_SALT_KEY trong test -> fallback
+        with open(path, "rb") as fh:
+            ciphertext = fh.read()
+        for v in salts.values():
+            self.assertNotIn(v.encode(), ciphertext)
+        self.assertEqual(sec.decrypt_salts(path), salts)
+
+    def test_env_key_path_used_when_set(self):
+        import secrets_store as sec
+        from cryptography.fernet import Fernet
+        key = Fernet.generate_key()
+        os.environ["BALLOT_SALT_KEY"] = key.decode()
+        try:
+            path = os.path.join(tempfile.mkdtemp(), "salts.enc")
+            used_env_key = sec.encrypt_salts({"pid-0": "cd" * 16}, path)
+            self.assertTrue(used_env_key)
+            self.assertFalse(os.path.exists(path + sec.FALLBACK_KEY_SUFFIX))
+            self.assertEqual(sec.decrypt_salts(path), {"pid-0": "cd" * 16})
+        finally:
+            os.environ.pop("BALLOT_SALT_KEY", None)
+
+
 class TestGroupSplit(unittest.TestCase):
     def setUp(self):
         self.d = _fixture()
