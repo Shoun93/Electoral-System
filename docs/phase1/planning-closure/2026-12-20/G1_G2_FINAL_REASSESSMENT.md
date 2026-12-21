@@ -50,7 +50,7 @@ What turns G1 into a decision the PM can approve: a PD-03 decision recorded in w
 | 12 | Ledger design note approval (before B01) | §3a: needed by 24 Dec (expected) | **OPEN** (note not yet written; Member 1 day 1) | Mandatory for B01 | Write note; PM approves | Member 1 / PM |
 | 13 | PD-05 `[Legal confirmation needed]` | PM brief; needed by 30 Dec | **LEGAL CONFIRMATION REQUIRED** | Mandatory for A02 | Legal confirmation | PM + legal |
 | 14 | Legal basis for opening commitments `[Legal confirmation needed]` | `M01_commitment_opening_store.md` | **LEGAL CONFIRMATION REQUIRED** | Any real opening is blocked; G2 effect on A02 [CẦN PM XÁC NHẬN] | Legal confirmation, or restrict to synthetic data | Legal + PM |
-| 15 | Each WP has exact proposed paths; deferred workflows have controls | Task packs (A03 MSR/STRETCH paths split); B03-FC, B04-FC, A02-X | Met [Verified — structural] | none | — | — |
+| 15 | Each WP has exact proposed paths; deferred workflows have **planned** controls | Task packs (A03 MSR/STRETCH paths split); B03-FC, B04-FC, A02-X (all planned, **not implemented**; at `main` `9be8404` the B03-FC workflows are enabled) | Met for the planning documents only [Verified — structural] | none | — | — |
 | 16 | G1 | above | NOT APPROVED | G2 presupposes G1 | — | PM |
 
 **G2 verdict: NOT APPROVED.** The G2 open set is the same as in the package (executive summary and workplan G2 row, build rc4): PD-02 per-WP written authorisation, PD-04, PD-05 `[Legal confirmation needed]`, PD-06, PD-07, PD-10, PD-11, PD-14, PD-31, the ledger design-note approval and PM confirmation of the B′ staffing assumptions. G1 is also outstanding. Item 14 (legal basis for opening commitments) is outside this set; its G2 effect is [CẦN PM XÁC NHẬN].

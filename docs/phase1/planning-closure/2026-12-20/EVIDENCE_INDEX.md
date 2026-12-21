@@ -42,6 +42,9 @@ Repository (read-only), checked at 2026-12-20T17:50:23+07:00:
 | 16 | All implementation tests NOT RUN; no implementation exists | `pkg:M01_test_catalogue.md` statuses | [Verified] |
 
 ## Closure documents (SHA-256 prefix at writing time)
+
+These prefixes are the pre-correction values of 2026-12-20. Six documents were corrected afterwards by PR12-DOC-REMEDIATION-01; their current SHA-256 values are listed in `PUBLICATION_CONTROL.md` §4.
+
 - `AGENT_D_FINAL_DELTA_RECHECK.md` b46e439d…
 - `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md` 8f4aaaa6… — **retained outside the repository; not published** (`PUBLICATION_CONTROL.md` §2)
 - `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` 03cfddcd…

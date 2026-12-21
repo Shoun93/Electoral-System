@@ -180,7 +180,7 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are planned but **not implemented** (see PD-30); at `main` `9be8404` there are no guards to bypass, and the workflows are enabled.
 - **Known paths:**
   1. the default MAJORITY `LifecycleEndorsement` policy would let Org1 + Org2 approve and commit a chaincode definition that lacks the planned guards;
-  2. per-organisation chaincode packages under `OutOf(2,Org1,Org2,Org3)` (`network/deploy.sh:12`).
+  2. per-organisation chaincode packages under the endorsement policy `OutOf(2,'Org1MSP.peer','Org2MSP.peer','Org3MSP.peer')` (`modules/blockchain-ledger/network/deploy.sh:12`).
 - **Options:** (a) record as a Phase 2 item / accepted limit; (b) require Org3 in the lifecycle policy (configuration change — not authorised).
 - **Security/integrity:** chaincode cannot prevent either path.
 - **Evidence:** no `configtx` is tracked in the repository. No Fabric network was run. Fabric documentation applicability to the declared 3.1.5 is DEFERRED (`PUBLICATION_CONTROL.md` §3).

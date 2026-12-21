@@ -61,7 +61,7 @@ These are planning estimates, not commitments.
   - legal basis for opening commitments.
 - Security, open:
   - B-002 (P0);
-  - B-026 (P1): **reachable at source level on `main` `9be8404`: `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists. PD-30(b) (B03-FC) is a proposed remediation, not an existing control; B03-FC is planned but not authorised (PD-02), implemented or merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network;
+  - B-026 (P1): **reachable at source level** on `main` `9be8404`: `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists. PD-30(b) (B03-FC) is a proposed remediation, not an existing control; B03-FC is planned but not authorised (PD-02), implemented or merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network;
   - A-009 (P1; DEFERRED to A05; no accepted-risk record);
   - L-001 (if PD-03 rules that PDC counts as ledger).
 - Q-04 is not claimed at deployment level: the lifecycle MAJORITY policy and per-organisation packages are both [Unverified for this repo].

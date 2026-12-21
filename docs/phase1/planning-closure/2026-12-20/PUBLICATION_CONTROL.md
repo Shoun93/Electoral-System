@@ -22,6 +22,11 @@ Related wording corrections:
 - `FINAL_OPEN_DECISION_REGISTER.md` (PD-04): the fallback key files are described as something the current code *would create* when `BALLOT_SALT_KEY` is not set. The register no longer states that such files exist.
 - Planning-decision qualifiers were added beside the PD-30 approval in the register summary, the PD-30 status line and `PM_DECISION_BRIEFS.md`.
 - rc3 references in `EVIDENCE_INDEX.md` and `CHANGELOG.md` now state that the file is retained outside the repository (§2).
+- Follow-up corrections after independent review Agent F (PASS WITH CONDITIONS):
+  - `FINAL_PM_HANDOFF.md`: bold-marker fix.
+  - `G1_G2_FINAL_REASSESSMENT.md` G1 row 15: the deferred-workflow controls are now qualified as planned and not implemented.
+  - `EVIDENCE_INDEX.md`: added a pointer to the post-correction hashes in §4.
+  - FAB-Q04: now quotes the exact `deploy.sh:12` policy string and full path.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256`, `Electoral-System-M00-M02-v2.3.2.zip.sha256` and `T_LBL_03_SCOPE_SEPARATION.md`.
@@ -62,10 +67,10 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 3faa288ad5847b0ec5c1b457e815ff5421ce35a9dda4d4b2972333a18cb69451  CHANGELOG.md
-9e317f8df6eddefb4ea6eec2efb789a8ffbe4c62dec37871a80c2887d8900bee  EVIDENCE_INDEX.md
-e4639a6b05482a835fc2fc2a678f49c0dd44e098fd878bfdbe6cbd6fba0c229a  FINAL_OPEN_DECISION_REGISTER.md
-894a70797162ae530decc6dfec419b02acb66dcc4b4b87cc9ba517c187bdbfbd  FINAL_PM_HANDOFF.md
-765e9b58cecf99fe3a73f636c42d856cc3a164996e595ca3f64e99015085a1d2  G1_G2_FINAL_REASSESSMENT.md
+08703e9ca87a618ebab53fa5374fe1caf321598270df1672c000f9abbb039301  EVIDENCE_INDEX.md
+9aa89050a9b735de797d47fd6d58aa3ba08ecb6074d55c09acd4b78eb90c367f  FINAL_OPEN_DECISION_REGISTER.md
+eb05212294c5539d9f7531e82f77787ecdbcfead367eb172c82d796291e8cb8e  FINAL_PM_HANDOFF.md
+3f6654e35b23121f5b3cbd408ffecfc316abd7b016ad2f26b1515a7f050ac0b4  G1_G2_FINAL_REASSESSMENT.md
 c7338bd054e6e4398f77be9bc28d95bf889b0848f99307b762b952a28b9c25d6  PM_DECISION_BRIEFS.md
 ```
 
