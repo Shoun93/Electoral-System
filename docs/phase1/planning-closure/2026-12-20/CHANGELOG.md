@@ -31,7 +31,7 @@ Scope: work done under the PM instruction "Final Planning Closure — Agent D De
 | `Electoral-System-M00-M02-v2.3.2.zip` (build rc4) | `d894c06ac975f061ba3efd3462e4f920ed47917bd78b933c0e32220cd54e4e45` | **Final** (77 inventory entries, verified 2026-12-20T17:48+07:00). Corrections in package CHANGELOG §10.3a–§10.3b. Agent D confirmation: `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` |
 
 ## Closure documents added (this directory)
-- `AGENT_D_FINAL_DELTA_RECHECK.md`, `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md`, `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` (written by Agent D);
+- `AGENT_D_FINAL_DELTA_RECHECK.md`, `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md`, `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` (written by Agent D; the rc3 addendum is retained outside the repository and is not published — see `PUBLICATION_CONTROL.md` §2);
 - `T_LBL_03_SCOPE_SEPARATION.md`;
 - `FINAL_OPEN_DECISION_REGISTER.md`;
 - `PM_DECISION_BRIEFS.md`;

@@ -4,7 +4,7 @@ Recorded Sun 2026-12-20 17:35 +07:00. B′ needs the start-of-work decisions **b
 
 Each "Recommendation" below is the planning team's proposal. **None is an approval.** A decision counts only when the PM (or legal owner) records it in writing.
 
-Already approved (PM instruction received 20 Dec 2026): **PD-01 = B-Defer**, **PD-23 = B′ planning baseline**, **PD-30 = option (b) fail-closed default**. No further action is needed on these, except the staffing confirmation in brief 10.
+Already approved (PM instruction received 20 Dec 2026): **PD-01 = B-Defer**, **PD-23 = B′ planning baseline**, **PD-30 = option (b) fail-closed default** (planning decision; the B03-FC remediation is not implemented, and the affected workflows are enabled at `main` `9be8404`). No further action is needed on these, except the staffing confirmation in brief 10.
 
 | # | ID | What the PM must decide | Options | Recommendation (not approved) | Effect if not decided by end of 21 Dec |
 |---|---|---|---|---|---|

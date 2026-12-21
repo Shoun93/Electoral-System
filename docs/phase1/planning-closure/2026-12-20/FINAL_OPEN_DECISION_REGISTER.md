@@ -15,7 +15,7 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 |---|---|---|---|---|
 | PD-01 | **APPROVED** (B-Defer, PM instruction received 20 Dec 2026) | — | — | — |
 | PD-23 | **APPROVED** (B′ planning baseline, PM instruction received 20 Dec 2026) | — | partly (staffing assumptions, see G2 item 6) | — |
-| PD-30 | **APPROVED** (option b, fail-closed default, PM instruction received 20 Dec 2026) | — | — (boundary applies) | — |
+| PD-30 | **APPROVED** (option b, fail-closed default, PM instruction received 20 Dec 2026) — planning decision; remediation B03-FC not implemented | — | — (boundary applies) | — |
 | PD-02 | OPEN | — | **Yes** | end of 21 Dec |
 | PD-03 | OPEN | **Yes** | **Yes** | end of 21 Dec |
 | PD-04 | OPEN | — | **Yes** (A01) | end of 21 Dec |
@@ -56,12 +56,12 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 ### PD-30 — Q-04 while B03 is deferred
 - **Question:** how to stop an unapproved final set while full dual control (B03) is deferred?
 - **Options:** (a) snapshot-bound approval B03-A (+2.00 pd; misses B′); (b) CommitBatch, AttestEmptySet and Supersede disabled (B03-FC); (c) full B03.
-- **Security/integrity:** (b) is fail-closed at chaincode level. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) stays open but unreachable while close is disabled.
+- **Security/integrity:** (b) is a **proposed** remediation (B03-FC) that would make these workflows fail closed at chaincode level once implemented; it is not an existing security control. **Current state at source level on `main` `9be8404`: `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists.** B03-FC is planned but not authorised (PD-02), implemented or merged. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) is open and **reachable at source level**; it would become unreachable only after B03-FC is implemented and merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 - **Privacy:** none.
 - **Cost/schedule/maintenance:** (b) is inside the 19.25 pd.
 - **Evidence:** PM instruction (approval); `PM_DECISION_BRIEF.md` PD-30; A-AC-23.
-- **Owner:** PM. **Status: APPROVED — option (b), fail-closed default.**
-- **Boundary kept:** no claim that Q-04 is guaranteed at deployment level. See FAB-Q04. No workflow disabled under PD-30(b) is enabled by this package.
+- **Owner:** PM. **Status: APPROVED — option (b), fail-closed default** (planning decision only; not yet implemented).
+- **Boundary kept:** no claim that Q-04 is guaranteed at deployment level. See FAB-Q04. PD-30(b) is not implemented, so no workflow is currently disabled by it; this package changes no source code and enables nothing.
 - **Blocks:** neither gate.
 
 ### PD-02 — Protected-file authorisation per WP
@@ -88,7 +88,7 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 ### PD-04 — Salt key source and secret locations
 - **Question:** key source for fail-closed A01, and where per-run key records, salt ciphertext and derived data live.
 - **Options:** (a) operator-supplied environment variable now, KMS in Phase 2; (b) KMS/HSM now.
-- **Security/integrity:** (a) relies on operator handling. Existing `*.key_PROPOSED_FALLBACK_NOT_KMS` files need a decision.
+- **Security/integrity:** (a) relies on operator handling. When `BALLOT_SALT_KEY` is not set, the current code (`modules/ballot-validation-ai/src/secrets_store.py`, `encrypt_salts`) generates a fallback key and writes it beside the salt ciphertext with the suffix `.key_PROPOSED_FALLBACK_NOT_KMS`. Whether any such files exist on operator machines is not known; none is tracked in the repository. How such files are handled needs a decision.
 - **Privacy:** `results_dir` is currently inside the work tree (`config.yaml:88`). It must move out or in-tree paths must be forbidden (A-AC-01).
 - **Cost/schedule/maintenance:** (a) fits the schedule. (b) needs infrastructure that does not exist.
 - **Evidence:** `PM_DECISION_BRIEF.md` PD-04.
@@ -177,13 +177,13 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - **Blocks:** any real opening. The package does not list it as a G2 dependency. Whether A02 may build the mechanism without it is [CẦN PM XÁC NHẬN]. No legal rule is inferred here.
 
 ### FAB-Q04 — Deployment-level Q-04 on Hyperledger Fabric `[Unverified for this repo]`
-- **Question:** can Org1 + Org2 bypass the B03-FC guards at deployment level?
+- **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are planned but **not implemented** (see PD-30); at `main` `9be8404` there are no guards to bypass, and the workflows are enabled.
 - **Known paths:**
-  1. the default MAJORITY `LifecycleEndorsement` policy lets Org1 + Org2 commit a definition without the guards;
+  1. the default MAJORITY `LifecycleEndorsement` policy would let Org1 + Org2 approve and commit a chaincode definition that lacks the planned guards;
   2. per-organisation chaincode packages under `OutOf(2,Org1,Org2,Org3)` (`network/deploy.sh:12`).
 - **Options:** (a) record as a Phase 2 item / accepted limit; (b) require Org3 in the lifecycle policy (configuration change — not authorised).
 - **Security/integrity:** chaincode cannot prevent either path.
-- **Evidence:** no `configtx` is tracked in the repository. No Fabric network was run.
+- **Evidence:** no `configtx` is tracked in the repository. No Fabric network was run. Fabric documentation applicability to the declared 3.1.5 is DEFERRED (`PUBLICATION_CONTROL.md` §3).
 - **Owner:** PM (+ network owner). **Status: NOT VERIFIABLE** with the current evidence.
 - **Blocks:** no planning gate. It blocks any claim that Q-04 is guaranteed at deployment level, and any deployment-readiness PASS.
 

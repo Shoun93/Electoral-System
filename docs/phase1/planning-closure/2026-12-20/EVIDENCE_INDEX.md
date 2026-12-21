@@ -27,7 +27,7 @@ Repository (read-only), checked at 2026-12-20T17:50:23+07:00:
 | 1 | Base package v2.3.1 intact | `baseline/inventory_check.txt`; `baseline/archive.sha256` | [Verified] |
 | 2 | Final package is rc4 and intact | `out/…v2.3.2.zip.sha256`; `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` §1 | [Verified] |
 | 3 | Planning generator reproduces rc4 byte-for-byte | Agent D addendum rc4 (scratch rebuild, build 0 / validate 0) | [Verified — structural] |
-| 4 | Agent D overall verdict on rc4: **PASS WITH CONDITIONS** (F-01 PASS WITH CONDITIONS — D6-01 MINOR; F-02, F-03, F-04, T-LBL-03 PASS) | `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`; history in `AGENT_D_FINAL_DELTA_RECHECK.md` (rc2 FAIL) and `…_ADDENDUM_rc3.md` (rc3 FAIL) | [Verified — independent reviewer report] |
+| 4 | Agent D overall verdict on rc4: **PASS WITH CONDITIONS** (F-01 PASS WITH CONDITIONS — D6-01 MINOR; F-02, F-03, F-04, T-LBL-03 PASS) | `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`; history in `AGENT_D_FINAL_DELTA_RECHECK.md` (rc2 FAIL) and the rc3 addendum (rc3 FAIL; retained outside the repository, see `PUBLICATION_CONTROL.md` §2) | [Verified — independent reviewer report] |
 | 5 | T-LBL-03 split into T-LBL-03a (MSR) / T-LBL-03b (STRETCH) | `pkg:M01_MSR_test_specifications.md`; `pkg:M01_test_catalogue.md`; `pkg:M01_acceptance_criteria.md` A-AC-03; `pkg:M01_track_A_traceability_matrix.csv` rows A-001/7/8/13; `T_LBL_03_SCOPE_SEPARATION.md` | [Verified] |
 | 6 | STRETCH tests cannot become MSR gates (structural guard) | `pkg:generator/validate.py` rule R6.9; mutation tests (author: 1; Agent D: 3) all exit 1 | [Verified — structural] |
 | 7 | MSR 19.25 pd and A03 2.0 = 1.0 + 1.0 unchanged | `pkg:M02_capacity_calculation.md`; `pkg:M01_dependency_matrix.csv` `msr_effort_pd` sum; Agent D F-02 | [Verified] |
@@ -43,7 +43,7 @@ Repository (read-only), checked at 2026-12-20T17:50:23+07:00:
 
 ## Closure documents (SHA-256 prefix at writing time)
 - `AGENT_D_FINAL_DELTA_RECHECK.md` b46e439d…
-- `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md` 8f4aaaa6…
+- `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md` 8f4aaaa6… — **retained outside the repository; not published** (`PUBLICATION_CONTROL.md` §2)
 - `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` 03cfddcd…
 - `T_LBL_03_SCOPE_SEPARATION.md` c91c0740…
 - `FINAL_OPEN_DECISION_REGISTER.md` 16eea5a9…
