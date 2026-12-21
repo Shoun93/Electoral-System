@@ -10,7 +10,7 @@ Planning validation is done: Agent D gives PASS WITH CONDITIONS. However, start-
 - Inventory 77/77 OK, checked by the author and independently by Agent D.
 - Base v2.3.1 `359fd869…74fe74`: 75/75 OK.
 - Four earlier v2.3.2 builds are kept as `superseded-*`; none was overwritten.
-- Repository: HEAD `9be8404…` (PR #11 merged); tracked files clean; PR #10 untouched; no git operation.
+- Repository: HEAD `9be8404…` (PR #11 merged); tracked files clean; PR #10 untouched; no git operation (as of 2026-12-20, before PR #12 was published).
 
 ## 2. Agent D verdict
 - **Overall: PASS WITH CONDITIONS** (`AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`).
@@ -77,7 +77,7 @@ These are planning estimates, not commitments.
 
 ## Authorisation boundary
 This handoff does not authorise implementation and does not approve G1 or G2.
-- No repository file, branch, PR or workflow was changed.
+- No repository file, branch, PR or workflow was changed by the planning and evidence work (as of 2026-12-20, before PR #12 was published). The later publication and corrections of these documents are recorded in `PUBLICATION_CONTROL.md`.
 - No authorisation flag was changed. No training or OOF was run.
 - All implementation tests are NOT RUN.
 

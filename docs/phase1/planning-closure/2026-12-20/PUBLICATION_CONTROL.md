@@ -27,9 +27,12 @@ Related wording corrections:
   - `G1_G2_FINAL_REASSESSMENT.md` G1 row 15: the deferred-workflow controls are now qualified as planned and not implemented.
   - `EVIDENCE_INDEX.md`: added a pointer to the post-correction hashes in §4.
   - FAB-Q04: now quotes the exact `deploy.sh:12` policy string and full path.
+- Post-push remediation after independent review Agent G (G-01, G-02; PM-authorised 2026-12-21):
+  - G-01: `G1_G2_FINAL_REASSESSMENT.md` (planning-completeness row and G1 row 6) and `T_LBL_03_SCOPE_SEPARATION.md` §8 now cite the final Agent D verdict, **PASS WITH CONDITIONS** (`AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`). The rc2 report's FAIL is kept as historical.
+  - G-02: statements that no repository file, branch, PR, workflow or git operation was changed are now scoped to the planning and evidence work completed **as of 2026-12-20, before PR #12 was published**. They do not cover the later publication and corrections recorded here. Edited: `FINAL_PM_HANDOFF.md` (§1, closing boundary), `FINAL_OPEN_DECISION_REGISTER.md` (closing list), `CHANGELOG.md` (scope line), `T_LBL_03_SCOPE_SEPARATION.md` (header).
 
 **Not changed:**
-- The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256`, `Electoral-System-M00-M02-v2.3.2.zip.sha256` and `T_LBL_03_SCOPE_SEPARATION.md`.
+- The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
 - The Agent D reports are review evidence and are kept as written. Their statements about PD-30(b) describe the planning documents they reviewed; none of the three Agent D reviews checked whether the B03-FC guards exist in code.
 - The source planning package v2.3.2, which is held outside the repository, still contains the original wording.
 
@@ -61,17 +64,18 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 - `CLOSURE_INVENTORY.sha256` is the inventory of the **source closure package** as of 2026-12-20. It is not an inventory of this directory.
   - It lists two files that are not published: the rc3 addendum and the binary `Electoral-System-M00-M02-v2.3.2.zip`.
-  - It records the **pre-correction** hashes of the six files corrected in §1, so `sha256sum -c` reports those six as FAILED by design.
+  - It records the **pre-correction** hashes of the seven files corrected in §1 (six in PR12-DOC-REMEDIATION-01, plus `T_LBL_03_SCOPE_SEPARATION.md` in the G-01/G-02 remediation), so `sha256sum -c` reports those seven as FAILED by design.
 - `Electoral-System-M00-M02-v2.3.2.zip.sha256` identifies the inner planning package (rc4), which is held outside the repository.
 - Post-correction SHA-256 of the corrected files (this control file is excluded):
 
 ```
-3faa288ad5847b0ec5c1b457e815ff5421ce35a9dda4d4b2972333a18cb69451  CHANGELOG.md
+1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
 08703e9ca87a618ebab53fa5374fe1caf321598270df1672c000f9abbb039301  EVIDENCE_INDEX.md
-9aa89050a9b735de797d47fd6d58aa3ba08ecb6074d55c09acd4b78eb90c367f  FINAL_OPEN_DECISION_REGISTER.md
-eb05212294c5539d9f7531e82f77787ecdbcfead367eb172c82d796291e8cb8e  FINAL_PM_HANDOFF.md
-3f6654e35b23121f5b3cbd408ffecfc316abd7b016ad2f26b1515a7f050ac0b4  G1_G2_FINAL_REASSESSMENT.md
+072e3ef9bfedb5d0adb081e77dc1f55f7473244fc111dc29bff270319a85961a  FINAL_OPEN_DECISION_REGISTER.md
+56e1601fc496b5669e029ff3764c1ee97382be0305fb72ad8c746f29bb4c40b6  FINAL_PM_HANDOFF.md
+e9f8c55161a705e9b357ec307c444d137c65e5a6b70cabbdaa72ebe429cc78bc  G1_G2_FINAL_REASSESSMENT.md
 c7338bd054e6e4398f77be9bc28d95bf889b0848f99307b762b952a28b9c25d6  PM_DECISION_BRIEFS.md
+69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
 The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template.

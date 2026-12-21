@@ -2,7 +2,7 @@
 
 Package: Electoral-System M00–M02 **v2.3.2** (final planning closure), built from v2.3.1. Date: 2026-12-20 (Asia/Ho_Chi_Minh).
 Instruction: PM "Final Planning Closure — Agent D Delta Review, T-LBL-03 Separation, and G1/G2 Reassessment" (copy: `evidence/PM_instruction_2026-12-20_final_closure.txt`).
-Nature: planning documentation only. No repository file was edited. No test was written or run. Both assertions are **NOT RUN** and **not implemented**.
+Nature: planning documentation only. No repository file was edited (as of 2026-12-20, before PR #12 was published). No test was written or run. Both assertions are **NOT RUN** and **not implemented**.
 
 ## 1. Original ambiguity [Verified]
 
@@ -61,6 +61,6 @@ Unchanged [Verified by rebuild: `build.py exit=0`, `validate.py exit=0`]: A03 es
 ## 8. Remaining ambiguity
 - Whether the release-notes checklist (T-DOC-01) should list A-AC-03b as a known STRETCH gap is not stated. [CẦN PM XÁC NHẬN] — low impact.
 - The content of the technical→business mapping and any legal label remains `[Legal confirmation needed]`; T-LBL-03a/03b assert only the absence of an approved mapping.
-- Agent D's independent confirmation of this separation is recorded in `AGENT_D_FINAL_DELTA_RECHECK.md`.
+- Agent D's final confirmation of this separation is recorded in `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` (overall verdict **PASS WITH CONDITIONS**); the earlier rc2 report `AGENT_D_FINAL_DELTA_RECHECK.md` recorded FAIL (historical).
 
 The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template.

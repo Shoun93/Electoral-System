@@ -190,5 +190,5 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 ## Not changed by this register
 - No authorisation flag changed (`acceptance_policy_approved`, `oof_selection_authorized`, `nested_oof_selection_implemented`).
 - No training or OOF.
-- No repository file edited.
+- No repository file edited (as of 2026-12-20, before PR #12 was published).
 - All implementation tests NOT RUN.

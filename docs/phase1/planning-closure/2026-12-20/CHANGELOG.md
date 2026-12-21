@@ -1,6 +1,6 @@
 # CHANGELOG — final planning closure (20 Dec 2026)
 
-Scope: work done under the PM instruction "Final Planning Closure — Agent D Delta Review, T-LBL-03 Separation, and G1/G2 Reassessment" (Sun 2026-12-20 17:34 +07:00). Planning and documentation only. No repository file, branch, PR or CI workflow was touched.
+Scope: work done under the PM instruction "Final Planning Closure — Agent D Delta Review, T-LBL-03 Separation, and G1/G2 Reassessment" (Sun 2026-12-20 17:34 +07:00). Planning and documentation only. No repository file, branch, PR or CI workflow was touched by this work (as of 2026-12-20, before PR #12 was published; the later publication and corrections are recorded in `PUBLICATION_CONTROL.md`).
 
 ## Baseline (§3)
 - v2.3.1 archive verified:

@@ -8,7 +8,7 @@ Four levels are kept apart:
 
 | Level | Meaning | Current state |
 |---|---|---|
-| Planning completeness | Every decision, dependency, AC and test is identified and consistent | Complete as far as structural checks show (`build.py`/`validate.py` exit 0). Agent D verdict: see `AGENT_D_FINAL_DELTA_RECHECK.md` |
+| Planning completeness | Every decision, dependency, AC and test is identified and consistent | Complete as far as structural checks show (`build.py`/`validate.py` exit 0). Agent D final verdict: **PASS WITH CONDITIONS** (`AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`); the earlier rc2 report `AGENT_D_FINAL_DELTA_RECHECK.md` recorded FAIL (historical) |
 | Design approval (G1) | PM accepts the plan and the MSR boundaries | Not approved |
 | Implementation authorisation (G2 + PD-02 + separate PM instruction) | PM authorises named WPs on named files | Not approved; no WP authorised |
 | Deployment readiness | Release gates PASS with executed evidence | Not assessable. No implementation exists and all tests are NOT RUN. Q-04 is not claimed at deployment level |
@@ -26,7 +26,7 @@ Criteria are from `M02_master_workplan.md` §6.
 | 3 | Every MSR WP has ACs | `M01_acceptance_criteria.md`; validator R6.x | Met [Verified — structural] | none | — | — |
 | 4 | Critical dependencies identified | `M01_dependency_matrix.csv`; §3a needed-by table | Met [Verified — structural] | none | — | — |
 | 5 | Security and privacy invariants preserved | No flag change, no ballot–voter linkage, no history rewrite; PD-30(b) recorded as a **planned** fail-closed remediation (B03-FC not implemented: `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled at `main` `9be8404`); T-LBL-03 split weakens nothing | Met for the planning documents (a statement about the documents, not about current code security). Agent D confirmation: see delta re-check | none | — | — |
-| 6 | Agent D independent confirmation of F-01..F-04 | `AGENT_D_FINAL_DELTA_RECHECK.md` | see that report | If FAIL: blocks G1 | Correct findings; re-check | Agent D / author |
+| 6 | Agent D independent confirmation of F-01..F-04 | `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md` (final); `AGENT_D_FINAL_DELTA_RECHECK.md` (rc2, FAIL — historical) | **PASS WITH CONDITIONS** (rc4 addendum) | If FAIL: blocks G1 | Correct findings; re-check | Agent D / author |
 
 **G1 verdict: NOT APPROVED.** Mandatory dependency PD-03 is unresolved. Under the rule "no unconditional approval while a mandatory dependency is unresolved", G1 cannot be APPROVED. APPROVED WITH CONDITIONS is also not appropriate, because PD-03 changes the MSR boundary itself (B07 in or out; under A/B, B′ is missed). It is a precondition, not a condition that can follow approval.
 
