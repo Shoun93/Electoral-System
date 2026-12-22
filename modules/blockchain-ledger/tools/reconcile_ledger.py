@@ -8,12 +8,17 @@ Export schema v1 chỉ chứa public state, value đã giải mã JSON:
   {"schema_version": 1, "key_count": <số khóa trong state>, "state": {<key>: <value>},
    "history": {"batch:<batchID>": [<mọi giá trị khóa từng có, cũ trước>]}}
 
-Refs lấy từ expectedset theo đúng thứ tự đã lưu, không bao giờ từ fabric_batch.json. Report không có MSP,
-recorderId, lockedBy hay CID. Mới kiểm bằng fixture tổng hợp; bước export từ mạng Fabric thật thuộc B06.
+Refs lấy từ expectedset theo đúng thứ tự đã lưu, không bao giờ từ fabric_batch.json. Report chỉ chép ID của set
+và lô từ tên khóa, và hash 64 hex; không chép MSP, recorderId, lockedBy hay CID.
+
+Giới hạn: cần refowner:<ref> do chaincode có B01 ghi. Set tạo qua supersede chưa có refowner nên bị báo lệch, cho
+đến khi B03 xử lý. Công cụ tin bản export: ai sửa được cả state lẫn history thì qua được. Mới kiểm bằng fixture tổng
+hợp; bước export từ mạng Fabric thật thuộc B06.
 """
 import hashlib
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ballot-validation-ai", "src"))
@@ -21,9 +26,17 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import merkle  # noqa: E402
 
 PUBLIC_KEYS = ("ballotcommit", "refowner", "expectedset", "batch", "batchofset", "model")
+PRIVATE_KEYS = ("ballotpriv", "imgidx")          # không bao giờ được có trong public state
 FIELDS = {"ballotcommit": {"commit": str},
           "batch": {"batchId": str, "setId": str, "root": str, "count": int, "status": str},
           "expectedset": {"setId": str, "refs": (list, type(None)), "status": str, "attestedEmpty": bool}}
+# Mọi trường mà chaincode ghi. Trường khác là dấu hiệu dữ liệu riêng tư lọt ra public state.
+ALLOWED = {"ballotcommit": {"commit", "recorder"},
+           "batch": {"batchId", "setId", "root", "count", "recorder", "status", "createdAt"},
+           "expectedset": {"setId", "refs", "status", "attestedEmpty", "recorder", "recorderId", "lockedBy",
+                           "supersedes", "reason", "createdAt"},
+           "model": {"modelSha256", "manifestSha256", "recorder"}}
+HASH = re.compile(r"[0-9a-f]{64}")
 
 
 class BadExport(ValueError):
@@ -40,10 +53,14 @@ def unique_keys(pairs):
     return dict(pairs)
 
 
+def no_constant(_):
+    raise BadExport("NaN và Infinity không hợp lệ")
+
+
 def load(data):
-    """Trả về (state chia theo tiền tố khóa, history, tiền tố lạ). Lỗi định dạng: BadExport, không chép giá trị."""
+    """Trả về (state chia theo tiền tố khóa, history, sai lệch đã thấy). Lỗi định dạng: BadExport, không chép giá trị."""
     try:
-        export = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
+        export = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys, parse_constant=no_constant)
     except BadExport:
         raise
     except (ValueError, RecursionError):
@@ -55,11 +72,11 @@ def load(data):
     need(type(export.get("key_count")) is int and export["key_count"] == len(state),
          "key_count khác số khóa trong state: export thiếu hoặc thừa dữ liệu")
     tables = {name: {} for name in PUBLIC_KEYS}
-    unknown = []
+    found = []
     for key, value in state.items():
         prefix, colon, name = key.partition(":")
         if not colon or prefix not in tables:
-            unknown.append(prefix if colon else "")
+            found.append({"kind": "unknown_key", "prefix": prefix if prefix in PRIVATE_KEYS else "other"})
             continue
         if prefix in ("refowner", "batchofset"):
             need(isinstance(value, str), f"giá trị {prefix} phải là chuỗi")
@@ -68,28 +85,43 @@ def load(data):
                  and not (kind is int and isinstance(value[field], bool)), f"{prefix} thiếu trường {field} hoặc sai kiểu")
         if prefix == "expectedset":
             need(all(isinstance(r, str) for r in value["refs"] or []), "refs phải là danh sách chuỗi")
+        if prefix in ALLOWED and not (isinstance(value, dict) and set(value) <= ALLOWED[prefix]):
+            found.append({"kind": "unexpected_field", "prefix": prefix})
         tables[prefix][name] = value
-    return tables, history, unknown
+    return tables, history, found
 
 
-def reconcile(tables, history, unknown):
+def reconcile(tables, history, found):
     ballots, owners, sets, batches, batch_of_set = (
         tables[k] for k in ("ballotcommit", "refowner", "expectedset", "batch", "batchofset"))
-    found = [{"kind": "unknown_key", "prefix": p} for p in unknown]
+    in_history = {key[len("batch:"):] for key in history if key.startswith("batch:")}
+    known = {"set_id": sets.keys() | batch_of_set.keys(), "batch_id": batches.keys() | in_history}
 
-    def bad(kind, **where):
-        found.append({"kind": kind, **where})
+    def shown(field, value):
+        """Chỉ chép ID có thật trong tên khóa và hash. Giá trị khác có thể là CID bị chèn vào sổ."""
+        if isinstance(value, str) and value and not (value in known[field] if field in known else HASH.fullmatch(value)):
+            return "<invalid>"
+        return value
+
+    def bad(kind, set_ids=None, **where):
+        found.append({"kind": kind, **{k: shown(k, v) for k, v in where.items()},
+                      **({"set_ids": set_ids} if set_ids else {})})
 
     for commit, rec in ballots.items():
         if rec["commit"] != commit:
             bad("record_key", ref=commit)
 
+    replaced = [rec.get("supersedes") for rec in sets.values()]
     sets_of_ref = {}
     for set_id, rec in sets.items():
         if rec["setId"] != set_id:
             bad("record_key", set_id=set_id)
         if rec["status"] == "SUPERSEDED":
+            if set_id not in replaced:
+                bad("superseded_without_successor", set_id=set_id)
             continue
+        if rec["status"] not in ("OPEN", "LOCKED"):
+            bad("set_status", set_id=set_id)
         for ref in rec["refs"] or []:
             sets_of_ref.setdefault(ref, []).append(set_id)
             if owners.get(ref) != set_id:
@@ -109,6 +141,9 @@ def reconcile(tables, history, unknown):
         if batch_id not in batches or batches[batch_id]["setId"] != set_id:
             bad("batchofset", set_id=set_id, batch_id=batch_id)
 
+    for batch_id in in_history - batches.keys():                 # lô từng tồn tại nhưng không còn trong state
+        bad("history", batch_id=batch_id)
+
     report = []
     for batch_id, rec in sorted(batches.items()):
         set_id, root = rec["setId"], None
@@ -116,7 +151,8 @@ def reconcile(tables, history, unknown):
             bad("record_key", batch_id=batch_id)
         if batch_of_set.get(set_id) != batch_id:
             bad("batchofset", set_id=set_id, batch_id=batch_id)
-        if history.get("batch:" + batch_id) != [rec]:            # bản ghi lô chỉ được ghi đúng một lần
+        # Bản ghi lô chỉ được ghi đúng một lần. So bằng JSON vì trong Python 5 == 5.0 và 1 == True.
+        if json.dumps(history.get("batch:" + batch_id), sort_keys=True) != json.dumps([rec], sort_keys=True):
             bad("history", batch_id=batch_id)
         if rec["status"] != "COMMITTED":
             bad("batch_status", batch_id=batch_id)
@@ -140,8 +176,8 @@ def reconcile(tables, history, unknown):
                 bad("bad_ref", batch_id=batch_id, set_id=set_id)
             if rec["root"] != root:
                 bad("root", batch_id=batch_id, recorded=rec["root"], recomputed=root)
-        report.append({"batch_id": batch_id, "set_id": set_id, "count": rec["count"],
-                       "recorded_root": rec["root"], "recomputed_root": root})
+        report.append({"batch_id": batch_id, "set_id": shown("set_id", set_id), "count": rec["count"],
+                       "recorded_root": shown("root", rec["root"]), "recomputed_root": root})
 
     return {"report_version": 1, "result": "MISMATCH" if found else "CLEAN",
             "mismatches": sorted(found, key=lambda m: json.dumps(m, sort_keys=True)), "batches": report,
