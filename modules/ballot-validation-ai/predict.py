@@ -90,7 +90,8 @@ def _check_model_hashes(run_dir, paths):
     """Đối chiếu SHA-256 của mọi mô hình với manifest cùng run TRƯỚC khi nạp file đầu tiên (A-009).
 
     Chỉ giảm thiểu, không loại bỏ A-009: joblib vẫn unpickle file khớp hash, người sửa được cả manifest
-    vẫn qua được, và file bị tráo giữa lúc băm và lúc nạp không bị phát hiện."""
+    vẫn qua được, file bị tráo giữa lúc băm và lúc nạp không bị phát hiện, và metrics.json (chứa ngưỡng)
+    không được kiểm tra."""
     try:
         with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
             artifacts = json.load(f)["artifacts"]

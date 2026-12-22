@@ -30,8 +30,8 @@ LABELS = predict.CFG["labels"]
 TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "tau_stray": 0.5}
 MODEL_FILES = ("hybrid_c45.joblib", "mark_cnn.pt", "stray_cnn.pt")
 # Từ và cụm từ kết luận bị cấm trong mọi đầu ra (A-AC-03a). So sánh không phân biệt hoa thường.
-VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid"
-VERDICT_WORDS = r"(?<!\w)(CÓ|KHÔNG)(?!\w)"
+VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid|không có lỗi|cho phép|sai vị trí"
+VERDICT_WORDS = r"(?<!\w)(CÓ|KHÔNG)(?!\w)|:\s*(Có|Không)\s*(\n|$)"
 
 MARKER = []
 
@@ -128,6 +128,18 @@ class TestVerdictSeparation(TempDirCase):
                 self.assert_unresolved(rows[0])
                 self.assertEqual(rows[0]["technical_label"], label)
                 self.assert_no_verdict(text)
+        self.assert_no_verdict(out.getvalue())
+
+    def test_t_lbl_01_interactive_mode(self):
+        out = io.StringIO()
+        with mock.patch.object(predict, "load_models", lambda: (FakeC45("valid"), (None, None), TH)), \
+                mock.patch.object(predict, "predict_marks_ensemble", lambda *a: np.full((1, 5), 0.01)), \
+                mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([0.0])), \
+                mock.patch.object(sys, "argv", ["predict.py"]), \
+                mock.patch("builtins.input", side_effect=["missing.png", self.img, ""]), \
+                contextlib.redirect_stdout(out):
+            predict.main()
+        self.assertIn("LEGAL_UNRESOLVED", out.getvalue())
         self.assert_no_verdict(out.getvalue())
 
     def test_t_lbl_01_help_and_docs_state_no_verdict(self):
