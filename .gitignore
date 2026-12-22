@@ -2,10 +2,43 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-env/
+/env/
+/modules/ballot-validation-ai/env/
 .DS_Store
-modules/ballot-validation-ai/data/
-modules/ballot-validation-ai/models/
-modules/ballot-validation-ai/results/
-results/
-models/
+
+# Module AI local outputs (data, models, results incl. encrypted salts, Test registry)
+/modules/ballot-validation-ai/data/
+/modules/ballot-validation-ai/models/
+/modules/ballot-validation-ai/results/
+
+# Root output directories (history-only artifacts under results/ and models/)
+/results/
+/models/
+
+# Sole approved in-repository temporary generator output
+/generated/
+
+# Fabric MSP material
+organizations/
+**/msp/keystore/
+**/msp/signcerts/
+
+# Keys and certificates (preventive, Fabric convention)
+*_sk
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Local salt secrets (names from main.py / src/secrets_store.py)
+ballot_salts_SECRET_LOCAL_ONLY.enc
+*.key_PROPOSED_FALLBACK_NOT_KMS
+
+# Environment files (.env.example stays tracked)
+.env
+.env.local
+.env.development.local
+
+# Chaincode package produced by network/deploy.sh
+ballot.tar.gz
