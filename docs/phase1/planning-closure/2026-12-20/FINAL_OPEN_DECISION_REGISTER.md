@@ -29,7 +29,7 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - PD-31 = option (a).
 - T-DCF-09, T-ACF-07, T-ACF-10 and T-ACF-11 are accepted as NOT RUN in the MSR. The release notes must state this limit.
 - DD-01 to DD-03 are accepted (conflicts C-1 to C-3). B03-FC and B04-FC keep their approved scope; missing, empty and invalid configuration is verified in A01. Duplicate counting across batches is covered by B01 plus B03-FC. Tests that need real concurrency (T-DUP-07, T-DUP-15) stay NOT RUN until a Fabric host exists. Partial transaction failure, dependency failure, recovery and retry are not covered and need a test or a recorded limit.
-- Schedule: plan K, most likely scenario (RC = T0 + 14 working days) is APPROVED. The deadline of 1 Jan 2027 is dropped. T0 is the day on which G2, PD-02 and the start instruction all exist, so no calendar date exists yet.
+- Schedule: plan K, most likely scenario (RC = T0 + 14 working days) is APPROVED. The deadline of 1 Jan 2027 is dropped. T0 is the day on which G2, PD-02 and the start instruction all exist, so no calendar date existed at that time.
 - Members 1 to 3 are named in the external record. FTE is 0.7: the value was received in brackets and matches the approved plan K scenario.
 - Branch protection for `main`: ON. **Not done at the time of recording;** a repository admin must set it.
 - **Open for G2 at that time:** the operator attestation (G2-5), the name of the Lead (G2-6) and the PM's own G2 decision.
@@ -42,12 +42,18 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - I01a also covers `src/fabric_integration.py` and `src/commitment.py`; I01a-AC-11 is changed to match (criteria revision 5).
 - Correction E-2 (T-LS-05) is approved: synthetic input may stay in the work tree only if git ignores it. NOT RUN.
 - A01 values for `config.yaml` are approved: `results_dir: ../../../electoral-local/results` and `processed_npz: ../../../electoral-local/processed/dataset.npz`. Not implemented.
-- A02 stays blocked until legal confirmation of PD-05 `[Legal confirmation needed]`. **No start instruction was given; no WP may start.**
+- A02 stays blocked until legal confirmation of PD-05 `[Legal confirmation needed]`. No start instruction was given at that time.
 
 **Fifth update 2026-12-22 (documentation only).** PM decision received 2026-12-22 21:00 +07:00 (record: `PM_DECISION_RECORD_G2_APPROVAL_2026-12-22.md`, external archive):
-- **G2 is APPROVED.** The PM wrote: `miễn xác nhận g2 tiếp tục làm việc`. The planning team reads this as a waiver of the operator attestation, so the approval written at 20:53 takes effect. The line does not name the attestation; the PM is asked to confirm this reading with the first start instruction [CẦN PM XÁC NHẬN]. The attestation is **waived, not received**.
+- **G2 is APPROVED.** The PM wrote: `miễn xác nhận g2 tiếp tục làm việc`. The planning team reads this as a waiver of the operator attestation, so the approval written at 20:53 takes effect. The PM confirmed this reading at 21:16. The attestation is **waived, not received**.
 - No check for old run directories or fallback key files on operator machines is recorded. If an old run directory is found, A-001 becomes P0 and `predict.py` must be disabled until A03 merges.
-- **No WP may start yet.** Each WP needs its own written start instruction, and its PD-02 authorisation takes effect only with that instruction. None exists.
+- No WP could start at that time. Each WP needs its own written start instruction, and its PD-02 authorisation takes effect only with that instruction.
+
+**Sixth update 2026-12-22 (documentation only).** PM instruction received 2026-12-22 21:16 +07:00 (record: `PM_DECISION_RECORD_START_INSTRUCTIONS_2026-12-22.md`, external archive):
+- **Start instructions exist for I01a, A01 and A03-MSR.** T0 = 2026-12-22, by the definition in section 7 of the approval package (the PM text does not name T0). The PD-02 authorisations of A01 and A03-MSR are in effect; I01a has no protected file. Every other WP still waits for its own start instruction.
+- The PM confirmed the waiver of the operator attestation by name and extended it to the start of A03-MSR. The attestation was not received.
+- I01a writes `schema_version` as the integer `1` in `src/fabric_integration.py`.
+- Nothing is accepted yet. Each WP must use its own branch and pull request, and a person other than its author merges it. The start of A01 does not remove its dependency on I01a.
 
 **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 
@@ -60,7 +66,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 | PD-01 | **APPROVED** (B-Defer, PM instruction received 20 Dec 2026) | — | — | — |
 | PD-23 | **APPROVED** (B′ planning baseline, PM instruction received 20 Dec 2026) | — | — (resolved; Lead named 2026-12-22 20:53) | — |
 | PD-30 | **APPROVED** (option b, fail-closed default, PM instruction received 20 Dec 2026) — planning decision; remediation B03-FC not implemented | — | — (boundary applies) | — |
-| PD-02 | **GRANTED CONDITIONALLY**, one per WP (PM 2026-12-22 20:38) — **not in effect:** G2 is approved; each WP still needs its start instruction. A01 also covers two lines of `config.yaml`. I01 has zero protected files and needs none. No WP may start — was OPEN | — | — (decided; was "Yes") | end of 21 Dec |
+| PD-02 | **GRANTED CONDITIONALLY**, one per WP (PM 2026-12-22 20:38) — **in effect for A01 and A03-MSR** (started 2026-12-22 21:16); not in effect for A02, B01, B03-FC, B04-FC and B05, which have no start instruction. A01 also covers two lines of `config.yaml`. I01 has zero protected files and needs none. Was OPEN | — | — (decided; was "Yes") | end of 21 Dec |
 | PD-03 | **DECIDED — Option C** (with conditions; synthetic/research data only in Phase 1; L-001 unresolved residual risk; PM 2026-12-21/22) — was OPEN (20 Dec) | — (resolved with conditions) | — (resolved with conditions; conditions bind A01, A02, real-data use) | end of 21 Dec |
 | PD-04 | **DECIDED — (a)** (operator supplies `BALLOT_SALT_KEY`; secret paths outside the work tree; PM 2026-12-22) — was OPEN (20 Dec) | — | — (resolved; was "Yes (A01)") | end of 21 Dec |
 | PD-06 | **DECIDED — (a)** (image hash stays in the commitment; no filename↔pseudo_id map; PM 2026-12-22) — was OPEN (20 Dec) | — | — (resolved; was "Yes (A02, B01)") | end of 21 Dec |
@@ -95,7 +101,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Cost/schedule/maintenance:** MSR 19.25 pd. RC 7 Jan (optimistic, conditional), 18 Jan (expected), 28 Jan (conservative). B′ buffer 0.93 working days. Holds only if start-of-work decisions arrive by the end of 21 Dec; offset 2 → day 19.07 misses B′. (Model of 20 Dec; that deadline has passed.)
 - **Evidence:** PM instruction (approval); `M02_capacity_calculation.md` §3–§3a.
 - **Owner:** PM. **Status: APPROVED — B′ planning baseline.** These are planning estimates, not delivery commitments.
-- **Schedule status (PM instruction received 2026-12-22 17:51 +07:00):** the 22 Dec start milestone is **MISSED** under the old B′ model. The old dates are kept as history. The PM approved plan K on 2026-12-22 at 20:38 +07:00 (RC = T0 + 14 working days, most likely scenario; no calendar date before T0). The earlier proposal is `B_PRIME_SCHEDULE_PROPOSAL_2026-12-22.md` (external archive).
+- **Schedule status (PM instruction received 2026-12-22 17:51 +07:00):** the 22 Dec start milestone is **MISSED** under the old B′ model. The old dates are kept as history. The PM approved plan K on 2026-12-22 at 20:38 +07:00 (RC = T0 + 14 working days, most likely scenario; T0 = 2026-12-22 since the start instructions of 21:16). The earlier proposal is `B_PRIME_SCHEDULE_PROPOSAL_2026-12-22.md` (external archive).
 - **Blocks:** G1 item closed. For G2-6 see `G1_G2_FINAL_REASSESSMENT.md`: met since the Lead was named (PM 2026-12-22 20:53). The Member 1 reallocation was marked `[Assumption: PM confirms in PD-23]` until the PM named Members 1 to 3 and approved plan K on 2026-12-22 at 20:38 +07:00.
 
 ### PD-30 — Q-04 while B03 is deferred
@@ -117,7 +123,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Cost/schedule/maintenance:** without it no MSR WP can start. Each day late moves the RC one day.
 - **Evidence:** `M02_master_workplan.md` §5 (mapping; every mapped row "not granted"; rows with no mapped WP show "—").
 - **Owner:** PM. **Status: GRANTED CONDITIONALLY** (PM decision received 2026-12-22 20:38 +07:00). Was OPEN. One separate authorisation per WP, only for the files and the intended changes in section 6 of `PHASE1_APPROVAL_PACKAGE_2026-12-22.md` (external archive). Example: A01 may change `main.py` only for start-up checks and path resolution.
-- **Not in effect.** Each authorisation takes effect only after G2 is approved and the PM has sent the written start instruction for that WP. G2 is approved (2026-12-22 21:00 +07:00). No start instruction exists, so no protected file may be changed.
+- **In effect for A01 and A03-MSR only.** Each authorisation takes effect only after G2 is approved and the PM has sent the written start instruction for that WP. G2 is approved (2026-12-22 21:00 +07:00). A01 and A03-MSR have start instructions (2026-12-22 21:16 +07:00), so only their protected files may be changed, and only as section 6 describes.
 - **WPs covered:** A01 (since 2026-12-22 also `configs/config.yaml`, only the `results_dir` and `processed_npz` lines), A02, A03 (MSR: `predict.py` only), B01, B03-FC, B04-FC, B05. **Not covered:** contingent A02-X; stretch A03 remainder (`configs/config.yaml`); deferred A04-R and A05. `merkle/merkle.go` is not requested (PD-14).
 - **I01 exception (PM Option B; PM written instruction received 2026-12-21 19:13 +07:00; exact Q-12 definition and documentation scope confirmed in the PM instruction received 2026-12-22 00:53 +07:00):**
   - I01 stays outside the PD-02 protected-file authorisation list.
@@ -160,9 +166,9 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
   1. The operator supplies `BALLOT_SALT_KEY` as an environment variable.
   2. Keys, ciphertext, results, derived data that holds secrets, and real election data stay outside the git work tree. Real election data also stays prohibited under Q-12.
   3. Synthetic input data may stay in the tree only if git ignores it. It is never committed.
-  4. The `results_dir` and `processed_npz` lines of `configs/config.yaml` are in A01's conditional PD-02 authorisation. No other line of that file is. Approved values (PM 2026-12-22 20:53): `results_dir: ../../../electoral-local/results` and `processed_npz: ../../../electoral-local/processed/dataset.npz`. The file is unchanged until A01 starts.
+  4. The `results_dir` and `processed_npz` lines of `configs/config.yaml` are in A01's conditional PD-02 authorisation. No other line of that file is. Approved values (PM 2026-12-22 20:53): `results_dir: ../../../electoral-local/results` and `processed_npz: ../../../electoral-local/processed/dataset.npz`. A01, started on 2026-12-22 21:16 +07:00, applies them.
 - **Not implemented:** the in-tree default paths (`config.yaml:8` and `:88`) still exist. The code that wrote fallback keys was removed on `main` by PR #13 (`844e22d`); not accepted.
-- **Blocks:** nothing further for G2. A01 still needs its start instruction. Its conditional PD-02 authorisation has no effect before that. Still open [CẦN PM XÁC NHẬN]: how to handle existing `*.key_PROPOSED_FALLBACK_NOT_KMS` files on operator machines.
+- **Blocks:** nothing further for G2. A01 was started on 2026-12-22 21:16 +07:00. Still open [CẦN PM XÁC NHẬN]: how to handle existing `*.key_PROPOSED_FALLBACK_NOT_KMS` files on operator machines.
 
 ### PD-06 — image_sha256 in the commitment; hash-chain classification
 - **Options:** (a) keep the hash in PDC only; the hash chain carries no plaintext; (b) drop the image hash from the commitment.
@@ -186,7 +192,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 20:08 +07:00; A-009 scope confirmed 20:10). Was **OPEN** on 20 Dec. `predict.py` must give technical labels only and must not merge BLANK into invalid: NOT IMPLEMENTED.
 - **A-009: option (ii).** Before it loads any model, A03 will check the SHA-256 of all three model files against the manifest of the same run. If a hash is missing or differs, nothing is loaded. It will call `torch.load` with `weights_only=True` and raise `requirements.txt` to `torch>=2.6`. Effort +0.5 person-day (A03 MSR 1.5). **The finding stays OPEN** until A03 is implemented and verified. The fix reduces the risk but does not remove it: the manifest sits beside the models, `joblib` files are pickle files, and other `torch.load` calls (`src/train_cnn.py:94`, `:115`) are outside its scope.
 - **Waived by the PM (2026-12-22 21:00 +07:00), not received:** the written operator attestation that no old run directory exists. The state of the operator machines is unknown. If one exists, A-001 is P0 and option (b) applies until A03 merges.
-- **Blocks:** nothing further for G2 (waived 2026-12-22 21:00 +07:00). The attestation was also a start condition of A03-MSR; whether the waiver covers it is open [CẦN PM XÁC NHẬN].
+- **Blocks:** nothing further for G2 (waived 2026-12-22 21:00 +07:00). The attestation was also a start condition of A03-MSR; the PM extended the waiver to it on 2026-12-22 21:16 +07:00.
 
 ### PD-10 — Duplicate identity key (B-001)
 - **Options:** (a) declared image-hash index in `BallotPrivate`; (b) no image index, rely on commitment uniqueness.
@@ -315,4 +321,4 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - No training or OOF.
 - No repository file edited (as of 2026-12-20, before PR #12 was published).
 - No implementation test has accepted execution evidence. All were NOT RUN on 20 Dec.
-- All five 2026-12-22 updates are documentation only. They change no source code and no protected file, give no WP permission to start, change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
+- All six 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth records start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
