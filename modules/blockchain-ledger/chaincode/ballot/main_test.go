@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,17 +18,76 @@ import (
 
 // txState là trạng thái sổ cái dùng chung giữa nhiều fakeStub (nhiều danh tính) trong một test,
 // để mô phỏng nhiều giao dịch nối tiếp của các vai trò khác nhau trên cùng một "mạng".
-// events ghi lại mọi SetEvent đã phát ra (tên + payload), dùng để test audit trail (WP-02/WP-04).
+// state/private/events chỉ chứa dữ liệu đã commit; lời ghi của giao dịch đang chạy nằm trong tx.
 type txState struct {
 	state, private map[string][]byte
 	transient      map[string][]byte
 	events         []fakeEvent
 	txCounter      int
+	tx             txBuffer
+}
+
+// txBuffer: lời ghi của một giao dịch. puts/privPuts/setEvents đếm mọi lần GỌI ghi, kể cả khi giao dịch
+// bị từ chối: chỉ nhìn state sau cùng thì không thấy được, vì lời ghi của giao dịch lỗi luôn bị bỏ.
+type txBuffer struct {
+	state, private            map[string][]byte
+	event                     *fakeEvent
+	puts, privPuts, setEvents int
 }
 
 type fakeEvent struct {
 	Name    string
 	Payload []byte
+}
+
+// runTx chạy một giao dịch như Fabric: đọc chỉ thấy dữ liệu đã commit, lời ghi được giữ lại khi thành công
+// và bị bỏ khi có lỗi, mỗi giao dịch chỉ còn sự kiện cuối cùng. Không mô phỏng MVCC hay endorsement.
+func runTx(ctx contractapi.TransactionContextInterface, f func() error) error {
+	st := ctx.GetStub().(fakeStub).st
+	st.txCounter++
+	st.tx = txBuffer{state: map[string][]byte{}, private: map[string][]byte{}}
+	if err := f(); err != nil {
+		return err
+	}
+	for k, v := range st.tx.state {
+		st.state[k] = v
+	}
+	for k, v := range st.tx.private {
+		st.private[k] = v
+	}
+	if st.tx.event != nil {
+		st.events = append(st.events, *st.tx.event)
+	}
+	return nil
+}
+
+// testCC: BallotChaincode mà mỗi lời gọi ghi là một giao dịch riêng.
+type testCC struct{ BallotChaincode }
+
+type txCtx = contractapi.TransactionContextInterface
+
+func (c *testCC) RecordModelAnchor(ctx txCtx, modelSHA, manifestSHA string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.RecordModelAnchor(ctx, modelSHA, manifestSHA) })
+}
+func (c *testCC) RecordBallot(ctx txCtx, pseudoID, commit string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.RecordBallot(ctx, pseudoID, commit) })
+}
+func (c *testCC) RegisterExpectedBallots(ctx txCtx, setID, refsJSON string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.RegisterExpectedBallots(ctx, setID, refsJSON) })
+}
+func (c *testCC) LockExpectedSet(ctx txCtx, setID string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.LockExpectedSet(ctx, setID) })
+}
+func (c *testCC) AttestEmptySet(ctx txCtx, setID string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.AttestEmptySet(ctx, setID) })
+}
+func (c *testCC) CommitBatch(ctx txCtx, batchID, setID string) error {
+	return runTx(ctx, func() error { return c.BallotChaincode.CommitBatch(ctx, batchID, setID) })
+}
+func (c *testCC) ProposeSupersedeExpectedSet(ctx txCtx, oldSetID, newSetID, refsJSON, reason string) error {
+	return runTx(ctx, func() error {
+		return c.BallotChaincode.ProposeSupersedeExpectedSet(ctx, oldSetID, newSetID, refsJSON, reason)
+	})
 }
 
 type fakeStub struct {
@@ -36,12 +96,21 @@ type fakeStub struct {
 }
 
 func (s fakeStub) GetState(k string) ([]byte, error)          { return s.st.state[k], nil }
-func (s fakeStub) PutState(k string, v []byte) error          { s.st.state[k] = v; return nil }
-func (s fakeStub) PutPrivateData(_, k string, v []byte) error { s.st.private[k] = v; return nil }
 func (s fakeStub) GetPrivateData(_, k string) ([]byte, error) { return s.st.private[k], nil }
 func (s fakeStub) GetTransient() (map[string][]byte, error)   { return s.st.transient, nil }
+func (s fakeStub) PutState(k string, v []byte) error {
+	s.st.tx.puts++
+	s.st.tx.state[k] = v
+	return nil
+}
+func (s fakeStub) PutPrivateData(_, k string, v []byte) error {
+	s.st.tx.privPuts++
+	s.st.tx.private[k] = v
+	return nil
+}
 func (s fakeStub) SetEvent(name string, payload []byte) error {
-	s.st.events = append(s.st.events, fakeEvent{name, payload})
+	s.st.tx.setEvents++
+	s.st.tx.event = &fakeEvent{name, payload}
 	return nil
 }
 
@@ -50,11 +119,8 @@ func (s fakeStub) GetTxTimestamp() (*timestamppb.Timestamp, error) {
 	return timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), nil
 }
 
-// GetTxID: mỗi lần gọi trong một test tăng dần, mô phỏng txID duy nhất mỗi giao dịch.
-func (s fakeStub) GetTxID() string {
-	s.st.txCounter++
-	return "tx" + strconv.Itoa(s.st.txCounter)
-}
+// GetTxID: duy nhất cho mỗi giao dịch (runTx).
+func (s fakeStub) GetTxID() string { return "tx" + strconv.Itoa(s.st.txCounter) }
 
 type fakeID struct {
 	cid.ClientIdentity
@@ -102,6 +168,43 @@ func recordJSON(pred, conf, imageSHA string) []byte {
 var testImageSHA = strings.Repeat("cd", 32) // 64 ký tự hex giả lập
 var testPseudoID = strings.Repeat("ab", 16) // 32 ký tự hex (16 byte)
 
+// TestStubFabricSemantics: kiểm tra chính stub (B-019), để các test bên dưới có nghĩa.
+func TestStubFabricSemantics(t *testing.T) {
+	st := newLedger()
+	ctx := ctxAs(st, mspCountingBoard, roleCountingOfficer)
+	stub := ctx.GetStub()
+	write := func(result error) error {
+		return runTx(ctx, func() error {
+			_ = stub.PutState("k", []byte("v"))
+			_ = stub.PutPrivateData(privateColl, "p", []byte("v"))
+			_ = stub.SetEvent("first", nil)
+			_ = stub.SetEvent("last", nil)
+			if v, _ := stub.GetState("k"); v != nil {
+				t.Fatal("GetState không được trả về lời ghi chưa commit")
+			}
+			if v, _ := stub.GetPrivateData(privateColl, "p"); v != nil {
+				t.Fatal("GetPrivateData không được trả về lời ghi chưa commit")
+			}
+			return result
+		})
+	}
+	if err := write(errors.New("từ chối")); err == nil {
+		t.Fatal("runTx phải trả lại lỗi")
+	}
+	if len(st.state)+len(st.private)+len(st.events) != 0 {
+		t.Fatal("lời ghi của giao dịch lỗi phải bị bỏ")
+	}
+	if st.tx.puts != 1 || st.tx.privPuts != 1 || st.tx.setEvents != 2 {
+		t.Fatalf("phải đếm cả lời ghi của giao dịch lỗi: %+v", st.tx)
+	}
+	if err := write(nil); err != nil {
+		t.Fatal(err)
+	}
+	if st.state["k"] == nil || st.private["p"] == nil || len(st.events) != 1 || st.events[0].Name != "last" {
+		t.Fatal("giao dịch thành công phải được commit, chỉ giữ sự kiện cuối")
+	}
+}
+
 func TestComputeCommitMatchesPython(t *testing.T) {
 	// Cùng vector với test_vector_matches_go trong tests/test_units.py (TestCommitment).
 	got := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
@@ -115,7 +218,7 @@ func TestRecordBallotAndVerify(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
-	c := &BallotChaincode{}
+	c := &testCC{}
 
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
@@ -140,7 +243,7 @@ func TestRecordBallotAndVerify(t *testing.T) {
 func TestRecordBallotRejectsCommitMismatch(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
 	wrongCommit := computeCommit([]byte(testSalt), testPseudoID, "blank", 0.9823, testImageSHA)
 	if err := c.RecordBallot(officer, testPseudoID, wrongCommit); err == nil {
@@ -153,7 +256,7 @@ func TestRecordBallotRejectsCommitMismatch(t *testing.T) {
 
 func TestRecordBallotRejectsWrongRole(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
 
@@ -172,7 +275,7 @@ func TestRecordBallotReplayRejected(t *testing.T) {
 	// Gửi lại đúng y hệt một giao dịch đã thành công (retry mạng) phải bị từ chối, không ghi đè im lặng.
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
 	if err := c.RecordBallot(officer, testPseudoID, commit); err != nil {
@@ -187,7 +290,7 @@ func TestRecordBallotReplayRejected(t *testing.T) {
 func TestRecordBallotRejectsMissingOrMalformedTransient(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 
 	st.transient = map[string][]byte{"salt": []byte(testSalt)} // thiếu "record"
@@ -203,7 +306,7 @@ func TestRecordBallotRejectsMissingOrMalformedTransient(t *testing.T) {
 func TestRecordBallotRejectsBadSalt(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	rec := recordJSON("valid", "0.9823", testImageSHA)
 
 	st.transient = map[string][]byte{"salt": []byte(""), "record": rec}
@@ -222,7 +325,7 @@ func TestRecordBallotRejectsBadSalt(t *testing.T) {
 func TestVerifyBallotRejectsUnauthorizedAccess(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
 	if err := c.RecordBallot(officer, testPseudoID, commit); err != nil {
@@ -237,7 +340,7 @@ func TestVerifyBallotRejectsUnauthorizedAccess(t *testing.T) {
 
 func TestRegisterExpectedBallotsRejectsAfterLock(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	refs := setupLockedSet(t, st, c, "set-locked", 1)
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	more, _ := json.Marshal(refs)
@@ -248,7 +351,7 @@ func TestRegisterExpectedBallotsRejectsAfterLock(t *testing.T) {
 
 func TestRegisterExpectedBallotsRejectsWrongRole(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
 	refsJSON, _ := json.Marshal([]string{commit})
@@ -259,7 +362,7 @@ func TestRegisterExpectedBallotsRejectsWrongRole(t *testing.T) {
 
 func TestCommitBatchSingleBallot(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-single", 1)
 	if err := c.CommitBatch(officer, "batch-single", "set-single"); err != nil {
@@ -274,7 +377,7 @@ func TestCommitBatchSingleBallot(t *testing.T) {
 func TestRecordBallotDuplicatePseudoIDRejected(t *testing.T) {
 	st := newLedger()
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commit1 := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9823, testImageSHA)
 	st.transient = map[string][]byte{"salt": []byte(testSalt), "record": recordJSON("valid", "0.9823", testImageSHA)}
 	if err := c.RecordBallot(officer, testPseudoID, commit1); err != nil {
@@ -288,7 +391,7 @@ func TestRecordBallotDuplicatePseudoIDRejected(t *testing.T) {
 	}
 }
 
-func setupLockedSet(t *testing.T, st *txState, c *BallotChaincode, setID string, n int) []string {
+func setupLockedSet(t *testing.T, st *txState, c *testCC, setID string, n int) []string {
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
 	var refs []string
@@ -317,7 +420,7 @@ func setupLockedSet(t *testing.T, st *txState, c *BallotChaincode, setID string,
 
 func TestCommitBatchHappyPath(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	refs := setupLockedSet(t, st, c, "set-1", 3)
 
@@ -333,7 +436,7 @@ func TestCommitBatchHappyPath(t *testing.T) {
 
 func TestCommitBatchIdempotentRetry(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-1", 2)
 	if err := c.CommitBatch(officer, "batch-1", "set-1"); err != nil {
@@ -346,7 +449,7 @@ func TestCommitBatchIdempotentRetry(t *testing.T) {
 
 func TestCommitBatchConflictingBatchIDRejected(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-1", 1)
 	setupLockedSet(t, st, c, "set-2", 1)
@@ -360,7 +463,7 @@ func TestCommitBatchConflictingBatchIDRejected(t *testing.T) {
 
 func TestCommitBatchRejectsMissingLedgerRecord(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
 	fakeCommit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
@@ -381,7 +484,7 @@ func TestCommitBatchRejectsMissingLedgerRecord(t *testing.T) {
 
 func TestRegisterExpectedBallotsRejectsDuplicateRef(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
 	refsJSON, _ := json.Marshal([]string{commit, commit})
@@ -392,7 +495,7 @@ func TestRegisterExpectedBallotsRejectsDuplicateRef(t *testing.T) {
 
 func TestLockExpectedSetRejectsWrongRole(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	commit := computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)
 	refsJSON, _ := json.Marshal([]string{commit})
@@ -406,7 +509,7 @@ func TestLockExpectedSetRejectsWrongRole(t *testing.T) {
 
 func TestAttestEmptySetAndCommit(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
 	if err := c.AttestEmptySet(supervisor, "set-empty"); err != nil {
@@ -426,7 +529,7 @@ func TestCommitBatchRejectsUnattestedEmptySet(t *testing.T) {
 	// nhưng CommitBatch tự nó cũng phải kiểm tra cờ Attested độc lập — kiểm tra phòng thủ ở đây
 	// bằng cách build trực tiếp state giả lập một set LOCKED rỗng không có cờ Attested.
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	b, _ := json.Marshal(ExpectedSetRecord{SetID: "set-bad", Status: setLocked, Attested: false})
 	st.state["expectedset:set-bad"] = b
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
@@ -437,7 +540,7 @@ func TestCommitBatchRejectsUnattestedEmptySet(t *testing.T) {
 
 func TestRecordModelAnchorUnchanged(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	commission := ctxAs(st, mspCommission, "")
 	sha := strings.Repeat("ab", 32)
 	if err := c.RecordModelAnchor(commission, sha, sha); err != nil {
@@ -453,7 +556,7 @@ func TestCommitBatchVariousSizes(t *testing.T) {
 		n := n
 		t.Run(strconv.Itoa(n), func(t *testing.T) {
 			st := newLedger()
-			c := &BallotChaincode{}
+			c := &testCC{}
 			officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 			setupLockedSet(t, st, c, "set-size-"+strconv.Itoa(n), n)
 			bid := "batch-size-" + strconv.Itoa(n)
@@ -470,7 +573,7 @@ func TestCommitBatchVariousSizes(t *testing.T) {
 
 func TestLockExpectedSetRejectsSameIdentityAsRegistrar(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	// Cùng một định danh (id ép giống nhau) nhưng mượn vai trò counting_officer để đăng ký,
 	// rồi supervisor để khóa — PM-04: người khóa phải khác người đăng ký.
 	registrar := ctxAsID(st, mspCountingBoard, roleCountingOfficer, "same-person")
@@ -487,7 +590,7 @@ func TestLockExpectedSetRejectsSameIdentityAsRegistrar(t *testing.T) {
 
 func TestAuditEventsEmittedForStateChanges(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	setupLockedSet(t, st, c, "set-audit", 1) // RecordBallot + RegisterExpectedBallots + LockExpectedSet
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	if err := c.CommitBatch(officer, "batch-audit", "set-audit"); err != nil {
@@ -518,7 +621,7 @@ func TestAuditEventsEmittedForStateChanges(t *testing.T) {
 
 func TestProposeSupersedeExpectedSetHappyPath(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-old", 1)
 
@@ -565,7 +668,7 @@ func TestProposeSupersedeExpectedSetHappyPath(t *testing.T) {
 
 func TestProposeSupersedeExpectedSetRejectsAfterCommit(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-committed", 1)
 	if err := c.CommitBatch(officer, "batch-committed", "set-committed"); err != nil {
@@ -579,7 +682,7 @@ func TestProposeSupersedeExpectedSetRejectsAfterCommit(t *testing.T) {
 
 func TestProposeSupersedeExpectedSetRejectsEmptyReason(t *testing.T) {
 	st := newLedger()
-	c := &BallotChaincode{}
+	c := &testCC{}
 	officer := ctxAs(st, mspCountingBoard, roleCountingOfficer)
 	setupLockedSet(t, st, c, "set-noreason", 1)
 	refsJSON, _ := json.Marshal([]string{computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)})
