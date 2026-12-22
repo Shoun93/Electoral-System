@@ -4,7 +4,7 @@
 
 **Update 2026-12-22 (documentation only).** This handoff is a snapshot of 20 Dec 2026, and the final status line above is kept. The PM decided the following later (instructions received 2026-12-21 19:13 +07:00, 2026-12-22 00:53 +07:00 and 2026-12-22 17:51 +07:00):
 - **G1 = APPROVED WITH CONDITIONS** under PD-03 Option C. This is planning readiness only.
-- **G2 = NOT APPROVED.** G2-5 remains OPEN; G2-6 was met later (fourth update). PD-05 and PD-31 are not G2 prerequisites. A02 must not start without PD-05 legal confirmation. PD-31, the start gate of B04-FC, was decided later (third update).
+- **G2 = NOT APPROVED** at that time; it was approved later (fifth update). PD-05 and PD-31 are not G2 prerequisites. A02 must not start without PD-05 legal confirmation. PD-31, the start gate of B04-FC, was decided later (third update).
 - **PD-03 = Option C**, for research and synthetic data in Phase 1 only. This selection does not prove compliance with Q-11. **Q-11 compliance remains unresolved:** no verified PM record states whether PDC satisfies Q-11 [CẦN PM XÁC NHẬN]. L-001 remains an OPEN, unresolved residual risk.
 - **Image filenames** must be removed from CSV output (PD-03 condition 3; A-003, A02): NOT IMPLEMENTED.
 - **Real election images or data** must not be used before legal confirmation under Q-12 and the salt-custody upgrade to an external secret manager/KMS or custody separation. Q-12: `[LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.`
@@ -15,11 +15,12 @@
 - **Second update, PM decisions received 2026-12-22 19:31, 20:08 and 20:10 +07:00** (record: `PM_DECISION_RECORD_DESIGN_NOTE_B01_2026-12-22.md`, external archive): the ledger design note B01, revision 3, is APPROVED as design baseline. PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 = option (a). A-009 is to be fixed inside A03 (+0.5 person-day). None of this is a G2 approval, a PD-02 authorisation or a start instruction.
 - **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 - **Third update, PM decisions received 2026-12-22 20:38 +07:00** (record: `PM_DECISION_RECORD_APPROVAL_PACKAGE_2026-12-22.md`, external archive): test addendum revision 2 APPROVED (G2-1); PD-02 GRANTED CONDITIONALLY per WP, with no effect until G2 is approved and a start instruction for that WP exists; PD-31 = (a); T-DCF-09, T-ACF-07, T-ACF-10 and T-ACF-11 accepted as NOT RUN in the MSR, with the limit stated in the release notes; DD-01 to DD-03 accepted; plan K, most likely scenario (RC = T0 + 14 working days) APPROVED and the 1 Jan 2027 deadline dropped; Members 1 to 3 and FTE 0.7 set. G2 stayed NOT APPROVED, because the operator attestation, the Lead and the PM's G2 decision were missing.
-- **Fourth update, PM decisions received 2026-12-22 20:53 +07:00** (record: `PM_DECISION_RECORD_G2_PENDING_ITEMS_2026-12-22.md`, external archive): the Lead is Member 2, and the PM merges the Lead's own pull requests (G2-6 met); agents may write code for a WP once its PD-02 authorisation is in effect and its start instruction exists (I01a and I01b: G2 and a start instruction); I01a also covers `src/fabric_integration.py` and `src/commitment.py`; correction E-2 (T-LS-05) and the two A01 values for `config.yaml` are approved. **G2 stays NOT APPROVED:** the PM wrote `[DUYỆT` (opening bracket left in), but the operator attestation, which the PM instruction of 20:18 requires for G2-5, is still missing and was not waived. No start instruction was given.
+- **Fourth update, PM decisions received 2026-12-22 20:53 +07:00** (record: `PM_DECISION_RECORD_G2_PENDING_ITEMS_2026-12-22.md`, external archive): the Lead is Member 2, and the PM merges the Lead's own pull requests (G2-6 met); agents may write code for a WP once its PD-02 authorisation is in effect and its start instruction exists (I01a and I01b: G2 and a start instruction); I01a also covers `src/fabric_integration.py` and `src/commitment.py`; correction E-2 (T-LS-05) and the two A01 values for `config.yaml` are approved. G2 stayed NOT APPROVED at that time: the PM wrote `[DUYỆT` (opening bracket left in), but the operator attestation, which the PM instruction of 20:18 requires for G2-5, was missing and not waived. No start instruction was given.
+- **Fifth update, PM decision received 2026-12-22 21:00 +07:00** (record: `PM_DECISION_RECORD_G2_APPROVAL_2026-12-22.md`, external archive): **G2 is APPROVED.** The PM waived the operator attestation; it was not received. No check for old run directories or fallback key files on operator machines is recorded. If an old run directory is found, A-001 becomes P0 and `predict.py` must be disabled until A03 merges. No start instruction exists, so no WP may start yet.
 
 The seven PD-03 conditions and the full records are in `FINAL_OPEN_DECISION_REGISTER.md`.
 
-Planning validation is done: Agent D gives PASS WITH CONDITIONS. G1 is APPROVED WITH CONDITIONS (historical status on 20 Dec: assessed NOT APPROVED, with PD-03 open). G2 is NOT APPROVED: the PD-07 operator attestation is missing (2026-12-22). After it arrives and is verified, the planning team asks the PM to confirm G2 in writing. Nothing here authorises implementation.
+Planning validation is done: Agent D gives PASS WITH CONDITIONS. G1 is APPROVED WITH CONDITIONS (historical status on 20 Dec: assessed NOT APPROVED, with PD-03 open). G2 is APPROVED since 2026-12-22 21:00 +07:00; the PM waived the PD-07 operator attestation. Implementation of a WP still needs its own written start instruction.
 
 ## 1. Package integrity
 - Final package: `out/Electoral-System-M00-M02-v2.3.2.zip`, build rc4.
@@ -62,7 +63,7 @@ Planning validation is done: Agent D gives PASS WITH CONDITIONS. G1 is APPROVED 
 
 ## 5. G1 / G2 status
 - **G1: APPROVED WITH CONDITIONS** (PM decision under PD-03 Option C, 2026-12-21/22; planning readiness only). Historical status on 20 Dec: assessed NOT APPROVED, because PD-03 was open and decided an MSR boundary.
-- **G2: NOT APPROVED.** G2-5 remains OPEN. One item is left: the operator attestation on old run directories (PD-07). After it arrives and is verified, the planning team asks the PM to confirm G2 in writing. G2-6 is met (Lead named 2026-12-22 20:53 +07:00). PD-02 (conditional), G2-1, the schedule, the member allocation and FTE were decided on 2026-12-22 at 20:38 +07:00. PD-04, PD-06, PD-07, PD-10, PD-11, PD-14 and the ledger design note were closed on 2026-12-22. PD-05 and PD-31 were in this set on 20 Dec. PD-05 is now the start gate of A02; PD-31 is decided.
+- **G2: APPROVED** (PM decision received 2026-12-22 21:00 +07:00). The operator attestation on old run directories (PD-07, G2-5) was waived, not received. G2-6 is met (Lead named 2026-12-22 20:53 +07:00). PD-02 (conditional), G2-1, the schedule, the member allocation and FTE were decided on 2026-12-22 at 20:38 +07:00. PD-04, PD-06, PD-07, PD-10, PD-11, PD-14 and the ledger design note were closed on 2026-12-22. PD-05 and PD-31 were in this set on 20 Dec. PD-05 is now the start gate of A02; PD-31 is decided.
 - Details: `G1_G2_FINAL_REASSESSMENT.md`.
 
 ## 6. B′ schedule impact
@@ -86,15 +87,15 @@ These are planning estimates of 20 Dec, not commitments. The end-of-21-Dec deadl
 
 ## 8. PM actions
 0. PR #13 is decided (option K). A repository admin must switch on branch protection for `main`: the PM decided this on 2026-12-22, and `main` was still unprotected at the last check that day.
-1. Obtain the written operator attestation on old run directories (PD-07). Everyone who has ever run the project answers, for every machine and copy. PD-03, PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 are decided.
+1. Closed on 2026-12-22 21:00 +07:00: the PM waived the operator attestation (PD-07). A voluntary check is still advised. PD-03, PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 are decided.
 2. Closed on 2026-12-22 20:53 +07:00: the Lead is named. The PM merges the Lead's own pull requests, from an account that did not open them.
 3. Closed on 2026-12-22 20:53 +07:00: agents may write code under the stated conditions, and I01a covers the two extra files.
-4. After the attestation (item 1), confirm in one written line that the G2 approval of 20:53 takes effect. The design note had to be approved before the G2 request (PM instruction received 2026-12-22 18:52 +07:00); that approval was given on 2026-12-22 at 19:31 +07:00. G1 is decided.
+4. Closed on 2026-12-22 21:00 +07:00: G2 is approved. Next: send the first start instructions, one per WP. The design note had to be approved before the G2 request (PM instruction received 2026-12-22 18:52 +07:00); that approval was given on 2026-12-22 at 19:31 +07:00. G1 is decided.
 5. Obtain legal confirmation for PD-05 before A02 starts (30 Dec in the old B′ model, historical). Schedule PD-32 and the legal basis for opening commitments.
-6. After G2, implementation requires a separate, explicit written PM instruction naming the WP. Commits, pushes, PRs, merges and deployment each need their own instruction.
+6. Implementation requires a separate, explicit written PM instruction naming the WP. Commits, pushes, PRs, merges and deployment each need their own instruction.
 
 ## Authorisation boundary
-This handoff does not authorise implementation and does not approve G1 or G2.
+This handoff does not authorise implementation. The PM approved G1 and G2 separately.
 - No repository file, branch, PR or workflow was changed by the planning and evidence work (as of 2026-12-20, before PR #12 was published). The later publication and corrections of these documents are recorded in `PUBLICATION_CONTROL.md`.
 - No authorisation flag was changed. No training or OOF was run.
 - No implementation test has accepted execution evidence. All were NOT RUN on 20 Dec.

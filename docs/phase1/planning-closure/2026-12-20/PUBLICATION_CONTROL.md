@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 remains NOT APPROVED. PD-02 is granted conditionally and is not in effect, so no WP may start, and Phase 1 implementation remains ON HOLD by PM status. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. None exists, so no WP may start yet. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -45,11 +45,12 @@ Related wording corrections:
   - PM instruction received 18:33 +07:00: `EVIDENCE_INDEX.md` records the status and limits of the external archive.
   - PM instructions received 18:44 and 18:52 +07:00: evidence anchors added. The design note had to be approved before the G2 request (`G1_G2_FINAL_REASSESSMENT.md`, `FINAL_PM_HANDOFF.md`).
   - PM decisions received 2026-12-22 19:31, 20:08 and 20:10 +07:00, with permission for these edits received at 20:11 +07:00: all six documents aligned. Design note B01 approved; PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 decided; A-009 fix planned in A03; G2 open set reduced to four items. The 20 Dec statuses are kept as historical.
-  - No finding was closed and no WP was authorised. G2 remains NOT APPROVED and H-1 remains OPEN. Independent review Agent L (2026-12-22): PASS WITH CONDITIONS. Corrections made in response to it are listed below.
+  - No finding was closed and no WP was authorised. G2 stayed NOT APPROVED at that time and H-1 remains OPEN. Independent review Agent L (2026-12-22): PASS WITH CONDITIONS. Corrections made in response to it are listed below.
   - Corrections after Agent L: statements that PR #13 (`844e22d`) had made untrue; a notice about PR #13 in five documents; effort figures; a register entry for the design note; exact decision times; path conventions. The disposition of PR #13 was open for the PM at that time. The delta check by Agent L gave PASS for the six documents. After it, only two LOW findings were corrected (three historical dates and one status in the 20 Dec record; one evidence label) and evidence rows were added or re-hashed.
   - Those edits were published in PR #14 and merged to `main` on 2026-12-22 at 20:40 +07:00 (`56d43e7`). GitHub shows no review on it, and the account that opened it also merged it. The merge approves no gate.
-  - PM decisions received 2026-12-22 20:38 +07:00: all six documents aligned on branch `docs/phase1-approval-decisions-2026-12-22`, after independent review Agent O (PASS WITH CONDITIONS; its 14 findings were corrected). G2-1 approved; PD-02 granted conditionally; PD-31 decided; plan K approved; PR #13 option K. No finding was closed. G2 remains NOT APPROVED and H-1 remains OPEN. Personal names are kept out of the repository.
-  - PM decisions received 2026-12-22 20:53 +07:00: all six documents aligned on the same branch. Lead named; agent coding, I01a scope, E-2 and the two A01 values decided. G2 remains NOT APPROVED, because the operator attestation is missing. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected.
+  - PM decisions received 2026-12-22 20:38 +07:00: all six documents aligned on branch `docs/phase1-approval-decisions-2026-12-22`, after independent review Agent O (PASS WITH CONDITIONS; its 14 findings were corrected). G2-1 approved; PD-02 granted conditionally; PD-31 decided; plan K approved; PR #13 option K. No finding was closed. G2 stayed NOT APPROVED at that time and H-1 remains OPEN. Personal names are kept out of the repository.
+  - PM decisions received 2026-12-22 20:53 +07:00: all six documents aligned on the same branch. Lead named; agent coding, I01a scope, E-2 and the two A01 values decided. G2 stayed NOT APPROVED at that time, because the operator attestation was missing. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected.
+  - PM decision received 2026-12-22 21:00 +07:00: G2 approved, operator attestation waived. All six documents aligned on the same branch. Independent review Agent O: PASS WITH CONDITIONS; its 6 findings were corrected. No WP was started and no finding was closed. H-1 remains OPEN.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -90,11 +91,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-f4e225f88efae771769939951c79b3e39f214a485c897801c574ec8071910aaa  EVIDENCE_INDEX.md
-f42f4cc96d19e9864129dbb6bd24619ad2adc25188bb00b6b9bf493f751e81e7  FINAL_OPEN_DECISION_REGISTER.md
-45ed185badf9e80ad8aa637a3ee08903a1df63b5b1cb47e6b73c62323020d70a  FINAL_PM_HANDOFF.md
-f68a920e1efcb345567f55c29c6855fa4c97f71a8b37d42b5ff30b93297c43c6  G1_G2_FINAL_REASSESSMENT.md
-6172ec4faf91cbb86118f220abdad8d4135ff1058c3f384aaadae7bcdff31bbd  PM_DECISION_BRIEFS.md
+89801c587b226a3ab914ae83898da7e016d0405002f95ac76d2228c087904a4e  EVIDENCE_INDEX.md
+cc0b7afcb9148b88ab2d4d4a26da5739e8f376846267054613967811625da81d  FINAL_OPEN_DECISION_REGISTER.md
+660ad9d4ede9f797d0b19eb436ada5df442a7eefa2db60ab28ade76a846fb62a  FINAL_PM_HANDOFF.md
+aeeac7efda4d3f647f0878db7b8967b65afc2eab05f3983cff7f978fe33bfaef  G1_G2_FINAL_REASSESSMENT.md
+beff27df6f45cc3216eae907481c6e84f6e448cf68d04ab961b459ab088c0586  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
