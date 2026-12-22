@@ -70,11 +70,18 @@ This is an evidence-based assessment by the planning team. **The document itself
 
 **Tenth update 2026-12-23 (documentation only).** PM instruction received 00:07 +07:00 (record: `PM_DECISION_RECORD_START_B03-FC_2026-12-23.md`, external archive), and the state of `main` at `a07ac85`:
 - **B03-FC is started.** Its PD-02 authorisation is in effect, for the first statement of `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` in `main.go`, and for `main_test.go`. A02, I01b, B04-FC, I02, I03 and I04 are not started.
-- Implemented in PR #25 (`cfc3280`): not merged, not accepted. The three functions always return `DISABLED_PENDING_B03_Q04`, so no batch can be closed. Until PR #25 is merged, they are enabled on `main`. The chaincode on `a07ac85` is identical to `d5a2bee`.
-- On `cfc3280`, at unit level: the chaincode behaviour of A-AC-23 passes, and A-AC-07 passes. **A-AC-23 as a whole is INCOMPLETE:** the release documentation must say that a lock is not an approval of a final set. T-DCF-09 is NOT RUN.
+- Implemented in PR #25 (`cfc3280` at that time): not merged, not accepted. The three functions always return `DISABLED_PENDING_B03_Q04`, so no batch can be closed. Until PR #25 is merged, they are enabled on `main`. The chaincode on `a07ac85` is identical to `d5a2bee`.
+- On `cfc3280`, at unit level: the chaincode behaviour of A-AC-23 passes, and A-AC-07 passes. A-AC-23 as a whole was INCOMPLETE at that time: the release documentation had to say that a lock is not an approval of a final set (text added later in PR #25; the criterion is not closed until it is confirmed on `main`, see the eleventh update). T-DCF-09 is NOT RUN.
 - B-006, B-007 and B-026 stay OPEN until B03. The control exists in the chaincode only; Q-04 is not claimed at deployment level.
 - PR #23 and #24 are merged. `predict.py` on `main` refuses an existing `--csv` target. 189 Python tests OK, both Go packages OK.
-- Open for the PM [CẦN PM XÁC NHẬN]: two error texts in `main.go` still point to the disabled `AttestEmptySet`; `README.md` and `modules/blockchain-ledger/README.md` still describe closing as working. Both are outside the authorised change.
+- Open for the PM at that time: two error texts in `main.go` and two README files still described the disabled functions as usable (decided at 00:34, see the eleventh update).
+
+**Eleventh update 2026-12-23 (documentation only).** PM decision received 00:34 +07:00 (record: `PM_DECISION_RECORD_B03-FC_TEXT_AND_ACCEPTANCE_2026-12-23.md`, external archive):
+- The two error texts about `AttestEmptySet` in `main.go` and the two README files may be corrected. This is done in PR #25 (`ca23ba5`), which is still not merged. The README of the ledger module now says that a lock is not an approval. **A-AC-23 and A-AC-07: PASS at unit level on `ca23ba5`**, with CI on that commit. T-DCF-09 is NOT RUN (accepted by the PM for the MSR, C-4).
+- **B05, B01 and B03-FC are not accepted yet.** The PM decides after PR #25 is merged and A-AC-07 and A-AC-23 are confirmed on `main`.
+- **B04-FC is not started.** Only its preparation is allowed; a separate written start instruction follows.
+- **A02 stays blocked** until the legal conclusion on PD-05 `[Legal confirmation needed]`.
+- Branch protection: a repository admin is to switch it on at once: require a pull request with at least one approval by someone other than the author and the checks `unit-tests` and `chaincode-tests`, and to block direct pushes. `main` was still unprotected when it was last checked (2026-12-23 00:35 +07:00).
 
 **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 

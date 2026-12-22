@@ -57,6 +57,7 @@ Related wording corrections:
   - PM decision received 2026-12-22 22:51 +07:00: start of B01 and B05, scope of A01, acceptance of A03-MSR at unit level, PR #10; recorded in all six documents. No finding was closed. Work in PR #20, #21 and #22 was not merged at that time. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
   - PM decision received 2026-12-22 23:22 +07:00 (`--csv`, A01 scope) and the merge of PR #19 to #22: recorded in all six documents. No finding was closed. Independent delta review Agent O: FAIL, because A-AC-07 was reported PASS. Its 4 findings were corrected; delta check: PASS.
   - PM instruction received 2026-12-23 00:07 +07:00 (start of B03-FC) and the merge of PR #23 and #24: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS; its 6 low findings were corrected.
+  - PM decision received 2026-12-23 00:34 +07:00 (texts of B03-FC, acceptance after the merge, B04-FC preparation, branch protection): recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected. Those corrections were not reviewed again.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -97,11 +98,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-8304e4b0ceb0b943aa1d703595b2b606394e6dd8ff1045bc866cdef8cf8fa348  EVIDENCE_INDEX.md
-8c8f0892757b36a7a87da93aab8f0be43cfa2dc9938901577e9dd5c5b973c794  FINAL_OPEN_DECISION_REGISTER.md
-c4ec46f98304aa0760ae77742b9316e1457da7a0b8f93ec8f1ae2f162c437957  FINAL_PM_HANDOFF.md
-0c204b83f295a4bf8672ac51c69a010d3b128e9332852f690293d84f09cc876e  G1_G2_FINAL_REASSESSMENT.md
-6af038ea1b35897ed9d62b4038078b0b73bb1a86ad8aa69baa3ad0bff3a01688  PM_DECISION_BRIEFS.md
+2f4ed3f9ac3ee1134bb636e273ff627a34be4ea4114b03d8ab6675d6795ba32f  EVIDENCE_INDEX.md
+d06e6ec652afb0c37a877c545868d6137f12eb60fd4879b9b3c26a23f30aaaad  FINAL_OPEN_DECISION_REGISTER.md
+3ab532ea49b86a4f5390d6432f1f53d692c95b50834cd05e4d69b8bbcb2f0578  FINAL_PM_HANDOFF.md
+1a556c6bc379092ac1d5c3888079e5e4ad871198f71a0fb0262b759dacded2eb  G1_G2_FINAL_REASSESSMENT.md
+c218dc58f83be222eaa8ca0251725641f551a01e54314ef9433e87c90ac921d1  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
