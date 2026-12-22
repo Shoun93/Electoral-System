@@ -11,7 +11,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
 | Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Pipeline huấn luyện đang khóa fail-closed; chưa nghiệm thu (dữ liệu giả lập) | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng (bước chọn ngưỡng đang khóa), ghi kết quả lên hash-chain |
-| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3, private data, gốc Merkle theo lô |
+| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3, private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | SmartBFT cần 4 orderer và cấu hình `bft-config/` |
 | Đăng ký/xác thực cử tri | — | 🔜 Kế hoạch | Xác thực danh tính cử tri trước khi bỏ phiếu |
 | Tổng hợp kết quả | — | 🔜 Kế hoạch | Tổng hợp từ nhiều trạm kiểm phiếu, đối chiếu với sổ cái |
@@ -113,7 +113,7 @@ Khi được mở khóa, mỗi lần chạy ghi vào `results/runs/<run_id>/` (k
 | `manifest.json` | Commit, hash cấu hình, khóa dữ liệu, phiên bản thư viện, hash artifact |
 | `metrics.json` | Chỉ số các mô hình, `hybrid_selective_observed_test`, Invalid → Valid |
 | `predictions.csv`, `oof_predictions.csv` | Dự đoán Observed Test và OOF Train |
-| `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ, lô lá Merkle cho `CommitBatch` / `VerifyBatch` |
+| `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ, lô lá Merkle cho `CommitBatch` (đang tắt, xem mục 2) / `VerifyBatch` |
 | `log.txt`, `models/` | Log và mô hình của run |
 
 Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`.
@@ -274,11 +274,12 @@ Chi tiết và trạng thái từng thành phần: [`modules/blockchain-ledger/R
 
 Tóm tắt thiết kế:
 
-- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả, đóng lô), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo).
+- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo).
 - **Endorsement:** `OutOf(2, Org1MSP.peer, Org2MSP.peer, Org3MSP.peer)`.
 - **Ghi một lần:** `putNew`/`putNewPrivate` từ chối ghi đè khóa đã có.
 - **Private data (WP-01):** collection `BallotPrivate` (chỉ Org2 và Org3 đọc/ghi) giữ bản ghi đầy đủ khóa bằng `pseudoID` ngẫu nhiên. Sổ cái công khai chỉ có cam kết (`ballotcommit:<commit>`), không có `pred`/`conf`/`imageSha256`/tên file.
-- **Toàn vẹn lô (WP-02, PM-04):** `RegisterExpectedBallots`/`LockExpectedSet`/`AttestEmptySet` tạo expected set đã khóa; `CommitBatch(batchID, setID)` tự đối chiếu với sổ cái và tự tính root/count (không nhận từ client); `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi.
+- **Toàn vẹn lô (WP-02, PM-04):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID)` tự đối chiếu với sổ cái và tự tính root/count (không nhận từ client); `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi.
+- **⛔ Đang tắt cho đến B03:** `CommitBatch`, `AttestEmptySet` và `ProposeSupersedeExpectedSet` luôn trả lỗi `DISABLED_PENDING_B03_Q04`, nên bản này không đóng được lô nào. **Khóa tập không phải là phê duyệt** tập cuối cùng.
 - Chi tiết thiết kế đầy đủ: [`modules/blockchain-ledger/README.md`](modules/blockchain-ledger/README.md).
 - **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, đồng thuận Raft hiện tại. PBFT (SmartBFT) chưa làm.
 
@@ -291,7 +292,7 @@ Tóm tắt thiết kế:
 | Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). Quy trình CCaaS dùng `network.sh deployCCAAS` |
-| Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch đã chạy trên máy phát triển với bản CCaaS chưa commit. Chưa có kiểm thử tự động |
+| Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch đã chạy trên máy phát triển với bản CCaaS chưa commit (trước B03-FC, chưa kiểm chứng lại). Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ✅ `docs/stride.md`. Còn 2 kịch bản chưa kiểm thử (sửa private data, DoS) |
 | PBFT (SmartBFT) | ❌ Chưa làm |
 | Kịch bản nút độc hại, DoS, đo TPS và độ trễ | ❌ Chưa làm |

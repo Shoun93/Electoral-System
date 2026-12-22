@@ -390,7 +390,7 @@ func (c *BallotChaincode) RegisterExpectedBallots(ctx contractapi.TransactionCon
 		return err
 	}
 	if len(refs) == 0 {
-		return fmt.Errorf("refs rỗng: lô không có phiếu phải dùng AttestEmptySet")
+		return fmt.Errorf("refs rỗng: chưa hỗ trợ lô không có phiếu, AttestEmptySet đang tắt cho đến B03")
 	}
 	for _, r := range refs {
 		if err := requireSHA256("ref", r); err != nil {
@@ -476,7 +476,7 @@ func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInte
 		return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
 	}
 	if len(rec.Refs) == 0 {
-		return fmt.Errorf("tập rỗng: dùng AttestEmptySet thay vì LockExpectedSet")
+		return fmt.Errorf("tập rỗng: không khóa được, AttestEmptySet đang tắt cho đến B03")
 	}
 	// Tách biệt vai trò tối thiểu (PM-04 bổ sung): người khóa phải khác người đăng ký,
 	// kể cả khi cùng MSP/role (hai danh tính Org3/supervisor khác nhau là ngoại lệ hợp lệ).
@@ -495,9 +495,19 @@ func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInte
 	return auditEvent(ctx, "LockExpectedSet", key, msp, roleSupervisor, "")
 }
 
+// disabledPendingB03 tắt mọi thao tác đóng, xác nhận rỗng hoặc thay thế một tập, vì chưa có phê duyệt của Org3
+// gắn với đúng nội dung cuối cùng của tập (Q-04, PD-30 = b). Phải là câu lệnh đầu tiên của hàm; không thêm cờ hay
+// cấu hình để bật lại. Thân hàm bên dưới chốt chặn giữ nguyên cho B03.
+func disabledPendingB03() error {
+	return errors.New("DISABLED_PENDING_B03_Q04")
+}
+
 // AttestEmptySet: giám sát xác nhận một điểm kiểm phiếu không nhận phiếu nào (lô rỗng hợp lệ,
 // PM: "Hợp lệ, cần cơ chế xác nhận riêng"). Tạo trực tiếp ở trạng thái LOCKED, ghi một lần.
 func (c *BallotChaincode) AttestEmptySet(ctx contractapi.TransactionContextInterface, setID string) error {
+	if err := disabledPendingB03(); err != nil {
+		return err
+	}
 	msp, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor)
 	if err != nil {
 		return err
@@ -525,6 +535,9 @@ func (c *BallotChaincode) AttestEmptySet(ctx contractapi.TransactionContextInter
 // CommitBatch đóng một lô: root/count do chaincode tự tính từ expected set đã khóa và đối chiếu
 // với các commit thực có trên sổ cái — không nhận root/count từ client (PM-04).
 func (c *BallotChaincode) CommitBatch(ctx contractapi.TransactionContextInterface, batchID, setID string) error {
+	if err := disabledPendingB03(); err != nil {
+		return err
+	}
 	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
 	if err != nil {
 		return err
@@ -648,6 +661,9 @@ func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterfac
 // tập đã có lô commit (batchofset tồn tại): sửa sai sau khi đã đóng lô cần một quy trình riêng
 // (đảo lô) chưa được PM phê duyệt trong phạm vi Phase 1.
 func (c *BallotChaincode) ProposeSupersedeExpectedSet(ctx contractapi.TransactionContextInterface, oldSetID, newSetID, refsJSON, reason string) error {
+	if err := disabledPendingB03(); err != nil {
+		return err
+	}
 	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
 	if err != nil {
 		return err
