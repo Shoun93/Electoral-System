@@ -117,8 +117,7 @@ class TestA01SecretHandling(unittest.TestCase):
             out_path = os.path.join(d, "salts.enc")
             with self.assertRaises(sec.SecretKeyError):
                 sec.encrypt_salts({"ab" * 16: "cd" * 32}, out_path)
-            self.assertFalse(os.path.exists(out_path))
-            self.assertFalse(os.path.exists(out_path + sec.FALLBACK_KEY_SUFFIX))
+            self.assertEqual(os.listdir(d), [])
 
     def test_rejects_path_inside_git_worktree_aac01(self):
         os.environ[sec.ENV_KEY_VAR] = Fernet.generate_key().decode()
@@ -139,7 +138,7 @@ class TestA01SecretHandling(unittest.TestCase):
             meta = sec.encrypt_salts(salts, out_path, run_id="run-test-1")
             self.assertTrue(meta["used_env_key"])
             self.assertEqual(meta["retention_status"], sec.RETENTION_STATUS_UNRESOLVED)
-            self.assertFalse(os.path.exists(out_path + sec.FALLBACK_KEY_SUFFIX))
+            self.assertEqual(sorted(os.listdir(d)), ["salts.enc", "salts.enc.meta.json"])
             with open(out_path, "rb") as fh:
                 raw_ct = fh.read()
             self.assertNotIn(b"11111111", raw_ct)
@@ -151,12 +150,13 @@ class TestA01SecretHandling(unittest.TestCase):
             with self.assertRaises(sec.SecretKeyError):
                 sec.decrypt_salts(out_path)
 
-    def test_detect_legacy_fallback_keys(self):
-        with tempfile.TemporaryDirectory() as d:
-            legacy = os.path.join(d, "old.enc" + sec.FALLBACK_KEY_SUFFIX)
-            with open(legacy, "wb") as fh:
-                fh.write(b"legacy")
-            self.assertEqual(sec.detect_legacy_fallback_keys(d), [legacy])
+    def test_t_fc_06_no_fallback_key_code(self):
+        sources = [os.path.join(MODULE_DIR, "main.py"), os.path.join(MODULE_DIR, "predict.py")]
+        src = os.path.join(MODULE_DIR, "src")
+        sources += [os.path.join(src, n) for n in os.listdir(src) if n.endswith(".py")]
+        for path in sources:
+            with open(path, encoding="utf-8") as fh:
+                self.assertNotRegex(fh.read(), "FALLBACK_KEY_SUFFIX|detect_legacy_fallback_keys", path)
 
 
 class TestA02PrivacyAndUnlinkability(unittest.TestCase):

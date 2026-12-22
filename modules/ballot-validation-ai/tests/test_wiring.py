@@ -95,6 +95,15 @@ class PipelineCase(unittest.TestCase):
                       "grid_search": fake_grid}
         self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
 
+    def in_tree_paths(self, name):
+        repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.mkdir(os.path.join(repo, "sub"))
+        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
+        return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
+                "..": os.path.join(self.dir, "x", "..", "repo", name),
+                "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
+
     @contextlib.contextmanager
     def pipeline(self, env=None, **cfg):
         """Cờ phê duyệt chỉ mở trong bộ nhớ. Giá trị None trong env nghĩa là biến không được đặt."""
@@ -151,15 +160,6 @@ class TestPreflight(PipelineCase):
             with self.subTest(repr(key)):
                 text = self.assert_refused_first(sec.SecretKeyError, {"BALLOT_SALT_KEY": key})
                 self.assertNotIn("not-a-fernet-key-XYZ", text)
-
-    def in_tree_paths(self, name):
-        repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
-        os.makedirs(os.path.join(repo, ".git"))
-        os.mkdir(os.path.join(repo, "sub"))
-        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
-        return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
-                "..": os.path.join(self.dir, "x", "..", "repo", name),
-                "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
 
     def test_t_ls_01_results_dir_in_work_tree(self):
         for label, path in self.in_tree_paths("results").items():
@@ -268,6 +268,99 @@ class TestLocalSecretControls(PipelineCase):
         self.assertEqual(os.listdir(outer), [])
         if os.path.isdir(shm):
             self.assertEqual(set(os.listdir(shm)) - before, set())
+
+
+class TestPredictOutputs(PipelineCase):
+    """T-LS-07: file --csv và thư mục annotated của predict.py."""
+
+    def setUp(self):
+        super().setUp()
+        self.csv = os.path.join(self.dir, "out.csv")
+        self.annotated = os.path.join(self.results, "annotated")
+
+    def run_cli(self, *argv, results=None):
+        """predict.main() với mô hình giả. Trả về (mock của load_models, chữ in ra)."""
+        c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        out = io.StringIO()
+        with mock.patch.dict(predict.CFG, {"results_dir": results or self.results}), \
+                mock.patch.multiple(predict, load_models=mock.Mock(return_value=(c45, (None, None), th)),
+                                    predict_marks_ensemble=lambda *a: np.array([[0.9, 0, 0, 0, 0]]),
+                                    predict_ensemble=lambda *a: np.zeros(1)), \
+                mock.patch.object(sys, "argv", ["predict.py", *argv]), contextlib.redirect_stdout(out):
+            self.load_models = predict.load_models
+            predict.main()
+        return out.getvalue()
+
+    def assert_refused(self, *argv, **kwargs):
+        before = tree(self.dir)
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli(*argv, **kwargs)
+        self.assertIsInstance(caught.exception.code, str)            # có thông báo, khác lỗi cú pháp của argparse
+        self.load_models.assert_not_called()
+        self.assertEqual(tree(self.dir), before)
+
+    def test_t_ls_07_in_tree_targets_refused_before_any_write(self):
+        image = os.path.join(self.raw, "0.png")
+        for label, path in self.in_tree_paths("out").items():
+            with self.subTest(label, target="--csv"):
+                self.assert_refused(image, "--csv", path)
+            with self.subTest(label, target="annotated"):
+                self.assert_refused(image, results=path)
+        os.makedirs(self.results, 0o700)
+        os.symlink(os.path.join(self.dir, "repo"), self.annotated)
+        with self.subTest("annotated là symlink vào repo"):
+            self.assert_refused(image)
+            with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
+                predict.annotated_dir()                              # predict_one gọi trực tiếp, không qua main()
+
+    @POSIX
+    def test_t_ls_07_outside_targets_are_private(self):
+        old = os.umask(0)
+        try:
+            self.run_cli(self.raw, "--csv", self.csv)
+        finally:
+            os.umask(old)
+        self.assertEqual(mode(self.csv), 0o600)
+        dirs, files = tree(self.annotated)
+        self.assertEqual({mode(d) for d in dirs}, {0o700})
+        self.assertEqual((len(files), {mode(f) for f in files}), (40, {0o600}))
+        self.assertIsNotNone(cv2.imread(files[0]))
+
+    @POSIX
+    def test_t_ls_07_loose_annotated_directory_refused(self):
+        os.makedirs(self.annotated, 0o700)
+        os.chmod(self.annotated, 0o755)
+        self.assert_refused(os.path.join(self.raw, "0.png"))
+
+    def test_t_ls_07_existing_annotated_file_not_overwritten(self):
+        os.makedirs(self.annotated, 0o700)
+        first, outside = os.path.join(self.annotated, "0_ketqua.png"), os.path.join(self.dir, "outside")
+        with open(first, "wb") as f:
+            f.write(b"old")
+        os.symlink(outside, os.path.join(self.annotated, "0_ketqua_2.png"))
+        printed = self.run_cli(os.path.join(self.raw, "0.png"))
+        with open(first, "rb") as f:
+            self.assertEqual(f.read(), b"old")
+        self.assertFalse(os.path.exists(outside))                    # không ghi xuyên qua symlink có sẵn
+        third = os.path.join(self.annotated, "0_ketqua_3.png")
+        self.assertIsNotNone(cv2.imread(third))
+        self.assertIn(third, printed)
+
+    @POSIX
+    def test_t_ls_07_csv_replaced_whole_and_private(self):
+        with open(self.csv, "w") as f:
+            f.write("old")
+        os.chmod(self.csv, 0o644)
+        with open(self.csv) as reader:                               # người đang mở file cũ không thấy dữ liệu mới
+            self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+            self.assertEqual(reader.read(), "old")
+        self.assertEqual(mode(self.csv), 0o600)
+        with open(self.csv, encoding="utf-8") as f:
+            self.assertIn("0.png,valid,", f.read())
+        with mock.patch.object(predict.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
+            self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+        self.assertEqual([n for n in os.listdir(self.dir) if ".tmp" in n], [])
 
 
 if __name__ == "__main__":
