@@ -178,10 +178,13 @@ class TestPreflight(PipelineCase):
 
     @POSIX
     def test_existing_loose_directories_refused(self):
-        os.mkdir(self.results)
-        os.chmod(self.results, 0o755)
-        self.assert_refused_first(sec.SecretPathError)
-        self.assertEqual(mode(self.results), 0o755)
+        for path in (self.secrets, self.results):
+            with self.subTest(os.path.basename(path)):
+                os.mkdir(path)
+                os.chmod(path, 0o755)
+                self.assert_refused_first(sec.SecretPathError)
+                self.assertEqual(mode(path), 0o755)
+                os.rmdir(path)
 
     def test_policy_gate_stays_first(self):
         with mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):

@@ -91,9 +91,10 @@ def _preflight():
     if not os.path.isfile(abspath(CFG["data"]["labels_csv"])):
         raise FileNotFoundError(f"Không tìm thấy manifest dữ liệu: {abspath(CFG['data']['labels_csv'])}. "
                                 "Phase 1 không tự động sinh/thay đổi dataset.")
-    sec.ensure_private_dir(results_dir)
+    if os.path.isdir(results_dir):
+        sec.ensure_private_dir(results_dir)     # từ chối trước khi tạo bất kỳ thư mục nào
     sec.resolve_secrets_dir()
-    return results_dir
+    return sec.ensure_private_dir(results_dir)
 
 @contextlib.contextmanager
 def _private_umask():
