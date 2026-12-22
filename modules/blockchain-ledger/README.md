@@ -16,9 +16,23 @@ collection riêng cho dữ liệu nhạy cảm và gốc Merkle cho từng lô.
 
 Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã hiện tại.
 
+## Thao tác đang tắt cho đến B03
+
+`CommitBatch` (đóng lô), `AttestEmptySet` (xác nhận tập rỗng) và `ProposeSupersedeExpectedSet` (thay thế tập) luôn trả
+lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay cấu hình nào bật lại.
+
+- **Khóa tập không phải là phê duyệt.** `LockExpectedSet` chỉ chuyển tập từ OPEN sang LOCKED để không thêm ref được nữa.
+  Lời khóa không ghi số lượng hay gốc Merkle, nên không chứng minh Org3 đã duyệt nội dung cuối cùng của tập.
+- **Hệ quả:** không đóng được lô nào, nên `VerifyBatch` luôn báo không có lô trên kênh mới. Chưa xác nhận được điểm kiểm
+  phiếu không có phiếu. Tập đã khóa nhầm chưa sửa được.
+- **Giới hạn:** chốt chặn chỉ nằm trong chaincode. Org1 và Org2 có thể cài một gói chaincode khác không có chốt mà vẫn
+  đủ endorsement `OutOf(2, ...)` (suy từ tài liệu Fabric, chưa kiểm chứng trong repo này). Vì vậy không khẳng định có kiểm
+  soát kép ở mức triển khai. Chaincode chỉ so định danh chứng thư, không chứng minh có hai người khác nhau.
+- Bản này cần kênh mới (chaincode sequence 1).
+
 ## Thiết kế
 
-- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả, đóng lô), `Org3MSP` (giám sát, khóa expected set, xác minh).
+- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh).
   Chaincode kiểm tra MSP qua `requireMSP`, **và** vai trò nghiệp vụ qua `requireRole` (thuộc tính Fabric CA `role`,
   tách biệt với MSP — hai danh tính cùng MSP có thể khác vai trò). Hạ tầng cấp attribute `role` khi enroll
   **chưa có trong repo**, mới chỉ có logic kiểm tra phía chaincode.
@@ -29,7 +43,8 @@ Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã h
   (thay cho tên file — xem `src/commitment.py`). `commit = SHA-256(salt || pseudoID|pred|conf|imageSha256)`,
   `salt` 32 byte do client sinh, không bao giờ đưa vào artifact công khai (`fabric_batch.json`); `RecordBallot`
   tái tính commit từ transient và từ chối nếu không khớp. `VerifyBallot` làm điều tương tự để xác minh độc lập.
-- **Toàn vẹn lô (WP-02, PM-04):** `RegisterExpectedBallots`/`LockExpectedSet`/`AttestEmptySet` tạo "expected set" —
+- **Toàn vẹn lô (WP-02, PM-04; đóng lô và xác nhận tập rỗng đang tắt, xem mục trên):**
+  `RegisterExpectedBallots`/`LockExpectedSet`/`AttestEmptySet` tạo "expected set" —
   danh sách commitment dự kiến của một lô, khóa bởi Org3/`supervisor`. `CommitBatch(batchID, setID)` **không nhận**
   root/count từ client: tự đọc expected set đã khóa, đối chiếu từng ref với `ballotcommit:` trên sổ cái (thiếu một ref
   là từ chối cả lô), rồi mới tự tính root/count. `VerifyBatch(batchID)` tái tính lại từ dữ liệu sổ cái, không nhận lá

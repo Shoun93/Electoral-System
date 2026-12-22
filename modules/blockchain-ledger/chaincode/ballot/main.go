@@ -390,7 +390,7 @@ func (c *BallotChaincode) RegisterExpectedBallots(ctx contractapi.TransactionCon
 		return err
 	}
 	if len(refs) == 0 {
-		return fmt.Errorf("refs rỗng: lô không có phiếu phải dùng AttestEmptySet")
+		return fmt.Errorf("refs rỗng: chưa hỗ trợ lô không có phiếu, AttestEmptySet đang tắt cho đến B03")
 	}
 	for _, r := range refs {
 		if err := requireSHA256("ref", r); err != nil {
@@ -476,7 +476,7 @@ func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInte
 		return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
 	}
 	if len(rec.Refs) == 0 {
-		return fmt.Errorf("tập rỗng: dùng AttestEmptySet thay vì LockExpectedSet")
+		return fmt.Errorf("tập rỗng: không khóa được, AttestEmptySet đang tắt cho đến B03")
 	}
 	// Tách biệt vai trò tối thiểu (PM-04 bổ sung): người khóa phải khác người đăng ký,
 	// kể cả khi cùng MSP/role (hai danh tính Org3/supervisor khác nhau là ngoại lệ hợp lệ).
