@@ -227,6 +227,38 @@ class TestCommitmentOpeningStore(unittest.TestCase):
             self.assertNotIn(target["salt"].hex(), audit_text)
             self.assertNotIn(target["pseudo_id"], audit_text)
 
+    def test_unlinkable_records_idempotent_and_feeds_opening_store(self):
+        raw_records = _make_sample_records(3)
+        ordered = privacy.unlinkable_ballot_records(raw_records)
+        self.assertEqual(privacy.unlinkable_ballot_records(ordered), ordered)
+
+        target = ordered[0]
+        with tempfile.TemporaryDirectory() as d:
+            store_path = os.path.join(d, "opening_store.enc")
+            store = opstore.CommitmentOpeningStore.create(store_path, ordered, run_id="run-idempotent-1")
+            opened = store.open_commitment(
+                target["commit"],
+                requester_id="user-officer-01",
+                requester_role="counting_officer",
+                approver_id="user-supervisor-02",
+                approver_role="supervisor",
+                case_ref="CASE-20261222-IDEMP01",
+                reason_code="SYNTHETIC_AUDIT_VERIFICATION",
+            )
+            self.assertTrue(opened["verified"])
+            self.assertEqual(opened["salt_hex"], target["salt_hex"])
+
+        # Missing both salt and salt_hex raises ValueError
+        missing = dict(ordered[0])
+        missing.pop("salt_hex")
+        with self.assertRaises(ValueError):
+            privacy.unlinkable_ballot_records([missing])
+
+        # Mismatched salt and salt_hex raises ValueError
+        mismatched = dict(ordered[0], salt=b"\x00" * cm.SALT_SIZE)
+        with self.assertRaises(ValueError):
+            privacy.unlinkable_ballot_records([mismatched])
+
     def test_lb_open_blocks_real_election_and_dual_control_enforced(self):
         recs = _make_sample_records(2)
         target = recs[0]

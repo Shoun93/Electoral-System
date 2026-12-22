@@ -130,14 +130,31 @@ def unlinkable_ballot_records(records):
         pred = cm.validate_pred(rec["pred"])
         conf_str = cm.format_conf(rec["conf"])
         image_sha256 = cm.validate_hex("image_sha256", rec["image_sha256"], cm.SHA256_SIZE)
-        salt = rec["salt"]
-        if isinstance(salt, str):
-            cm.validate_hex("salt", salt, cm.SALT_SIZE)
-            salt_bytes = bytes.fromhex(salt)
-        elif isinstance(salt, (bytes, bytearray)) and len(salt) == cm.SALT_SIZE:
-            salt_bytes = bytes(salt)
-        else:
-            raise ValueError(f"record[{i}].salt phải là 32 byte hoặc hex chữ thường 64 ký tự")
+        has_salt = "salt" in rec
+        has_salt_hex = "salt_hex" in rec
+        if not has_salt and not has_salt_hex:
+            raise ValueError(f"record[{i}] thiếu trường 'salt' hoặc 'salt_hex'")
+
+        salt_bytes = None
+        if has_salt:
+            salt = rec["salt"]
+            if isinstance(salt, str):
+                cm.validate_hex("salt", salt, cm.SALT_SIZE)
+                salt_bytes = bytes.fromhex(salt)
+            elif isinstance(salt, (bytes, bytearray)) and len(salt) == cm.SALT_SIZE:
+                salt_bytes = bytes(salt)
+            else:
+                raise ValueError(f"record[{i}].salt phải là 32 byte hoặc hex chữ thường 64 ký tự")
+
+        if has_salt_hex:
+            salt_hex_val = rec["salt_hex"]
+            if not isinstance(salt_hex_val, str):
+                raise ValueError(f"record[{i}].salt_hex phải là chuỗi hex chữ thường 64 ký tự")
+            cm.validate_hex("salt_hex", salt_hex_val, cm.SALT_SIZE)
+            salt_hex_bytes = bytes.fromhex(salt_hex_val)
+            if salt_bytes is not None and salt_hex_bytes != salt_bytes:
+                raise ValueError(f"record[{i}]: trường 'salt' và 'salt_hex' không khớp")
+            salt_bytes = salt_hex_bytes
 
         commit = cm.commit_hash(salt_bytes, pseudo_id, pred, float(conf_str), image_sha256)
         if "commit" in rec and rec["commit"] != commit:
