@@ -49,6 +49,7 @@ Related wording corrections:
   - Corrections after Agent L: statements that PR #13 (`844e22d`) had made untrue; a notice about PR #13 in five documents; effort figures; a register entry for the design note; exact decision times; path conventions. The disposition of PR #13 was open for the PM at that time. The delta check by Agent L gave PASS for the six documents. After it, only two LOW findings were corrected (three historical dates and one status in the 20 Dec record; one evidence label) and evidence rows were added or re-hashed.
   - Those edits were published in PR #14 and merged to `main` on 2026-12-22 at 20:40 +07:00 (`56d43e7`). GitHub shows no review on it, and the account that opened it also merged it. The merge approves no gate.
   - PM decisions received 2026-12-22 20:38 +07:00: all six documents aligned on branch `docs/phase1-approval-decisions-2026-12-22`, after independent review Agent O (PASS WITH CONDITIONS; its 14 findings were corrected). G2-1 approved; PD-02 granted conditionally; PD-31 decided; plan K approved; PR #13 option K. No finding was closed. G2 remains NOT APPROVED and H-1 remains OPEN. Personal names are kept out of the repository.
+  - PM decisions received 2026-12-22 20:53 +07:00: all six documents aligned on the same branch. Lead named; agent coding, I01a scope, E-2 and the two A01 values decided. G2 remains NOT APPROVED, because the operator attestation is missing. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -89,11 +90,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-c8239e45ab66244eb1c395b46967debae5a81639c25eaf605e71b1fc5e877818  EVIDENCE_INDEX.md
-abbcfe3c7b75e38184b6528460e4a9845090b362a3eeb792c897795a118a6a55  FINAL_OPEN_DECISION_REGISTER.md
-012cbf220106b10e9a9f17e91801a598f7c3db78ea90a1a19d5c5ab849587260  FINAL_PM_HANDOFF.md
-57ab8ff165123ce63eecd915f100003b1c369089faaa4f12baa7d0a085206b13  G1_G2_FINAL_REASSESSMENT.md
-d7ddcb8f127b9cbb81a740ab557f4726dbbad3fee430f2e69a3b636d5ec15805  PM_DECISION_BRIEFS.md
+f4e225f88efae771769939951c79b3e39f214a485c897801c574ec8071910aaa  EVIDENCE_INDEX.md
+f42f4cc96d19e9864129dbb6bd24619ad2adc25188bb00b6b9bf493f751e81e7  FINAL_OPEN_DECISION_REGISTER.md
+45ed185badf9e80ad8aa637a3ee08903a1df63b5b1cb47e6b73c62323020d70a  FINAL_PM_HANDOFF.md
+f68a920e1efcb345567f55c29c6855fa4c97f71a8b37d42b5ff30b93297c43c6  G1_G2_FINAL_REASSESSMENT.md
+6172ec4faf91cbb86118f220abdad8d4135ff1058c3f384aaadae7bcdff31bbd  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
