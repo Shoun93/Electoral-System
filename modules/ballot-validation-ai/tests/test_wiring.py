@@ -312,7 +312,11 @@ class TestPredictOutputs(PipelineCase):
         with self.subTest("annotated là symlink vào repo"):
             self.assert_refused(image)
             with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
-                predict.annotated_dir()                              # predict_one gọi trực tiếp, không qua main()
+                predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
+                                                     predict_proba=lambda H: np.eye(5)[[0]]),
+                                    ([MarkCNN()], [StrayNet()]),
+                                    {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {})
+            self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX
     def test_t_ls_07_outside_targets_are_private(self):
@@ -346,6 +350,24 @@ class TestPredictOutputs(PipelineCase):
         third = os.path.join(self.annotated, "0_ketqua_3.png")
         self.assertIsNotNone(cv2.imread(third))
         self.assertIn(third, printed)
+
+    @POSIX
+    def test_t_ls_07_csv_never_replaces_other_files(self):
+        locked, store, fifo, folder = (os.path.join(self.dir, n) for n in
+                                       ("predictions.csv", "opening_store.enc", "fifo.csv", "folder.csv"))
+        for path in (locked, store):
+            with open(path, "w") as f:
+                f.write("giữ nguyên")
+        os.chmod(locked, 0o400)                                      # artifact đã khóa của một run
+        os.mkfifo(fifo)
+        os.mkdir(folder)
+        image = os.path.join(self.raw, "0.png")
+        for path in (locked, store, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
+            with self.subTest(os.path.basename(path)):
+                self.assert_refused(image, "--csv", path)
+        for path in (locked, store):
+            with open(path) as f:
+                self.assertEqual(f.read(), "giữ nguyên")
 
     @POSIX
     def test_t_ls_07_csv_replaced_whole_and_private(self):

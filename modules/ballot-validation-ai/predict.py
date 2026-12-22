@@ -20,6 +20,7 @@ import itertools
 import json
 import os
 import secrets
+import stat
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -154,6 +155,19 @@ def annotated_dir():
     return sec.ensure_private_dir(path) if os.path.isdir(path) else path
 
 
+def csv_target(path):
+    """Đường dẫn --csv đã giải symlink. SecretPathError nếu nằm trong git work tree, thiếu thư mục cha, hoặc trỏ vào
+    thứ có sẵn mà không phải file .csv ghi được: os.replace xóa được cả artifact đã khóa và opening store."""
+    path = sec.assert_outside_git_worktree(path)
+    if not os.path.isdir(os.path.dirname(path)):
+        raise sec.SecretPathError(f"Thư mục của --csv không tồn tại: {path}")
+    if os.path.exists(path):
+        mode = os.stat(path).st_mode
+        if not (path.lower().endswith(".csv") and stat.S_ISREG(mode) and mode & stat.S_IWUSR):
+            raise sec.SecretPathError(f"Không thay {path}: không phải file .csv ghi được.")
+    return path
+
+
 def _create_private(path, data):
     """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink."""
     with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
@@ -243,11 +257,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
-    ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree, thay file cũ cùng tên")
+    ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree, thay file .csv cũ cùng tên")
     a = ap.parse_args()
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
         annotated_dir()
-        csv_path = sec.assert_outside_git_worktree(a.csv) if a.csv is not None else None
+        csv_path = csv_target(a.csv) if a.csv is not None else None
     except sec.SecretPathError as e:
         sys.exit(str(e))
 
