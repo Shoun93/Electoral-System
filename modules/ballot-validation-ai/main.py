@@ -87,12 +87,15 @@ def _preflight():
     """A01: kiểm tra khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
     sec.require_env_key()
     results_dir = sec.assert_outside_git_worktree(abspath(CFG["results_dir"]))
-    sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
+    processed = sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
+    for name in ("runs", "cache"):          # có thể là symlink trỏ vào repo
+        sec.assert_outside_git_worktree(os.path.join(results_dir, name))
     if not os.path.isfile(abspath(CFG["data"]["labels_csv"])):
         raise FileNotFoundError(f"Không tìm thấy manifest dữ liệu: {abspath(CFG['data']['labels_csv'])}. "
                                 "Phase 1 không tự động sinh/thay đổi dataset.")
-    if os.path.isdir(results_dir):
-        sec.ensure_private_dir(results_dir)     # từ chối trước khi tạo bất kỳ thư mục nào
+    for path in (results_dir, os.path.dirname(processed)):
+        if os.path.isdir(path):
+            sec.ensure_private_dir(path)        # từ chối trước khi tạo bất kỳ thư mục nào
     sec.resolve_secrets_dir()
     return sec.ensure_private_dir(results_dir)
 

@@ -155,7 +155,8 @@ class TestPreflight(PipelineCase):
     def in_tree_paths(self, name):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
-        os.symlink(repo, link)
+        os.mkdir(os.path.join(repo, "sub"))
+        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
         return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
                 "..": os.path.join(self.dir, "x", "..", "repo", name),
                 "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
@@ -178,13 +179,24 @@ class TestPreflight(PipelineCase):
 
     @POSIX
     def test_existing_loose_directories_refused(self):
-        for path in (self.secrets, self.results):
-            with self.subTest(os.path.basename(path)):
-                os.mkdir(path)
-                os.chmod(path, 0o755)
+        for path in (self.secrets, self.results, os.path.dirname(self.cfg["data"]["processed_npz"])):
+            for loose in (0o755, 0o750):
+                with self.subTest(os.path.basename(path), mode=oct(loose)):
+                    os.mkdir(path)
+                    os.chmod(path, loose)
+                    self.assert_refused_first(sec.SecretPathError)
+                    self.assertEqual(mode(path), loose)
+                    os.rmdir(path)
+
+    def test_t_ls_01_runs_or_cache_linked_into_work_tree(self):
+        repo = os.path.join(self.dir, "repo")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.mkdir(self.results, 0o700)
+        for name in ("runs", "cache"):
+            with self.subTest(name):
+                os.symlink(repo, os.path.join(self.results, name))
                 self.assert_refused_first(sec.SecretPathError)
-                self.assertEqual(mode(path), 0o755)
-                os.rmdir(path)
+                os.unlink(os.path.join(self.results, name))
 
     def test_policy_gate_stays_first(self):
         with mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):

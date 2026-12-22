@@ -177,6 +177,11 @@ class TestSecretsStore(unittest.TestCase):
                 self.assertNotIn("\\xf3", text)                 # không lộ từng ký tự của khóa
                 self.assertNotIn("codec can't encode", text)
 
+    def test_malformed_key_not_kept_in_exception_chain(self):
+        with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": "khóa"}), self.assertRaises(sec.SecretKeyError) as caught:
+            sec.require_env_key()
+        self.assertIsNone(caught.exception.__context__)
+
     def test_t_fc_05_fallback_key_file_is_ignored(self):
         sec.encrypt_salts(self.SALTS, self.path)
         fallback = self.path + ".key_PROPOSED_FALLBACK_NOT_KMS"
@@ -208,8 +213,8 @@ class TestSecretsStore(unittest.TestCase):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
         os.makedirs(os.path.join(repo, "sub"))
-        os.symlink(repo, link)
-        inside = {"trực tiếp": os.path.join(repo, "s.enc"), "symlink": os.path.join(link, "sub", "s.enc"),
+        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
+        inside = {"trực tiếp": os.path.join(repo, "s.enc"), "symlink": os.path.join(link, "s.enc"),
                   "..": os.path.join(self.dir, "x", "..", "repo", "s.enc"),
                   "tương đối": os.path.relpath(os.path.join(repo, "s.enc"))}
         for name, path in inside.items():

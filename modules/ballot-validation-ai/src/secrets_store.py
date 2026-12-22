@@ -96,10 +96,10 @@ def require_env_key():
     try:
         key_bytes = raw.strip().encode("ascii")
         Fernet(key_bytes)
-    except ValueError:      # `from None`: lỗi gốc có thể chứa ký tự của khóa
-        raise SecretKeyError(
-            f"{ENV_KEY_VAR} không phải khóa Fernet hợp lệ (base64 urlsafe 32 byte)."
-        ) from None
+    except ValueError:
+        key_bytes = None    # raise ngoài khối except: lỗi gốc chứa khóa, không được nối vào chuỗi lỗi
+    if key_bytes is None:
+        raise SecretKeyError(f"{ENV_KEY_VAR} không phải khóa Fernet hợp lệ (base64 urlsafe 32 byte).")
     return key_bytes
 
 
