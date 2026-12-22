@@ -1,0 +1,231 @@
+{
+ "schema_version": 1,
+ "description": "Shared Merkle v2 vectors for Go (chaincode/ballot/merkle) and Python (src/merkle.py). Leaf i is the lowercase hex SHA-256 of the decimal text of i; the list for n is leaf 0 to leaf n-1, in that order. Roots were computed with a separate recursive algorithm, not with either implementation. Every entry of 'rejected' must be refused by both. Uppercase hex is left out on purpose: Go merkle.Root accepts it (PD-14), requireHex refuses it.",
+ "valid": [
+  {
+   "n": 1,
+   "root": "13a77175e35eb1d9da91ee14df0d7772cea71289800206e2b45c882ecb06efbf"
+  },
+  {
+   "n": 2,
+   "root": "bbb441530bdded54e6e2bfcdc829819ff39b30768eb9f023071dffc16b410f10"
+  },
+  {
+   "n": 3,
+   "root": "8be871f13785b4c81a1700459c76ac2b3ae2caebb7876c376e223c6adff98c47"
+  },
+  {
+   "n": 4,
+   "root": "626635eec4e2fa4a75475a0f1d633dbee55b6783247c108b9a12dcc60f13836e"
+  },
+  {
+   "n": 5,
+   "root": "4e23fb40d8876f1299cca9b3c28432a01b11d1a20126606914612892ff2e09a7"
+  },
+  {
+   "n": 6,
+   "root": "49a8d9139a2333a5c1b7cd5a8db90bc3f7f308dd7fbdbf9e4ffaed988f1764fb"
+  },
+  {
+   "n": 7,
+   "root": "5653c4ab2514ccd6ea4f0159702d2aba901f2562aa75abcff5a19e344bee038f"
+  },
+  {
+   "n": 8,
+   "root": "da17ac5d45a1b0c50260c7e411bf342ba2a41c9c824bb3b6404e5330a585a057"
+  },
+  {
+   "n": 9,
+   "root": "17b79b3c5a50a0a7ef06b2dda6828a9f42288d93d7436ab078c29127c4359b3f"
+  },
+  {
+   "n": 10,
+   "root": "8a5286c6ae4d7872c453bc1592fd10ed5fd0e34bd7ba9d4905a1ae2259af87f0"
+  },
+  {
+   "n": 11,
+   "root": "fb88a056dbced484adbd3755541cfd343055c943c535fdee0a8f314e5acc42bb"
+  },
+  {
+   "n": 12,
+   "root": "5d0afc99d7670033abe6c861dbda6781744a1dceed4da35e7c7b71cecebc97de"
+  },
+  {
+   "n": 13,
+   "root": "5f3077640cbbda5a01d5c99d332bbb243cf3633ce1e9be673863cb0508081941"
+  },
+  {
+   "n": 14,
+   "root": "d233f03b85e49aab4ee910df29f94bb11d4ececcf5c613a16adf08e5464d0df3"
+  },
+  {
+   "n": 15,
+   "root": "f41009a561cce7bc3d2a0e847bdefd26934cc66c9e5c1bacff0841cc088d01f9"
+  },
+  {
+   "n": 16,
+   "root": "0fe6d4e51ec9938163abbfa849775d851fcbc50c04dbf25236d8073400049328"
+  },
+  {
+   "n": 17,
+   "root": "c6540f9ccf28d495ec606773571caaa5dcbca41dae66f027277bb555796499d9"
+  },
+  {
+   "n": 18,
+   "root": "2fb42f28179f1a8247660d8fac5785903049e13e3e06c093f97e85e5920e1595"
+  },
+  {
+   "n": 19,
+   "root": "43190d585e01ab0f801e295be6001c72250ffdc5faeee0b719d2149f5af05527"
+  },
+  {
+   "n": 20,
+   "root": "d9213283d7d1a94abb712b226ca2e2cf5a3a61a2c7b59e71c2029e729882ba89"
+  },
+  {
+   "n": 21,
+   "root": "9a80b49a6065219b94269b3bd863bb7afd3f5fea902678345671ddb0229b9382"
+  },
+  {
+   "n": 22,
+   "root": "182a46ab90b3d014fd4258118e46cc77a109a994c2e34ebb6f89b2bf57ed3cef"
+  },
+  {
+   "n": 23,
+   "root": "7ded42fe720c55f7b7d4a6d41bbd2d7576a1e52ed3fd8dcf3e2497bc67cda3c3"
+  },
+  {
+   "n": 24,
+   "root": "8cab633c33c5fcce662c32a1a989a6109319da378a586824c25074c8173352e2"
+  },
+  {
+   "n": 25,
+   "root": "ac034f41a633323ac7beb450d9892a173e2f3ab8f8e27ec1cd6a0f89b118b802"
+  },
+  {
+   "n": 26,
+   "root": "8b0e86a30cf163bc33534f10bc89086545eb656b200c15e4dce10554f0230e96"
+  },
+  {
+   "n": 27,
+   "root": "9797ac9c9fc48fef0f83224181c9c8c10a4374d688a0406e9001c5842703e1ca"
+  },
+  {
+   "n": 28,
+   "root": "f65181dc5cc526436a40757ef114c70df7a5bfa6372f59a5a3273d5ee6b6a2a1"
+  },
+  {
+   "n": 29,
+   "root": "ffc4384ee26f953fc4b39875a6ae831110467713a82bf4c5fa1ca196e6bb994a"
+  },
+  {
+   "n": 30,
+   "root": "49a44f734a546cfec60148e6499a0fdede7e1072e2d129ce19b51a37729f88ed"
+  },
+  {
+   "n": 31,
+   "root": "2cb52876438726ac41b8988ac32a7c52f6f75254ac61155ef5ffd0a58521a66c"
+  },
+  {
+   "n": 32,
+   "root": "c8e983e57edb2e628415475b6323e70f1dca1810efdc460b8df82e763e559b58"
+  },
+  {
+   "n": 33,
+   "root": "3acfa2d54c081b87e933485a26aaaeb07a86cf72ba5c207a766414000309dde1"
+  },
+  {
+   "n": 34,
+   "root": "3d1533cd9f13c0f0984db836324427dfbad0c29ef92cbb4db9ac0cba48e985c2"
+  },
+  {
+   "n": 35,
+   "root": "08421f51ae5cddd09b711ca5e6cda5979d3cb69d73a0e9af454ac661c20ec36a"
+  },
+  {
+   "n": 36,
+   "root": "15407309f4c7d4d4c0aaa6f75e2724f6ee663c5e607b2ed02bab81e823969610"
+  },
+  {
+   "n": 37,
+   "root": "086e3bde9c85ed2f646a7e311db3c5e8d04e81699bd40d749d7086c18070f427"
+  },
+  {
+   "n": 38,
+   "root": "accb43af253029ec8d7b72da2e122bae24ddfc56cc6666d40a0ffb14f6021536"
+  },
+  {
+   "n": 39,
+   "root": "3cd14d0996c2f89c4baf9af174f50605810d783ec0c40c46266ebf2a8629b1a7"
+  },
+  {
+   "n": 40,
+   "root": "fbba22479c79b3f4d36da7c24663591de5c28e4643d79a7b4fc309e92daf5850"
+  },
+  {
+   "n": 127,
+   "root": "85052f5c239aa0927ba64fb2317428c9b648723db784ca539263ea88c0b6d03e"
+  },
+  {
+   "n": 128,
+   "root": "9a6692252b7e8bbb394d227b0ea3d147d9f47ce183b2b49ff13ff230180ca3b6"
+  },
+  {
+   "n": 129,
+   "root": "257814abf20cb45bc2dd1a18bd39c73e2e6bff3d7be2221d320b2647acd70ead"
+  },
+  {
+   "n": 1000,
+   "root": "3b93b70ed68de7847cfafb398f3df0cf232fe05dfb117f8a8cf9dc31990ddb3b"
+  }
+ ],
+ "duplicate_leaves": {
+  "leaves": [
+   "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+   "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  ],
+  "root": "39c985a8e19488542a511f83485a2072568826226e55fa9b1749bc60a2d4ff73"
+ },
+ "rejected": [
+  {
+   "name": "31 bytes",
+   "leaf": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57"
+  },
+  {
+   "name": "33 bytes",
+   "leaf": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e900"
+  },
+  {
+   "name": "not hex",
+   "leaf": "gfeceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "name": "odd length",
+   "leaf": "abc"
+  },
+  {
+   "name": "empty text",
+   "leaf": ""
+  },
+  {
+   "name": "0x prefix, 66 characters",
+   "leaf": "0x5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "name": "0x prefix, 64 characters",
+   "leaf": "0x5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57"
+  },
+  {
+   "name": "32 bytes with one space, 65 characters",
+   "leaf": "5f eceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "name": "31 bytes with two spaces, 64 characters",
+   "leaf": "5f ec eb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57"
+  },
+  {
+   "name": "trailing newline",
+   "leaf": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9\n"
+  }
+ ]
+}

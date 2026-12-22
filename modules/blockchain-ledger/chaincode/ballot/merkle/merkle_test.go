@@ -3,6 +3,9 @@ package merkle
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"os"
+	"strconv"
 	"testing"
 )
 
@@ -110,5 +113,66 @@ func TestReorderedInputDiffersFromOriginal(t *testing.T) {
 	}
 	if r1 == r2 {
 		t.Fatal("thứ tự lá khác nhau phải cho gốc khác nhau (thứ tự là một phần dữ liệu được cam kết)")
+	}
+}
+
+// vectors: testdata/merkle_v2_vectors.json ở gốc repo, dùng chung với
+// modules/ballot-validation-ai/tests/test_merkle_vectors.py (T-MRK-01, T-MRK-02, T-MRK-05).
+func vectors(t *testing.T) (v struct {
+	Valid []struct {
+		N    int    `json:"n"`
+		Root string `json:"root"`
+	} `json:"valid"`
+	DuplicateLeaves struct {
+		Leaves []string `json:"leaves"`
+		Root   string   `json:"root"`
+	} `json:"duplicate_leaves"`
+	Rejected []struct{ Name, Leaf string } `json:"rejected"`
+}) {
+	t.Helper()
+	b, err := os.ReadFile("../../../../../testdata/merkle_v2_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func numberedLeaves(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = leaf(strconv.Itoa(i))
+	}
+	return out
+}
+
+func TestSharedVectorsValid(t *testing.T) {
+	v := vectors(t)
+	if len(v.Valid) != 44 {
+		t.Fatalf("cần 44 vector hợp lệ, có %d", len(v.Valid))
+	}
+	for _, c := range v.Valid {
+		if got, err := Root(numberedLeaves(c.N)); err != nil || got != c.Root {
+			t.Errorf("n=%d root=%s err=%v want=%s", c.N, got, err, c.Root)
+		}
+	}
+	if got, err := Root(v.DuplicateLeaves.Leaves); err != nil || got != v.DuplicateLeaves.Root {
+		t.Errorf("lá trùng: root=%s err=%v want=%s", got, err, v.DuplicateLeaves.Root)
+	}
+}
+
+func TestSharedVectorsRejected(t *testing.T) {
+	v := vectors(t)
+	if len(v.Rejected) != 10 {
+		t.Fatalf("cần 10 vector bị từ chối, có %d", len(v.Rejected))
+	}
+	for _, c := range v.Rejected {
+		for _, leaves := range [][]string{{c.Leaf}, {va, c.Leaf}} {
+			if _, err := Root(leaves); err == nil {
+				t.Errorf("%s: phải bị từ chối", c.Name)
+			}
+		}
 	}
 }
