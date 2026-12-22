@@ -308,6 +308,7 @@ class TestPredictOutputs(PipelineCase):
             with self.subTest(label, target="annotated"):
                 self.assert_refused(image, results=path)
         os.makedirs(self.results, 0o700)
+        os.chmod(os.path.join(self.dir, "repo"), 0o700)              # để chỉ kiểm tra git work tree từ chối
         os.symlink(os.path.join(self.dir, "repo"), self.annotated)
         with self.subTest("annotated là symlink vào repo"):
             self.assert_refused(image)
