@@ -53,7 +53,14 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - **Start instructions exist for I01a, A01 and A03-MSR.** T0 = 2026-12-22, by the definition in section 7 of the approval package (the PM text does not name T0). The PD-02 authorisations of A01 and A03-MSR are in effect; I01a has no protected file. Every other WP still waits for its own start instruction.
 - The PM confirmed the waiver of the operator attestation by name and extended it to the start of A03-MSR. The attestation was not received.
 - I01a writes `schema_version` as the integer `1` in `src/fabric_integration.py`.
-- Nothing is accepted yet. Each WP must use its own branch and pull request, and a person other than its author merges it. The start of A01 does not remove its dependency on I01a.
+- Nothing was accepted at that time. Each WP must use its own branch and pull request, and a person other than its author merges it. The start of A01 does not remove its dependency on I01a.
+
+**Seventh update 2026-12-22 (documentation only).** PM decision received about 22:31 +07:00 (record: `PM_DECISION_RECORD_I01A_ACCEPTANCE_2026-12-22.md`, external archive), and the state of `main` at `4acb9ce`:
+- **I01a is ACCEPTED FOR UNIT/CONTRACT SCOPE:** only the `fabric_batch.json` data contract (PR #16), checked on synthetic data. The real pipeline and a real Fabric network are not verified, and this is not end-to-end evidence. Current pipeline order compliance: NOT VERIFIED. Actual producer-side order verification: DEFERRED TO WP A02.
+- The dependency of B01 and B05 on I01a is satisfied. **B01 and B05 are not started:** the PM kept the condition of a separate start instruction for each WP, and none was given.
+- PR #15 to #18 are merged. Merging is not acceptance. **A01: INCOMPLETE** (T-FC-06 and T-LS-07 NOT MET. T-FC-06 needs `tests/test_ai_pipeline_privacy.py`; T-LS-07 needs the protected file `predict.py`, so PD-02 for A01 would have to be extended [CẦN PM XÁC NHẬN]. A-AC-26 also needs the audit-log fix in `src/opening_store.py`, planned in A02). **A03-MSR: PASS at unit level, not accepted yet [CẦN PM XÁC NHẬN].** A-009 stays OPEN: mitigated within the approved scope, not removed.
+- PR #10 (`.gitignore` rules only) was merged by the repository owner's account. Before that it was frozen by PM instruction. No instruction that lifts the freeze is recorded [CẦN PM XÁC NHẬN].
+- `main` is still unprotected (checked 2026-12-22 22:22 +07:00). The account that opened PR #15 to #18 also merged them, without a review on GitHub. So the rule that a person other than the author merges is not shown to be met [CẦN PM XÁC NHẬN].
 
 **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 
@@ -158,7 +165,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Question:** key source for fail-closed A01, and where per-run key records, salt ciphertext and derived data live.
 - **Options:** (a) operator-supplied environment variable now, KMS in Phase 2; (b) KMS/HSM now.
 - **Security/integrity:** (a) relies on operator handling. When `BALLOT_SALT_KEY` was not set, the code up to `88efe73` (`modules/ballot-validation-ai/src/secrets_store.py`, `encrypt_salts`) generated a fallback key and wrote it beside the salt ciphertext with the suffix `.key_PROPOSED_FALLBACK_NOT_KMS`. Since `844e22d` (PR #13) the code stops instead. Whether any such files exist on operator machines is not known; none is tracked in the repository. How such files are handled needs a decision.
-- **Privacy:** `results_dir` is currently inside the work tree (`config.yaml:88`). It must move out or in-tree paths must be forbidden (A-AC-01). Since `844e22d` (PR #13), the salt file and the opening store are written to `BALLOT_SECRETS_DIR`, outside the work tree.
+- **Privacy:** `results_dir` was inside the work tree (`config.yaml:88`) until A01 moved it out (PR #17, not accepted). Since `844e22d` (PR #13), the salt file and the opening store are written to `BALLOT_SECRETS_DIR`, outside the work tree.
 - **Cost/schedule/maintenance:** (a) fits the schedule. (b) needs infrastructure that does not exist.
 - **Evidence:** `PM_DECISION_BRIEF.md` PD-04.
 - **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 20:08 +07:00; paths settled 20:10). Was **OPEN** on 20 Dec.
@@ -167,7 +174,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
   2. Keys, ciphertext, results, derived data that holds secrets, and real election data stay outside the git work tree. Real election data also stays prohibited under Q-12.
   3. Synthetic input data may stay in the tree only if git ignores it. It is never committed.
   4. The `results_dir` and `processed_npz` lines of `configs/config.yaml` are in A01's conditional PD-02 authorisation. No other line of that file is. Approved values (PM 2026-12-22 20:53): `results_dir: ../../../electoral-local/results` and `processed_npz: ../../../electoral-local/processed/dataset.npz`. A01, started on 2026-12-22 21:16 +07:00, applies them.
-- **Not implemented:** the in-tree default paths (`config.yaml:8` and `:88`) still exist. The code that wrote fallback keys was removed on `main` by PR #13 (`844e22d`); not accepted.
+- **Implemented on `main` by A01 (PR #17), not accepted:** the default paths now point outside the work tree. The code that wrote fallback keys was removed by PR #13 (`844e22d`).
 - **Blocks:** nothing further for G2. A01 was started on 2026-12-22 21:16 +07:00. Still open [CẦN PM XÁC NHẬN]: how to handle existing `*.key_PROPOSED_FALLBACK_NOT_KMS` files on operator machines.
 
 ### PD-06 — image_sha256 in the commitment; hash-chain classification
@@ -189,9 +196,9 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Privacy:** none.
 - **Cost/schedule/maintenance:** A03 MSR 1.0 pd either way (package, 20 Dec). With A-009 option (ii): 1.5 pd.
 - **Evidence:** PM brief PD-07; `M01_track_A_traceability_matrix.csv` row A-009.
-- **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 20:08 +07:00; A-009 scope confirmed 20:10). Was **OPEN** on 20 Dec. `predict.py` must give technical labels only and must not merge BLANK into invalid: NOT IMPLEMENTED.
-- **A-009: option (ii).** Before it loads any model, A03 will check the SHA-256 of all three model files against the manifest of the same run. If a hash is missing or differs, nothing is loaded. It will call `torch.load` with `weights_only=True` and raise `requirements.txt` to `torch>=2.6`. Effort +0.5 person-day (A03 MSR 1.5). **The finding stays OPEN** until A03 is implemented and verified. The fix reduces the risk but does not remove it: the manifest sits beside the models, `joblib` files are pickle files, and other `torch.load` calls (`src/train_cnn.py:94`, `:115`) are outside its scope.
-- **Waived by the PM (2026-12-22 21:00 +07:00), not received:** the written operator attestation that no old run directory exists. The state of the operator machines is unknown. If one exists, A-001 is P0 and option (b) applies until A03 merges.
+- **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 20:08 +07:00; A-009 scope confirmed 20:10). Was **OPEN** on 20 Dec. `predict.py` must give technical labels only and must not merge BLANK into invalid. Implemented on `main` by A03-MSR (PR #18); not accepted.
+- **A-009: option (ii).** Before it loads any model, A03 will check the SHA-256 of all three model files against the manifest of the same run. If a hash is missing or differs, nothing is loaded. It will call `torch.load` with `weights_only=True` and raise `requirements.txt` to `torch>=2.6`. Effort +0.5 person-day (A03 MSR 1.5). **The finding stays OPEN** until A03 is implemented and verified. A03-MSR was merged in PR #18 with unit-level evidence; it is not accepted yet. The fix reduces the risk but does not remove it: the manifest sits beside the models, `joblib` files are pickle files, and other `torch.load` calls (`src/train_cnn.py:94`, `:115`) are outside its scope.
+- **Waived by the PM (2026-12-22 21:00 +07:00), not received:** the written operator attestation that no old run directory exists. The state of the operator machines is unknown. If one exists, A-001 is P0. A03 was merged on 2026-12-22 (PR #18), so the rule to disable `predict.py` now applies only to copies from before that merge.
 - **Blocks:** nothing further for G2 (waived 2026-12-22 21:00 +07:00). The attestation was also a start condition of A03-MSR; the PM extended the waiver to it on 2026-12-22 21:16 +07:00.
 
 ### PD-10 — Duplicate identity key (B-001)
@@ -294,7 +301,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Independent review:** recommended assurance only, not a mandatory G1 criterion.
 
 ### G2 — Implementation-authorisation-readiness gate
-- **Status: APPROVED** (PM decision received 2026-12-22 21:00 +07:00). Was NOT APPROVED. The PM wrote the approval at 20:53 and waived the missing operator attestation at 21:00. No check for old run directories or fallback key files on operator machines is recorded. If an old run directory is found, A-001 becomes P0 and `predict.py` must be disabled until A03 merges.
+- **Status: APPROVED** (PM decision received 2026-12-22 21:00 +07:00). Was NOT APPROVED. The PM wrote the approval at 20:53 and waived the missing operator attestation at 21:00. No check for old run directories or fallback key files on operator machines is recorded. If an old run directory is found, A-001 becomes P0. A03 was merged on 2026-12-22 (PR #18), so the rule to disable `predict.py` now applies only to copies from before that merge.
   - G2-5: closed. Every item was decided; the operator attestation (PD-07) was waived, not received.
   - G2-6: met. The Lead, PD-02 (conditional), Members 1 to 3, FTE 0.7 and plan K are decided. Plan K leaves 18.0 pd of work `[Assumption]`. Earlier effort basis: MSR 19.75 pd, Member 1 7.00 pd; the A02 additions are estimated at +0.5 pd `[Assumption]`, which gives 20.25 pd if I01a, A01 and A02 are done in full.
   - G2-1: met. The PM approved the addendum, revision 2. An independent delta check then found one definition (T-LS-05) that omits a condition the PM had set earlier; the correction (E-2 in `MSR_TEST_SPEC_ERRATUM_2026-12-22.md`, external archive) was approved on 2026-12-22 20:53 +07:00.
@@ -320,5 +327,5 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - No authorisation flag changed (`acceptance_policy_approved`, `oof_selection_authorized`, `nested_oof_selection_implemented`).
 - No training or OOF.
 - No repository file edited (as of 2026-12-20, before PR #12 was published).
-- No implementation test has accepted execution evidence. All were NOT RUN on 20 Dec.
-- All six 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth records start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
+- Accepted execution evidence exists for I01a only, at unit/contract scope. All tests were NOT RUN on 20 Dec.
+- All seven 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth records start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
