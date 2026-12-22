@@ -194,12 +194,108 @@ class TestReconcile(unittest.TestCase):
             "refowner": lambda s: s.update({"refowner:" + ref: "S2"}),
             "record_key": lambda s: s["ballotcommit:" + ref].update(commit=leaves(1, 9)[0]),
             "bad_ref": lambda s: s["expectedset:S1"]["refs"].__setitem__(0, ref.upper()),
-            "history": lambda s: s["batch:L1"].update(status="REWRITTEN"),
+            "batch_status": lambda s: s["batch:L1"].update(status="REWRITTEN"),
+            "attested_empty_has_refs": lambda s: s["expectedset:S1"].update(attestedEmpty=True),
+            "root": lambda s: s["batch:L2"].update(root=ROOTS[1]),
+            "duplicate_ref": lambda s: s["expectedset:S1"]["refs"].append(ref),
+            "set_status": lambda s: s["expectedset:S1"].update(status="GARBAGE"),
+            "superseded_without_successor": lambda s: s["expectedset:S1"].update(status="SUPERSEDED"),
+            "unexpected_field": lambda s: s["ballotcommit:" + ref].update(pred="valid"),
         }.items():
             export = ledger_export()
             edit(export["state"])
             with self.subTest(kind):
                 self.assert_mismatch(export, kind)
+
+    def test_each_one_sided_link_is_reported(self):
+        ref, other = leaves(1)[0], leaves(1, 9)[0]
+        for name, wanted, edit in (
+                ("set có tên khác khóa", {"kind": "record_key", "set_id": "S1"},
+                 lambda s: s["expectedset:S1"].update(setId="S2")),
+                ("lô có tên khác khóa", {"kind": "record_key", "batch_id": "L1"},
+                 lambda s: s["batch:L1"].update(batchId="L2")),
+                ("ref của set không có chủ", {"kind": "refowner", "ref": ref, "set_id": "S1"},
+                 lambda s: s.pop("refowner:" + ref)),
+                ("chủ trỏ tới set không chứa ref", {"kind": "refowner", "ref": other, "set_id": "S1"},
+                 lambda s: s.update({"refowner:" + other: "S1"})),
+                ("lô không có batchofset", {"kind": "batchofset", "batch_id": "L1", "set_id": "S1"},
+                 lambda s: s.pop("batchofset:S1")),
+                ("batchofset trỏ tới lô của set khác", {"kind": "batchofset", "batch_id": "L1", "set_id": "S9"},
+                 lambda s: s.update({"batchofset:S9": "L1"}))):
+            export = ledger_export()
+            edit(export["state"])
+            export["key_count"] = len(export["state"])
+            with self.subTest(name):
+                self.assert_mismatch(export, **wanted)
+
+    def test_batch_history(self):
+        def deleted(e):
+            for key in ("batch:L1", "batchofset:S1"):
+                del e["state"][key]
+
+        def emptied(e):
+            e["state"].clear()
+
+        for name, edit in {
+            "lô bị xóa khỏi state": deleted, "state rỗng": emptied,
+            "thiếu lịch sử": lambda e: e["history"].pop("batch:L1"),
+            "ghi hai lần": lambda e: e["history"]["batch:L1"].append(e["history"]["batch:L1"][0]),
+            "state khác lịch sử": lambda e: e["state"]["batch:L1"].update(createdAt="2026-01-02T00:00:00Z"),
+            "cùng giá trị, khác kiểu số": lambda e: e["history"]["batch:L1"][0].update(count=5.0),
+        }.items():
+            export = ledger_export()
+            edit(export)
+            export["key_count"] = len(export["state"])
+            with self.subTest(name):
+                self.assert_mismatch(export, "history", batch_id="L1")
+
+    def test_sets_without_batch_are_clean_and_listed(self):
+        export, refs = ledger_export(), leaves(2, 20)
+        s = export["state"]
+        for set_id, status, ref in (("S3", "OPEN", refs[0]), ("S4", "LOCKED", refs[1])):
+            s["expectedset:" + set_id] = dict(s["expectedset:S1"], setId=set_id, status=status, refs=[ref])
+            s["refowner:" + ref] = set_id
+        s["ballotcommit:" + leaves(1, 30)[0]] = {"commit": leaves(1, 30)[0], "recorder": "Org2MSP"}
+        s["model:" + leaves(1, 31)[0]] = {"modelSha256": leaves(1, 31)[0], "manifestSha256": leaves(1, 32)[0],
+                                         "recorder": "Org1MSP"}
+        export["key_count"] = len(s)
+        code, report, _ = self.run_tool(export)
+        report = json.loads(report)
+        self.assertEqual((code, report["mismatches"]), (0, []))
+        self.assertEqual((report["sets_without_batch"], report["ballots_outside_sets"]), (["S3", "S4"], 1))
+
+    def test_superseding_set_does_not_own_its_refs_yet(self):
+        # ProposeSupersedeExpectedSet chưa ghi refowner cho set mới (B-026, để B03): báo lệch là chủ ý.
+        export, ref = ledger_export(), leaves(1, 20)[0]
+        s = export["state"]
+        s["expectedset:S3"] = dict(s["expectedset:S1"], setId="S3", status="SUPERSEDED", refs=[ref])
+        s["expectedset:S4"] = dict(s["expectedset:S1"], setId="S4", refs=[ref], supersedes="S3", reason="sai danh sách")
+        s["refowner:" + ref] = "S3"
+        export["key_count"] = len(s)
+        report = self.assert_mismatch(export, "refowner", set_id="S4", ref=ref)
+        self.assertEqual(len(report["mismatches"]), 1)
+
+    def test_values_from_a_tampered_ledger_are_not_echoed(self):
+        ref = leaves(1)[0]
+        for name, edit in {
+            "root": lambda s: s["batch:L1"].update(root=CID),
+            "setId": lambda s: s["batch:L1"].update(setId=CID),
+            "refowner": lambda s: s.update({"refowner:" + ref: CID}),
+            "batchofset": lambda s: s.update({"batchofset:S1": CID}),
+            "refs": lambda s: s["expectedset:S1"]["refs"].__setitem__(0, CID),
+            "ref lặp": lambda s: s["expectedset:S1"].update(refs=[CID, CID]),
+            "commit": lambda s: s["ballotcommit:" + ref].update(commit=CID),
+            "khóa lạ": lambda s: s.update({CID: 1}),
+            "tên trường lạ": lambda s: s["batch:L1"].update({CID: 1}),
+        }.items():
+            export = ledger_export()
+            edit(export["state"])
+            export["key_count"] = len(export["state"])
+            with self.subTest(name):
+                code, report, text = self.run_tool(export)
+                self.assertEqual(code, 1)
+                for word in ("officer-secret", "x509"):
+                    self.assertNotIn(word, report.decode() + text)
 
     def test_unknown_key_reported_without_its_value(self):
         export = ledger_export()
@@ -218,10 +314,13 @@ class TestReconcile(unittest.TestCase):
         del no_field["state"]["batch:L1"]["root"]
         no_history = ledger_export()
         del no_history["history"]
+        bool_count, not_finite = ledger_export(), ledger_export()
+        bool_count["state"]["batch:L1"]["count"] = True
+        not_finite["state"]["batch:L1"]["x"] = float("nan")
         duplicate = whole.replace('"batch:L1":', '"batch:L1": {}, "batch:L1":', 1)
         for name, export in {"cắt giữa chừng": whole[:-40].encode(), "thiếu khóa so với key_count": short,
                              "sai kiểu": wrong_type, "thiếu trường": no_field, "thiếu history": no_history,
-                             "khóa JSON lặp": duplicate.encode(), "không phải object": b"[]",
+                             "count là bool": bool_count, "NaN": not_finite, "khóa JSON lặp": duplicate.encode(), "không phải object": b"[]",
                              "không phải UTF-8": b"\xff\xfe"}.items():
             with self.subTest(name):
                 self.assert_refused(export)
