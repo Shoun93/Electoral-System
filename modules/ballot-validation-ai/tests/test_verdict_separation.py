@@ -110,9 +110,9 @@ class TestVerdictSeparation(TempDirCase):
                     self.assert_no_verdict(text)
 
     def test_t_lbl_01_csv_and_console_of_cli(self):
-        path = os.path.join(self.dir, "out.csv")
         out = io.StringIO()
         for label, n in self.CASES:
+            path = os.path.join(self.dir, f"{label}-{n}.csv")
             marks = np.array([[0.99] * n + [0.01] * (5 - n)])
             with self.subTest(label=label, n_marked=n), \
                     mock.patch.object(predict, "load_models", lambda: (FakeC45(label), (None, None), TH)), \
@@ -129,6 +129,19 @@ class TestVerdictSeparation(TempDirCase):
                 self.assertEqual(rows[0]["technical_label"], label)
                 self.assert_no_verdict(text)
         self.assert_no_verdict(out.getvalue())
+
+    def test_t_ls_07_existing_csv_is_refused(self):
+        path = os.path.join(self.dir, "out.csv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("cũ")
+        with mock.patch.object(predict, "load_models") as load, \
+                mock.patch.object(sys, "argv", ["predict.py", self.img, "--csv", path]), \
+                self.assertRaisesRegex(SystemExit, "đã tồn tại.*out.csv"):
+            predict.main()
+        load.assert_not_called()                                     # dừng trước khi nạp mô hình
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "cũ")
+        self.assertFalse(os.path.exists(self.results))
 
     def test_t_lbl_01_interactive_mode(self):
         out = io.StringIO()
