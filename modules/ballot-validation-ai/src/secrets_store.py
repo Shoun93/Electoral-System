@@ -20,7 +20,6 @@ from cryptography.fernet import Fernet, InvalidToken
 
 ENV_KEY_VAR = "BALLOT_SALT_KEY"
 ENV_SECRETS_DIR_VAR = "BALLOT_SECRETS_DIR"
-FALLBACK_KEY_SUFFIX = ".key_PROPOSED_FALLBACK_NOT_KMS"
 RETENTION_STATUS_UNRESOLVED = "UNRESOLVED_PD32"
 CIPHER_NAME = "fernet-aes128-cbc-hmac-sha256"
 
@@ -187,13 +186,3 @@ def decrypt_salts(path):
     if not isinstance(data, dict):
         raise SecretHandlingError("Định dạng bản mã salt không hợp lệ.")
     return data
-
-
-def detect_legacy_fallback_keys(directory):
-    """Quét thư mục tìm các tệp khóa fallback cũ (*.key_PROPOSED_FALLBACK_NOT_KMS) để xử lý thu hồi."""
-    found = []
-    for root, _, filenames in os.walk(directory):
-        for fn in filenames:
-            if fn.endswith(FALLBACK_KEY_SUFFIX):
-                found.append(os.path.join(root, fn))
-    return sorted(found)

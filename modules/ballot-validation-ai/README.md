@@ -79,7 +79,9 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - `results_dir`, thư mục chứa `processed_npz` và `BALLOT_SECRETS_DIR`: nếu đã có mà nhóm hoặc người khác truy cập
   được thì bị từ chối. Người vận hành tự chạy `chmod 700`. Khi chuyển file cũ vào đây, chạy thêm `chmod 600` cho file.
 - Trên Linux và macOS, `main.py` tạo file với quyền 0600, artifact đã khóa là 0400, thư mục là 0700. Windows không
-  áp dụng các quyền này. `predict.py` chưa áp dụng: ảnh trong `annotated/` và file `--csv` dùng quyền mặc định.
+  áp dụng các quyền này. `predict.py` cũng tạo ảnh trong `annotated/` và file `--csv` với quyền 0600.
+- `predict.py` từ chối `--csv` và `annotated/` nằm trong git work tree. Ảnh đánh dấu cũ được giữ, ảnh mới thêm `_2`,
+  `_3` vào tên; file `--csv` cùng tên bị thay bằng file mới. Thư mục `annotated/` do bản cũ tạo cần `chmod 700`.
 - File tạm của `main.py` nằm trong thư mục của run và bị xóa khi run kết thúc.
 - File salt và opening store không bao giờ bị ghi đè và không có trong `manifest.json`. `BALLOT_SECRETS_DIR` phải nằm
   trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
