@@ -1,6 +1,23 @@
 # Evidence index — final planning closure (20 Dec 2026)
 
-Every conclusion in the closure documents maps to an artifact and a location. Paths are relative to `/home/claude/final-closure/` unless they are package paths, which are shown as `pkg:<file>` inside the final archive.
+This index maps the conclusions listed below to an artifact and a location. It does not cover every conclusion in the closure documents. For example, L-001, the A01 conditions, the I01 exception, B-002 and B-026 have no row here; they are recorded in `FINAL_OPEN_DECISION_REGISTER.md`.
+
+Path conventions:
+- Artifact paths are relative to the external archive `/home/claude/final-closure/`, which is outside the repository.
+- `pkg:<file>` is a file inside the final package archive.
+- The closure documents listed at the end of this file are in this directory when named without a path, except the rc3 addendum. The design note, the PM decision record and the test addendum are in the external archive. Paths that start with `modules/` are repository paths.
+- Raw evidence files are not committed to the repository. A matching SHA-256 shows that the bytes are unchanged. It does not prove who wrote a file.
+
+### Archive status and limits
+
+Source: PM instruction received 2026-12-22 18:33 +07:00.
+
+- **Temporary use only.** The PM allows the current archive to be kept for the planning and research stage.
+- **Location.** The archive is local to one cloud workspace. Access depends on that workspace staying available and on its permissions.
+- **No guarantee.** Its persistence, backup, retention and long-term availability are not guaranteed.
+- **Not durable storage.** It is not WORM storage and not a durable long-term archive.
+- **Not in the repository.** Reviewers of a Git repository or pull request may be unable to open the files listed here.
+- **Before final acceptance or any real-data scenario,** migration to a durable archive with access controls and hash verification must be evaluated.
 
 ## Integrity anchors
 
@@ -12,13 +29,39 @@ Every conclusion in the closure documents maps to an artifact and a location. Pa
 | `out/…superseded-rc2` | `f9521291e20314441ff299bdccbb298f137556992ad9129fdaeaa9d837f672f7` | Superseded (Agent D main re-check: FAIL) |
 | `out/…superseded-rc1` | `d8bae9486e5377db0b40fb6e50c8004f45816c49992c1bbee59a377dc92959d3` | Superseded during review |
 | `out/…superseded-incomplete-layout` | `202c134795cb3ed679e32273e3288f237c370b0d320bbb4189ddbd8212af08ce` | Superseded (no `generator/`, `reviews/`) |
-| `evidence/PM_instruction_2026-12-20_final_closure.txt` | `394d6d77ad3bf8d0bc738736afa614293f97703f303d63f75101d86b7725008b` | Copy of the current PM instruction; approvals in §6 (lines 215–222), no approval date stated |
+| `evidence/PM_instruction_2026-12-20_final_closure.txt` | `394d6d77ad3bf8d0bc738736afa614293f97703f303d63f75101d86b7725008b` | Copy of the PM instruction of 20 Dec 2026; approvals in §6 (lines 215–222), no approval date stated |
 | `evidence/PM_instruction_v2.3.1.txt` | `2eeea2e04ab822641e2b73d1303cad0333c3ddb186896aee727e81ef4288e470` | Previous instruction (B′ proposal, R2) |
+| `evidence/PM_instruction_2026-12-21_1913.txt` | `ca3d30bfa2ec806ff6b455480e855c008c52569c34afc7ac92602564f120a3c2` | Exact copy of the PM instruction received 2026-12-21 19:13 +07:00 (G1, PD-03 Option C, Conditional G2 option B, I01 exception). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_0053.txt` | `484d6c1d08e508209cba5f8f03ff5475209846908102e98f1bf0a2577457ee75` | Exact copy of the PM instruction received 2026-12-22 00:53 +07:00 (exact Q-12 definition; confirms G1 and PD-03). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_1751.txt` | `931fde1cca1ea3967edeaf26226cf6d15f7ab930fa2ccd52677c4a494a01dd8b` | Exact copy of the PM instruction received 2026-12-22 17:51 +07:00 (17:10 instruction not confirmed; evidence archive location; B′ start MISSED; current statuses). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_1833.txt` | `0029e15956b6b16a1e91beaf37f3fec0aa806a7616b0231c1a548c34991ad0a1` | Exact copy of the PM instruction received 2026-12-22 18:33 +07:00 (temporary status of this archive; I01a criteria and schedule proposals). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_1844.txt` | `406dc49b014ed29b2dbb43167841988d724ae934e60ef77ef7ccd07b6e3951ba` | Exact copy of the PM instruction received 2026-12-22 18:44 +07:00 (I01a acceptance on synthetic fixtures only; producer verification assigned to A02). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_1852.txt` | `fc13d2fab72f706ac7a791a4bb7a35b079191cc298f43e8b6af871059ae3fdaa` | Exact copy of the PM instruction received 2026-12-22 18:52 +07:00 (I01a criteria approved, not run; `schema_version` assigned to A02; design-note approval before the G2 request). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_1906.txt` | `2c10590d51d43b13f544c750b916bdcb39a81469cca3cf355a1ea39fbb4027d2` | Exact copy of the PM instruction received 2026-12-22 19:06 +07:00 (delivery of Member 1; preflight; `schema_version` is the JSON integer 1; no WP authorised). Kept outside the repository; verified 2026-12-22 |
+| `evidence/PM_instruction_2026-12-22_2018.txt` | `b2efaf3fd52377e8bfb5aef25bcd6460b39557fe83a77c0233e3845faebafa96` | Exact copy of the PM instruction received 2026-12-22 20:18 +07:00 (delegation of technical authority; current statuses; A-009 rules; MSR 19.75 pd; G2 not approved). Kept outside the repository; verified 2026-12-22 |
+| `LEDGER_DESIGN_NOTE_B01_DRAFT_2026-12-22.md` | `3c4e705740cef24869b253924664687e85a8780be41e012a535ff0f3ec137559` | Ledger design note B01, revision 3. Approved by the PM on 2026-12-22 19:31 +07:00. The file header still says DRAFT, because the approved bytes are frozen |
+| `PM_DECISION_RECORD_DESIGN_NOTE_B01_2026-12-22.md` | `6240fb27c5e530422d534e747c87cf50ec9d9f942431baeac0c7823f26a90db3` | Record of the PM decisions received 2026-12-22 19:31, 20:08 and 20:10 +07:00 and of the documentation permission of 20:11. The instructions came as chat text, not as files. The record holds a transcription, so its hash does not prove the original text |
+| `MSR_TEST_SPEC_ADDENDUM_2026-12-22.md` | `bd560691995e10fdcae15ef36a391f4c1153d0967d0b6cc08d3f6acbf46ae273` | Draft definitions for new and changed MSR tests, revision 2 after independent review: PROPOSED, NOT APPROVED, NOT RUN |
+| `PHASE1_APPROVAL_PACKAGE_2026-12-22.md` | `c7b26fd0ce8137a4f3dc8a084860d5935a7b9d34c0c0d30e72485ed430ad0afd` | Execution plan and approval requests (G2, PD-02 per WP, PR #13, schedule). Requests only |
+| `reviews-2026-12-22/AGENT_L_SIX_DOCUMENTS_REVIEW.md` | `8eaea117b53a067f1763fd0c03f1288aff902e449c7aa0c187d662a161cf7dab` | Independent review of these six documents: PASS WITH CONDITIONS |
+| `reviews-2026-12-22/AGENT_L_DELTA_REVIEW.md` | `fdfeab91e6a44413a02268afcb5f3833230e990a5966a34e20eb0e5e4d28d2a6` | Delta check: the six documents PASS; the approval package PASS WITH CONDITIONS |
+| `reviews-2026-12-22/AGENT_M_TEST_ADDENDUM_REVIEW.md` | `661853d5f0eabbcadff8ab0c5780eb2b31d961e926754fd5dad29e92cb13e59e` | Independent review of the test addendum, revision 1: PASS WITH CONDITIONS |
+| `reviews-2026-12-22/AGENT_N_PR13_AUDIT.md` | `6a85468d72cbeff07f0c5cc0c4f1207e10ccc335cf87edea10578ffa8aa6e3af` | Independent audit of PR #13: I01a, A01 and A02 do not meet their approved criteria |
+
+**Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. Its disposition needs a PM decision [CẦN PM XÁC NHẬN].
 
 Repository (read-only), checked at 2026-12-20T17:50:23+07:00:
 - HEAD `9be84046a8b9d8281f5e0f018794a0eeaab150e7` (merge of PR #11). `git diff HEAD --quiet` exits 0.
 - `refs/remotes/pr/10` = `6e9bcfa4eba40757d6523c044b045985a42e424e`, unchanged.
 - 6 untracked entries, mtime 2026-12-18, pre-existing and not touched.
+
+### Unverified reference — not an evidence anchor (finding H-1: OPEN)
+
+An instruction reportedly received 2026-12-22 17:10 +07:00 is **NOT CONFIRMED** by the PM.
+- Reported SHA-256, **unverified**: `c551563fbe2583b173a129fb989ee5813fbb93947aff62412e08b98febab5855`. The hash does not establish authorship or authenticity.
+- It is not an authoritative PM instruction. No statement, change or approval in these documents relies on it.
+- No copy is kept in the evidence archive as PM evidence.
+- H-1 closes only when the original instruction is supplied again and explicitly verified.
 
 ## Conclusions → evidence
 
@@ -30,20 +73,24 @@ Repository (read-only), checked at 2026-12-20T17:50:23+07:00:
 | 4 | Agent D overall verdict on rc4: **PASS WITH CONDITIONS** (F-01 PASS WITH CONDITIONS — D6-01 MINOR; F-02, F-03, F-04, T-LBL-03 PASS) | `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`; history in `AGENT_D_FINAL_DELTA_RECHECK.md` (rc2 FAIL) and the rc3 addendum (rc3 FAIL; retained outside the repository, see `PUBLICATION_CONTROL.md` §2) | [Verified — independent reviewer report] |
 | 5 | T-LBL-03 split into T-LBL-03a (MSR) / T-LBL-03b (STRETCH) | `pkg:M01_MSR_test_specifications.md`; `pkg:M01_test_catalogue.md`; `pkg:M01_acceptance_criteria.md` A-AC-03; `pkg:M01_track_A_traceability_matrix.csv` rows A-001/7/8/13; `T_LBL_03_SCOPE_SEPARATION.md` | [Verified] |
 | 6 | STRETCH tests cannot become MSR gates (structural guard) | `pkg:generator/validate.py` rule R6.9; mutation tests (author: 1; Agent D: 3) all exit 1 | [Verified — structural] |
-| 7 | MSR 19.25 pd and A03 2.0 = 1.0 + 1.0 unchanged | `pkg:M02_capacity_calculation.md`; `pkg:M01_dependency_matrix.csv` `msr_effort_pd` sum; Agent D F-02 | [Verified] |
+| 7 | Package v2.3.2 (20 Dec): MSR 19.25 pd and A03 2.0 = 1.0 + 1.0. Since the A-009 decision of 2026-12-22: A03 MSR 1.5, MSR 19.75; the A02 additions are estimated at +0.5 pd `[Assumption]`, which gives 20.25 pd if I01a, A01 and A02 are done in full | `pkg:M02_capacity_calculation.md`; `pkg:M01_dependency_matrix.csv` `msr_effort_pd` sum; Agent D F-02 | [Verified] for the package figures and the PM's 19.75; [Assumption] for the A02 +0.5 pd |
 | 8 | PD-01 = B-Defer, PD-23 = B′, PD-30 = (b) APPROVED | `evidence/PM_instruction_2026-12-20_final_closure.txt` §6; recorded in `pkg:PM_DECISION_BRIEF.md`, `pkg:M01_open_decisions.md`, `pkg:00_EXECUTIVE_SUMMARY.md`, `pkg:M02_master_workplan.md` | [Verified] (date = instruction received; approval date not stated) |
-| 9 | PD-02, PD-03, PD-04, PD-06, PD-07, PD-10, PD-11, PD-14, PD-31 OPEN; no WP authorised | `FINAL_OPEN_DECISION_REGISTER.md`; `pkg:M02_master_workplan.md` §5 ("not granted") | [Verified] |
+| 9 | PD-02 and PD-31 OPEN; no WP authorised. PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 were OPEN on 20 Dec and are now DECIDED (row 18). PD-03 is DECIDED (row 13) | `FINAL_OPEN_DECISION_REGISTER.md`; `pkg:M02_master_workplan.md` §5 ("not granted") | [Verified] |
 | 10 | PD-05, PD-32, legal basis for opening: LEGAL CONFIRMATION REQUIRED | `FINAL_OPEN_DECISION_REGISTER.md`; `pkg:M01_commitment_opening_store.md` | [Legal confirmation needed] |
-| 11 | Fabric deployment-level Q-04: NOT VERIFIABLE | `pkg:PM_DECISION_BRIEF.md` PD-30 analysis; `network/deploy.sh:12`; no tracked `configtx` | [Unverified for this repo] |
-| 12 | A-009 has no accepted-risk record (A05 DEFERRED) | `pkg:M01_track_A_traceability_matrix.csv` row A-009 | [Verified] |
-| 13 | G1 NOT APPROVED (PD-03 open) | `G1_G2_FINAL_REASSESSMENT.md` §G1 | Assessment, not a PM decision |
-| 14 | G2 NOT APPROVED (11-item open set) | `G1_G2_FINAL_REASSESSMENT.md` §G2; same set in `pkg:00_EXECUTIVE_SUMMARY.md` and `pkg:M02_master_workplan.md` G2 row (Agent D D5-02 closed) | Assessment, not a PM decision |
-| 15 | B′ figures: RC 7 / 18 / 28 Jan; buffer 0.93 d; offset 2 → 19 Jan (misses B′) | `pkg:M02_capacity_calculation.md` §3–§3a | [Assumption-based model] |
-| 16 | All implementation tests NOT RUN; no implementation exists | `pkg:M01_test_catalogue.md` statuses | [Verified] |
+| 11 | Fabric deployment-level Q-04: NOT VERIFIABLE | `pkg:PM_DECISION_BRIEF.md` PD-30 analysis; `modules/blockchain-ledger/network/deploy.sh:12`; no tracked `configtx` | [Unverified for this repo] |
+| 12 | A-009 is OPEN with no accepted-risk record. Fix planned inside A03 (PM 2026-12-22); it was deferred to A05 on 20 Dec | `pkg:M01_track_A_traceability_matrix.csv` row A-009; `PM_DECISION_RECORD_DESIGN_NOTE_B01_2026-12-22.md` | [Verified] |
+| 13 | G1 APPROVED WITH CONDITIONS; PD-03 DECIDED = Option C. Q-11 compliance remains unresolved: no verified PM record states whether PDC satisfies it. Historical status on 20 Dec: G1 NOT APPROVED, PD-03 open | PM instructions received 2026-12-21 19:13 and 2026-12-22 00:53 (G1, PD-03) and 2026-12-22 17:51 (Q-11 unresolved) (integrity anchors); `FINAL_OPEN_DECISION_REGISTER.md` PD-03 and G1; `G1_G2_FINAL_REASSESSMENT.md` §G1 | PM decision (planning readiness only) |
+| 14 | G2 NOT APPROVED; G2-5 and G2-6 OPEN, G2-1 needs confirmation (four-item open set; PD-05 and PD-31 are start gates, not G2 prerequisites) | `G1_G2_FINAL_REASSESSMENT.md` §G2; PM instruction received 2026-12-21 19:13 (Conditional G2 option B). Historical 20 Dec package state: eleven-item set in `pkg:00_EXECUTIVE_SUMMARY.md` and `pkg:M02_master_workplan.md` G2 row (Agent D D5-02 closed) | No G2 approval by the PM; the open set is an assessment |
+| 15 | Historical B′ figures (old model of 20 Dec; the 22 Dec start milestone is MISSED): RC 7 / 18 / 28 Jan; buffer 0.93 d; offset 2 → 19 Jan (misses B′) | `pkg:M02_capacity_calculation.md` §3–§3a | [Assumption-based model] |
+| 16 | As of 20 Dec: all implementation tests NOT RUN and no implementation existed. Since 2026-12-22, `main` `844e22d` (PR #13) holds code and tests labelled I01a, A01 and A02. This index holds no accepted execution evidence for them | `pkg:M01_test_catalogue.md` statuses | [Verified] |
+| 17 | A replacement B′ schedule exists only as a proposal | `B_PRIME_SCHEDULE_PROPOSAL_2026-12-22.md` (external archive) | PROPOSAL — NOT APPROVED BY PM |
+| 18 | Ledger design note B01 revision 3 APPROVED as design baseline; PD-04, PD-06, PD-07, PD-10, PD-11, PD-14 = (a); A-009 = option (ii) | `PM_DECISION_RECORD_DESIGN_NOTE_B01_2026-12-22.md`; `LEDGER_DESIGN_NOTE_B01_DRAFT_2026-12-22.md`; `FINAL_OPEN_DECISION_REGISTER.md` | PM decision (planning and design only; no G2, no PD-02) |
+| 19 | The operator attestation on old run directories is missing | No such record in the archive or the repository | [Verified] |
+| 20 | The code that PR #13 put on `main` (`844e22d`) does not meet the approved criteria of I01a, A01 or A02. No secret or real data was committed | `reviews-2026-12-22/AGENT_N_PR13_AUDIT.md` | [Verified — independent reviewer report; scratch tests on synthetic data, not acceptance evidence] |
 
 ## Closure documents (SHA-256 prefix at writing time)
 
-These prefixes are the pre-correction values of 2026-12-20. Six documents were corrected afterwards by PR12-DOC-REMEDIATION-01; their current SHA-256 values are listed in `PUBLICATION_CONTROL.md` §4.
+These prefixes are the pre-correction values of 2026-12-20. Documents in this directory were corrected afterwards. The corrections are recorded in `PUBLICATION_CONTROL.md` §1, and the current SHA-256 values of the corrected documents in §4.
 
 - `AGENT_D_FINAL_DELTA_RECHECK.md` b46e439d…
 - `AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc3.md` 8f4aaaa6… — **retained outside the repository; not published** (`PUBLICATION_CONTROL.md` §2)
