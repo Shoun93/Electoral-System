@@ -1055,8 +1055,11 @@ func TestDCF04DCF05DCF14DCF17LockIsOnlyForAnotherSupervisor(t *testing.T) {
 	lock := func(msp, role, id string) func() error {
 		return func() error { return c.LockExpectedSet(ctxAsID(st, msp, role, id), "S") }
 	}
-	mustReject(t, st, lock(mspCountingBoard, roleCountingOfficer, "person-a"))
-	err := mustReject(t, st, lock(mspSupervisor, roleSupervisor, "person-a"))
+	err := mustReject(t, st, lock(mspCountingBoard, roleCountingOfficer, "person-a"))
+	if !strings.Contains(err.Error(), mspCountingBoard) {
+		t.Errorf("người đăng ký phải bị chặn vì sai tổ chức: %v", err)
+	}
+	err = mustReject(t, st, lock(mspSupervisor, roleSupervisor, "person-a"))
 	if !strings.Contains(err.Error(), "trùng người đăng ký") {
 		t.Errorf("cùng định danh ở hai vai trò: %v", err)
 	}
@@ -1151,6 +1154,10 @@ func TestDCF08DCF12GuardRunsBeforeAnyAccess(t *testing.T) {
 	if got := first["disabledPendingB03"]; got != `return errors.New("`+disabledText+`")` {
 		t.Errorf("disabledPendingB03 phải luôn trả lỗi: %q", got)
 	}
+	// main() đăng ký đúng một contract, chưa gắn hook nào.
+	if got := first["main"]; got != "cc, err := contractapi.NewChaincode(new(BallotChaincode))" {
+		t.Errorf("main() bắt đầu bằng %q", got)
+	}
 	for _, name := range []string{"AttestEmptySet", "CommitBatch", "ProposeSupersedeExpectedSet"} {
 		if first[name] != "if err := disabledPendingB03(); err != nil {\n\treturn err\n}" {
 			t.Errorf("%s: câu lệnh đầu tiên là %q", name, first[name])
@@ -1189,6 +1196,11 @@ func TestDCF08DCF16NoExportedFunctionClosesOrReplacesASet(t *testing.T) {
 	}
 	if len(exported) != len(args) {
 		t.Errorf("danh sách hàm công khai khác bản đã duyệt: %v", exported)
+	}
+	// Hook của contractapi chạy quanh mọi giao dịch và cũng ghi được sổ cái, nên không được có hook nào.
+	hooks := &BallotChaincode{}
+	if hooks.GetBeforeTransaction() != nil || hooks.GetAfterTransaction() != nil || hooks.GetUnknownTransaction() != nil {
+		t.Error("chaincode không được có transaction hook")
 	}
 	// Hai lượt trên cùng một sổ cái: lời gọi của danh tính này có thể mở đường cho danh tính khác.
 	for round := 0; round < 2; round++ {
