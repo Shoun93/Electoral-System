@@ -7,15 +7,20 @@ legal_label = LEGAL_UNRESOLVED. `status` chỉ là cờ định tuyến của m�
 Chạy trong modules/ballot-validation-ai/ (cần một run hoàn tất của main.py trong results/runs/):
     python predict.py                  # chế độ nhập: gõ (hoặc kéo-thả) đường dẫn ảnh, Enter; để trống để thoát
     python predict.py anh.png          # một ảnh
-    python predict.py thu_muc/ --csv ket_qua.csv
+    python predict.py thu_muc/ --csv ../../../electoral-local/ket_qua.csv
 
-Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt, và lưu ảnh đã đánh dấu vào results/annotated/.
+Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt, và lưu ảnh đã đánh dấu vào <results_dir>/annotated/.
+Đích ghi nằm trong git work tree thì bị từ chối. File tạo ra có quyền 0600; ảnh đánh dấu cũ không bị ghi đè.
 Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô ở vị trí mẫu).
 """
 import argparse
 import csv
+import io
+import itertools
 import json
 import os
+import secrets
+import stat
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +37,7 @@ from feature_c45 import extract_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
 from stray_cnn import StrayNet, maxpool_input, predict_ensemble
 import manifest as mf
+import secrets_store as sec
 from legal_label import assign_legal_label
 from decision import confidences, is_pending
 
@@ -143,8 +149,35 @@ def explain(label, marked, left_ink, extra_ink):
         "Dấu nằm ngoài ô hoặc có ghi thêm (mô hình không xác định được vị trí cụ thể)."
 
 
+def annotated_dir():
+    """Thư mục ảnh đánh dấu, đã giải symlink. SecretPathError nếu nằm trong git work tree hoặc người khác vào được."""
+    path = sec.assert_outside_git_worktree(abspath(os.path.join(CFG["results_dir"], "annotated")))
+    return sec.ensure_private_dir(path) if os.path.isdir(path) else path
+
+
+def csv_target(path):
+    """Đường dẫn --csv đã giải symlink. SecretPathError nếu nằm trong git work tree, thiếu thư mục cha, hoặc trỏ vào
+    thứ có sẵn mà không phải file .csv ghi được: os.replace xóa được cả artifact đã khóa và opening store."""
+    path = sec.assert_outside_git_worktree(path)
+    if not os.path.isdir(os.path.dirname(path)):
+        raise sec.SecretPathError(f"Thư mục của --csv không tồn tại: {path}")
+    if os.path.exists(path):
+        mode = os.stat(path).st_mode
+        if not (path.lower().endswith(".csv") and stat.S_ISREG(mode) and mode & stat.S_IWUSR):
+            raise sec.SecretPathError(f"Không thay {path}: không phải file .csv ghi được.")
+    return path
+
+
+def _create_private(path, data):
+    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink."""
+    with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        f.write(data)
+
+
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
-    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và nhãn kỹ thuật (chữ không dấu vì cv2)."""
+    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và nhãn kỹ thuật (chữ không dấu vì cv2).
+
+    Trả về đường dẫn đã ghi: nếu out_path đã có thì thêm _2, _3... vào tên."""
     vis = cv2.cvtColor(img_gray, cv2.COLOR_GRAY2BGR)
     for i, b in enumerate(layout["boxes"]):
         on = p_marks[i] > 0.5
@@ -158,8 +191,15 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
     # Một màu cho mọi nhãn: màu không được mang ý nghĩa kết luận.
     cv2.putText(vis, f"NHAN KY THUAT: {label}" + (" - CAN XAC MINH" if conflict else ""), (20, IMG_H - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.1, (160, 80, 0), 3)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    cv2.imwrite(out_path, vis)
+    sec.ensure_private_dir(os.path.dirname(out_path))
+    data = cv2.imencode(".png", vis)[1].tobytes()
+    stem, ext = os.path.splitext(out_path)
+    for n in itertools.count(2):
+        try:
+            _create_private(out_path, data)
+            return out_path
+        except FileExistsError:
+            out_path = f"{stem}_{n}{ext}"
 
 
 def predict_one(path, c45, cnn, th, layouts):
@@ -190,8 +230,7 @@ def predict_one(path, c45, cnn, th, layouts):
     conflict = label == "valid" and not 1 <= len(marked) <= 3
     pend = pend or conflict
     name = os.path.splitext(os.path.basename(path))[0]
-    out_img = abspath(os.path.join(CFG["results_dir"], "annotated", name + "_ketqua.png"))
-    annotate(img, layout, p_marks[0], label, out_img, conflict)
+    out_img = annotate(img, layout, p_marks[0], label, os.path.join(annotated_dir(), name + "_ketqua.png"), conflict)
     return {"file": os.path.basename(path), "technical_label": label, "description": DESCRIPTION[label],
             "reason": (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
                        "[Legal confirmation needed]"
@@ -218,8 +257,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
-    ap.add_argument("--csv", help="ghi kết quả ra CSV")
+    ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree, thay file .csv cũ cùng tên")
     a = ap.parse_args()
+    try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
+        annotated_dir()
+        csv_path = csv_target(a.csv) if a.csv is not None else None
+    except sec.SecretPathError as e:
+        sys.exit(str(e))
 
     layouts = {}
     if a.layout:
@@ -248,15 +292,22 @@ def main():
     results = [predict_one(p, c45, cnn, th, layouts) for p in paths]
     for r in results:
         show(r)
-    if a.csv:
+    if csv_path:
         ok = [r for r in results if "reason" in r]
-        with open(a.csv, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["file", "technical_label", "description", "reason", "confidence",
-                                              "status", "business_status", "legal_label", "marked_boxes",
-                                              "annotated"])
-            w.writeheader()
-            w.writerows(ok)
-        print("\nĐã ghi", a.csv)
+        text = io.StringIO(newline="")
+        w = csv.DictWriter(text, fieldnames=["file", "technical_label", "description", "reason", "confidence",
+                                             "status", "business_status", "legal_label", "marked_boxes",
+                                             "annotated"])
+        w.writeheader()
+        w.writerows(ok)
+        tmp = f"{csv_path}.{secrets.token_hex(6)}.tmp"   # ghi file mới 0600 rồi thay, không giữ quyền của file cũ
+        try:
+            _create_private(tmp, text.getvalue().encode("utf-8"))
+            os.replace(tmp, csv_path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        print("\nĐã ghi", csv_path)
 
 
 if __name__ == "__main__":
