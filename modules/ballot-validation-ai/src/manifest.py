@@ -5,7 +5,7 @@ MANIFEST VÀ ARTIFACT THEO RUN.
   - Mọi file ghi bằng mode "x" (exclusive).
   - Run có Test: đăng ký vào results/TEST_OBSERVED.json (chỉ thêm, không sửa). Observed Test không bao giờ
     được coi là đánh giá độc lập.
-  - Sau khi ghi artifact Test: chmod 0444 và locked = True.
+  - Sau khi ghi artifact Test: bỏ quyền ghi (0600 → 0400) và locked = True.
   - results/latest_run.txt trỏ tới run hoàn tất gần nhất; predict.py nạp mô hình và ngưỡng từ đó.
 """
 import contextlib
@@ -118,7 +118,7 @@ def tee_log(path):
 
 def lock_artifacts(paths):
     for p in paths:
-        os.chmod(p, 0o444)
+        os.chmod(p, os.stat(p).st_mode & 0o444)     # chỉ bỏ quyền, không mở thêm cho ai
 
 
 def write_manifest(run_dir, manifest):

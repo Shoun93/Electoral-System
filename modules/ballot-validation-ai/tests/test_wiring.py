@@ -1,5 +1,7 @@
 """Nối dây main.py → results/runs/<run_id>/ → predict.py. Mọi bước huấn luyện và OOF đều là hàm giả,
 dữ liệu giả; khóa phê duyệt chỉ được mở trong bộ nhớ của test."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -7,24 +9,45 @@ import tempfile
 import unittest
 from unittest import mock
 
+import cv2
 import numpy as np
+from cryptography.fernet import Fernet
 
 MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
+import main                                                                  # noqa: E402
+import predict                                                               # noqa: E402
+import preprocess                                                            # noqa: E402
+import secrets_store as sec                                                  # noqa: E402
+from decision import confidences, is_pending, screening_report               # noqa: E402
+from stray_cnn import StrayNet                                               # noqa: E402
+from train_cnn import MarkCNN                                                # noqa: E402
 
-class TestPipelineWiring(unittest.TestCase):
-    def test_run_artifacts_feed_predict(self):
-        import cv2
+POSIX = unittest.skipUnless(os.name == "posix", "quyền POSIX")
 
-        import main
-        import predict
-        from decision import confidences, is_pending, screening_report
-        from stray_cnn import StrayNet
-        from train_cnn import MarkCNN
 
-        d = tempfile.mkdtemp()
-        n, raw = 40, os.path.join(d, "raw")
+def mode(path):
+    return os.stat(path).st_mode & 0o777
+
+
+def tree(path):
+    """(thư mục, file) bên dưới path, kể cả path."""
+    dirs, files = [], []
+    for root, _, names in os.walk(path):
+        dirs.append(root)
+        files += [os.path.join(root, n) for n in names]
+    return dirs, files
+
+
+class PipelineCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = self.dir = tmp.name
+        self.results, self.secrets = os.path.join(d, "results"), os.path.join(d, "secrets_outside_repo")
+        self.raw = raw = os.path.join(d, "raw")
+        n = 40
         os.makedirs(raw)
         y = np.arange(n) % 5
         files = np.array([f"{i}.png" for i in range(n)])
@@ -36,19 +59,20 @@ class TestPipelineWiring(unittest.TestCase):
                 "C": np.zeros((n, 5, 48, 48), np.float32), "M": np.zeros((n, 5), int), "y": y, "files": files,
                 "groups": np.array([f"g{i // 5}" for i in range(n)]),
                 "split": np.array(["train"] * 30 + ["test"] * 10)}
-        cfg = {"results_dir": os.path.join(d, "results"),
-               "data": dict(main.CFG["data"], raw_dir=raw, labels_csv=os.path.join(d, "all.csv")),
-               "decision": dict(main.CFG["decision"], acceptance_policy_approved=True,
-                                oof_selection_authorized=True, nested_oof_selection_implemented=True,
-                                invalid_labels=[1, 2, 3, 4], nfr10_target=0.9, coverage_min=0.1)}
-        calls = []
+        self.cfg = {"results_dir": self.results,
+                    "data": dict(main.CFG["data"], raw_dir=raw, labels_csv=os.path.join(d, "all.csv"),
+                                 processed_npz=os.path.join(d, "processed", "dataset.npz")),
+                    "decision": dict(main.CFG["decision"], acceptance_policy_approved=True,
+                                     oof_selection_authorized=True, nested_oof_selection_implemented=True,
+                                     invalid_labels=[1, 2, 3, 4], nfr10_target=0.9, coverage_min=0.1)}
+        self.calls = []
 
         def fake_marks(C, M, **kwargs):
-            calls.append("mark")
+            self.calls.append("mark")
             return np.zeros(M.shape), [MarkCNN()]
 
         def fake_stray(X, labels, groups, **kwargs):
-            calls.append("stray")
+            self.calls.append("stray")
             return np.linspace(0.1, 1, len(X)), [StrayNet()]
 
         def fake_c45(H, y_, groups, hp):
@@ -61,37 +85,189 @@ class TestPipelineWiring(unittest.TestCase):
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
 
-        stubs = {"load_dataset": lambda: data, "dataset_key": lambda: "k", "train_cnn": lambda *a, **k: None,
-                 "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
-                 "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
-                 "load_inputs": lambda f, r: np.zeros((len(f), 8, 8), np.float32), "oof_stray": fake_stray,
-                 "predict_ensemble": lambda m, X: np.zeros(len(X)), "oof_c45": fake_c45, "grid_search": fake_grid}
-        from cryptography.fernet import Fernet
-        env_patch = {
-            "BALLOT_SALT_KEY": Fernet.generate_key().decode(),
-            "BALLOT_SECRETS_DIR": os.path.join(d, "secrets_outside_repo"),
-        }
-        with mock.patch.dict(os.environ, env_patch):
-            with mock.patch.dict(main.CFG, cfg):
-                with mock.patch.multiple(main, **stubs):
-                    main.main()
-                    main.main()
-                self.assertEqual(calls, ["mark", "stray"])               # lần 2 dùng cache
-                runs = os.listdir(os.path.join(d, "results", "runs"))
-                self.assertEqual(len(runs), 2)                           # không ghi đè run cũ
-                c45, models, th = predict.load_models()
-                self.assertGreater(th["tau_stray"], 0)
-                result = predict.predict_one(os.path.join(raw, "0.png"), c45, models, th, {})
-                self.assertIn("status", result)
-                latest = predict.mf.latest_run_dir(cfg["results_dir"])
+        self.load_dataset = mock.Mock(return_value=data)
+        self.stubs = {"load_dataset": self.load_dataset, "dataset_key": lambda: "k",
+                      "train_cnn": lambda *a, **k: None,
+                      "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
+                      "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
+                      "load_inputs": lambda f, r: np.zeros((len(f), 8, 8), np.float32), "oof_stray": fake_stray,
+                      "predict_ensemble": lambda m, X: np.zeros(len(X)), "oof_c45": fake_c45,
+                      "grid_search": fake_grid}
+        self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
+
+    @contextlib.contextmanager
+    def pipeline(self, env=None, **cfg):
+        """Cờ phê duyệt chỉ mở trong bộ nhớ. Giá trị None trong env nghĩa là biến không được đặt."""
+        env = {**self.env, **(env or {})}
+        with mock.patch.dict(os.environ, {k: v for k, v in env.items() if v is not None}), \
+                mock.patch.dict(main.CFG, {**self.cfg, **cfg}), mock.patch.multiple(main, **self.stubs):
+            for k in [k for k, v in env.items() if v is None]:
+                os.environ.pop(k, None)
+            yield
+
+    def assert_refused_first(self, error, env=None, **cfg):
+        """main() dừng trước khi đọc dữ liệu và trước khi ghi bất cứ thứ gì."""
+        before = tree(self.dir)
+        out = io.StringIO()
+        with self.pipeline(env, **cfg), contextlib.redirect_stdout(out), self.assertRaises(error) as caught:
+            main.main()
+        self.load_dataset.assert_not_called()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(tree(self.dir), before)
+        return out.getvalue() + str(caught.exception) + repr(caught.exception)
+
+
+class TestPipelineWiring(PipelineCase):
+    def test_run_artifacts_feed_predict(self):
+        env_before = dict(os.environ)
+        with self.pipeline():
+            main.main()
+            main.main()
+            self.assertEqual(self.calls, ["mark", "stray"])          # lần 2 dùng cache
+            self.assertEqual(len(os.listdir(os.path.join(self.results, "runs"))), 2)   # không ghi đè run cũ
+            c45, models, th = predict.load_models()
+            self.assertGreater(th["tau_stray"], 0)
+            result = predict.predict_one(os.path.join(self.raw, "0.png"), c45, models, th, {})
+            self.assertIn("status", result)
+            latest = predict.mf.latest_run_dir(self.results)
+        self.assertEqual(dict(os.environ), env_before)               # T-FC-11
         with open(os.path.join(latest, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
         self.assertFalse(manifest["test_observed"]["independent"])
         self.assertIn("models/stray_cnn.pt", manifest["artifacts"])
+        # T-LS-04: bản mã salt và opening store không nằm trong manifest.
         self.assertFalse(any("SECRET" in k or "opening_store" in k for k in manifest["artifacts"]))
+        self.assertNotIn(self.secrets, json.dumps(manifest))
         with open(os.path.join(latest, "hashchain.json"), encoding="utf-8") as f:
             hc = json.load(f)
         self.assertTrue(all("pred" not in blk["data"] for blk in hc))
+
+
+class TestPreflight(PipelineCase):
+    """A01: mọi kiểm tra khóa và đường dẫn chạy trước khi đọc hoặc ghi dữ liệu."""
+
+    def test_t_fc_04_t_fc_09_key_checked_first(self):
+        for key in (None, "", "   ", "not-a-fernet-key-XYZ"):
+            with self.subTest(repr(key)):
+                text = self.assert_refused_first(sec.SecretKeyError, {"BALLOT_SALT_KEY": key})
+                self.assertNotIn("not-a-fernet-key-XYZ", text)
+
+    def in_tree_paths(self, name):
+        repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.mkdir(os.path.join(repo, "sub"))
+        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
+        return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
+                "..": os.path.join(self.dir, "x", "..", "repo", name),
+                "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
+
+    def test_t_ls_01_results_dir_in_work_tree(self):
+        for label, path in self.in_tree_paths("results").items():
+            with self.subTest(label):
+                self.assert_refused_first(sec.SecretPathError, results_dir=path)
+
+    def test_t_ls_08_processed_npz_in_work_tree(self):
+        for label, path in self.in_tree_paths("d.npz").items():
+            with self.subTest(label):
+                self.assert_refused_first(sec.SecretPathError, data=dict(self.cfg["data"], processed_npz=path))
+
+    def test_secrets_dir_checked_first(self):
+        self.assert_refused_first(sec.SecretPathError, {"BALLOT_SECRETS_DIR": None})
+        for label, path in self.in_tree_paths("secrets").items():
+            with self.subTest(label):
+                self.assert_refused_first(sec.SecretPathError, {"BALLOT_SECRETS_DIR": path})
+
+    @POSIX
+    def test_existing_loose_directories_refused(self):
+        for path in (self.secrets, self.results, os.path.dirname(self.cfg["data"]["processed_npz"])):
+            for loose in (0o755, 0o750):
+                with self.subTest(os.path.basename(path), mode=oct(loose)):
+                    os.mkdir(path)
+                    os.chmod(path, loose)
+                    self.assert_refused_first(sec.SecretPathError)
+                    self.assertEqual(mode(path), loose)
+                    os.rmdir(path)
+
+    def test_t_ls_01_runs_or_cache_linked_into_work_tree(self):
+        repo = os.path.join(self.dir, "repo")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.mkdir(self.results, 0o700)
+        for name in ("runs", "cache"):
+            with self.subTest(name):
+                os.symlink(repo, os.path.join(self.results, name))
+                self.assert_refused_first(sec.SecretPathError)
+                os.unlink(os.path.join(self.results, name))
+
+    def test_policy_gate_stays_first(self):
+        with mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):
+            main.main()
+        key.assert_not_called()
+
+
+@POSIX
+class TestLocalSecretControls(PipelineCase):
+    def test_t_ls_02_t_ls_06_t_ls_08_modes(self):
+        def write_processed():
+            """Dựng file .npz thật bằng build_processed() với một ảnh tổng hợp."""
+            box = [10, 10, 40, 40]
+            src = os.path.join(self.dir, "src")
+            os.mkdir(src)
+            with open(os.path.join(src, "boxes.json"), "w") as f:
+                json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
+            with open(os.path.join(src, "all.csv"), "w") as f:
+                f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
+            data = dict(main.CFG["data"], labels_csv=os.path.join(src, "all.csv"),
+                        boxes_json=os.path.join(src, "boxes.json"))
+            with mock.patch.dict(preprocess.CFG, {"data": data}):
+                preprocess.build_processed()
+            return mock.DEFAULT
+
+        self.load_dataset.side_effect = write_processed
+        umask = os.umask(0o022)
+        try:
+            with self.pipeline():
+                main.main()
+            self.assertEqual(os.umask(0o022), 0o022)                  # umask được trả lại
+        finally:
+            os.umask(umask)
+        self.assertEqual(mode(self.cfg["data"]["processed_npz"]), 0o600)
+        for top in (self.results, self.secrets, os.path.dirname(self.cfg["data"]["processed_npz"])):
+            dirs, files = tree(top)
+            self.assertTrue(files)
+            self.assertEqual({p: oct(mode(p)) for p in dirs if mode(p) != 0o700}, {})
+            self.assertEqual({p: oct(mode(p)) for p in files if mode(p) not in (0o600, 0o400)}, {})
+        run = predict.mf.latest_run_dir(self.results)
+        with open(os.path.join(run, "manifest.json"), encoding="utf-8") as f:
+            for name in json.load(f)["artifacts"]:
+                self.assertEqual(mode(os.path.join(run, name)), 0o400, name)
+
+    def test_t_ls_03_t_ls_09_temp_files_stay_inside(self):
+        outer = os.path.join(self.dir, "system_tmp")
+        os.mkdir(outer)
+        shm = "/dev/shm"
+        before = set(os.listdir(shm)) if os.path.isdir(shm) else set()
+        seen = []
+
+        def write_temp():
+            fd, path = tempfile.mkstemp()
+            os.close(fd)
+            seen.extend([path, tempfile.gettempdir(), os.environ["TMPDIR"], os.environ["JOBLIB_TEMP_FOLDER"]])
+            return mock.DEFAULT
+
+        self.load_dataset.side_effect = write_temp
+        with mock.patch.object(tempfile, "tempdir", outer), \
+                self.pipeline({"TMPDIR": None, "JOBLIB_TEMP_FOLDER": None}):
+            main.main()
+            self.assertEqual(tempfile.gettempdir(), outer)            # trả lại cấu hình cũ
+            self.assertNotIn("TMPDIR", os.environ)
+            self.assertNotIn("JOBLIB_TEMP_FOLDER", os.environ)
+        self.assertEqual(len(seen), 4)
+        for path in seen:
+            self.assertTrue(path.startswith(os.path.join(self.results, "runs") + os.sep), path)
+            self.assertFalse(os.path.exists(path))                    # thư mục tạm bị xóa sau khi chạy
+        self.assertEqual(os.listdir(outer), [])
+        if os.path.isdir(shm):
+            self.assertEqual(set(os.listdir(shm)) - before, set())
 
 
 if __name__ == "__main__":

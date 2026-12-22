@@ -1,10 +1,14 @@
 """Kiểm thử đơn vị (không cần dữ liệu lớn). Chạy:  python -m unittest discover -s tests -v"""
 import os
+import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
+from unittest import mock
 
 import numpy as np
+from cryptography.fernet import Fernet
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
@@ -12,6 +16,7 @@ from c45 import C45Classifier, pessimistic_errors            # noqa: E402
 from hashchain import HashChain                                # noqa: E402
 from monitor import psi                                        # noqa: E402
 from merkle import root as merkle_root                         # noqa: E402
+import secrets_store as sec                                    # noqa: E402
 from commitment import commit_hash                              # noqa: E402
 from preprocess import check_group_disjoint, split_train_val  # noqa: E402
 
@@ -137,31 +142,119 @@ def _fixture(n_groups=60, n_test_groups=10):
 
 
 class TestSecretsStore(unittest.TestCase):
-    def test_fail_closed_without_env_key(self):
-        import secrets_store as sec
-        salts = {"pid-" + str(i): ("ab" * 16) for i in range(3)}
-        path = os.path.join(tempfile.mkdtemp(), "salts.enc")
-        os.environ.pop("BALLOT_SALT_KEY", None)
-        with self.assertRaises(sec.SecretKeyError):
-            sec.encrypt_salts(salts, path)
-        self.assertFalse(os.path.exists(path))
-        self.assertFalse(os.path.exists(path + sec.FALLBACK_KEY_SUFFIX))
+    """A01 (A-AC-01). Mọi khóa đều sinh ngẫu nhiên trong test."""
+    SALTS = {f"pid-{i}": "ab" * 16 for i in range(3)}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.path = os.path.join(self.dir, "salts.enc")
+        env = mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": Fernet.generate_key().decode()})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def assert_refused(self, error=sec.SecretKeyError):
+        with self.assertRaises(error) as caught:
+            sec.encrypt_salts(self.SALTS, self.path)
+        self.assertEqual(os.listdir(self.dir), [])
+        return "".join(traceback.format_exception(caught.exception))
+
+    def test_t_fc_01_key_unset(self):
+        del os.environ["BALLOT_SALT_KEY"]
+        self.assert_refused()
+
+    def test_t_fc_02_t_fc_12_key_empty_or_blank(self):
+        for key in ("", "   "):
+            with self.subTest(repr(key)), mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": key}):
+                self.assert_refused()
+
+    def test_t_fc_03_t_fc_09_malformed_key_is_not_echoed(self):
+        for key in ("not-a-fernet-key-XYZ", "khóa-không-ascii-ÿ"):
+            with self.subTest(key), mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": key}):
+                text = self.assert_refused()
+                self.assertNotIn(key, text)
+                self.assertNotIn("\\xf3", text)                 # không lộ từng ký tự của khóa
+                self.assertNotIn("codec can't encode", text)
+
+    def test_malformed_key_not_kept_in_exception_chain(self):
+        with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": "khóa"}), self.assertRaises(sec.SecretKeyError) as caught:
+            sec.require_env_key()
+        self.assertIsNone(caught.exception.__context__)
+
+    def test_t_fc_05_fallback_key_file_is_ignored(self):
+        sec.encrypt_salts(self.SALTS, self.path)
+        fallback = self.path + ".key_PROPOSED_FALLBACK_NOT_KMS"
+        with open(fallback, "w") as f:
+            f.write(os.environ.pop("BALLOT_SALT_KEY"))
+        with mock.patch("builtins.open", side_effect=open) as spy, self.assertRaises(sec.SecretKeyError):
+            sec.decrypt_salts(self.path)
+        self.assertNotIn(fallback, [str(c.args[0]) for c in spy.call_args_list])
+
+    def test_t_fc_07_exclusive_create_and_mode(self):
+        old = os.umask(0)                                    # quyền phải đúng dù umask lỏng
+        try:
+            sec.encrypt_salts(self.SALTS, self.path)
+        finally:
+            os.umask(old)
+        if os.name == "posix":
+            self.assertEqual({os.stat(os.path.join(self.dir, n)).st_mode & 0o777 for n in os.listdir(self.dir)},
+                             {0o600})
+        with open(self.path, "rb") as f:
+            before = f.read()
+        names = sorted(os.listdir(self.dir))
+        with self.assertRaises(FileExistsError):
+            sec.encrypt_salts({"pid-x": "cd" * 16}, self.path)
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(sorted(os.listdir(self.dir)), names)     # không sót file tạm
+
+    def test_t_fc_10_path_inside_git_work_tree_refused(self):
+        repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.makedirs(os.path.join(repo, "sub"))
+        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
+        inside = {"trực tiếp": os.path.join(repo, "s.enc"), "symlink": os.path.join(link, "s.enc"),
+                  "..": os.path.join(self.dir, "x", "..", "repo", "s.enc"),
+                  "tương đối": os.path.relpath(os.path.join(repo, "s.enc"))}
+        for name, path in inside.items():
+            with self.subTest(name), self.assertRaises(sec.SecretPathError):
+                sec.encrypt_salts(self.SALTS, path)
+        self.assertEqual(sorted(os.listdir(repo)), [".git", "sub"])
+        self.assertEqual(os.listdir(os.path.join(repo, "sub")), [])
+        sec.encrypt_salts(self.SALTS, self.path)
+        self.assertEqual(sec.decrypt_salts(self.path), self.SALTS)
 
     def test_env_key_path_used_when_set(self):
-        import secrets_store as sec
-        from cryptography.fernet import Fernet
-        key = Fernet.generate_key()
-        os.environ["BALLOT_SALT_KEY"] = key.decode()
-        try:
-            path = os.path.join(tempfile.mkdtemp(), "salts.enc")
-            meta = sec.encrypt_salts({"pid-0": "cd" * 16}, path)
-            self.assertTrue(meta["used_env_key"])
-            self.assertFalse(os.path.exists(path + sec.FALLBACK_KEY_SUFFIX))
-            with open(path, "rb") as fh:
-                self.assertNotIn(("cd" * 16).encode(), fh.read())
-            self.assertEqual(sec.decrypt_salts(path), {"pid-0": "cd" * 16})
-        finally:
-            os.environ.pop("BALLOT_SALT_KEY", None)
+        meta = sec.encrypt_salts(self.SALTS, self.path)
+        self.assertTrue(meta["used_env_key"])
+        with open(self.path, "rb") as fh:
+            self.assertNotIn(("ab" * 16).encode(), fh.read())
+        self.assertEqual(sec.decrypt_salts(self.path), self.SALTS)
+
+    @unittest.skipUnless(os.name == "posix", "quyền POSIX")
+    def test_existing_loose_directory_is_refused_not_changed(self):
+        loose = os.path.join(self.dir, "shared")
+        os.mkdir(loose)
+        os.chmod(loose, 0o755)
+        with self.assertRaises(sec.SecretPathError):
+            sec.resolve_secrets_dir(loose)
+        self.assertEqual(os.stat(loose).st_mode & 0o777, 0o755)
+        created = sec.resolve_secrets_dir(os.path.join(self.dir, "new"))
+        self.assertEqual(os.stat(created).st_mode & 0o777, 0o700)
+
+    def test_t_ls_05_configured_paths(self):
+        from config import CFG, MODULE_DIR, abspath
+        if subprocess.run(["git", "rev-parse"], cwd=MODULE_DIR, capture_output=True).returncode:
+            self.skipTest("không chạy trong git checkout")
+        for path in (CFG["results_dir"], CFG["data"]["processed_npz"]):
+            sec.assert_outside_git_worktree(abspath(path))
+        for name in ("raw_dir", "labels_csv", "boxes_json"):          # dữ liệu đầu vào tổng hợp
+            path = abspath(CFG["data"][name])
+            with self.subTest(name):
+                self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=MODULE_DIR).returncode, 0)
+                tracked = subprocess.run(["git", "ls-files", "--", path], cwd=MODULE_DIR, capture_output=True, text=True)
+                self.assertEqual((tracked.returncode, tracked.stdout), (0, ""))
 
 
 class TestGroupSplit(unittest.TestCase):

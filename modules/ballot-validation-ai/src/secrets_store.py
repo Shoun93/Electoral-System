@@ -75,13 +75,15 @@ def resolve_secrets_dir(secrets_dir=None):
         raise SecretPathError(
             f"Chưa cấu hình thư mục bí mật ngoài repo ({ENV_SECRETS_DIR_VAR}) — A01 fail-closed."
         )
-    resolved = assert_outside_git_worktree(raw)
-    os.makedirs(resolved, mode=0o700, exist_ok=True)
-    try:
-        os.chmod(resolved, 0o700)
-    except OSError:
-        pass
-    return resolved
+    return ensure_private_dir(assert_outside_git_worktree(raw))
+
+
+def ensure_private_dir(path):
+    """Tạo thư mục 0700. Thư mục có sẵn mà nhóm/người khác truy cập được thì từ chối, không tự đổi quyền."""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    if os.name == "posix" and os.stat(path).st_mode & 0o077:
+        raise SecretPathError(f"Thư mục {path} cho phép người dùng khác truy cập: cần quyền 0700.")
+    return path
 
 
 def require_env_key():
@@ -91,13 +93,13 @@ def require_env_key():
         raise SecretKeyError(
             f"Biến môi trường {ENV_KEY_VAR} chưa được đặt — A01 fail-closed (không dùng khóa fallback)."
         )
-    key_bytes = raw.strip().encode("ascii", errors="strict")
     try:
+        key_bytes = raw.strip().encode("ascii")
         Fernet(key_bytes)
-    except Exception as exc:
-        raise SecretKeyError(
-            f"{ENV_KEY_VAR} không phải khóa Fernet hợp lệ (base64 urlsafe 32 byte)."
-        ) from exc
+    except ValueError:
+        key_bytes = None    # raise ngoài khối except: lỗi gốc chứa khóa, không được nối vào chuỗi lỗi
+    if key_bytes is None:
+        raise SecretKeyError(f"{ENV_KEY_VAR} không phải khóa Fernet hợp lệ (base64 urlsafe 32 byte).")
     return key_bytes
 
 
@@ -107,7 +109,7 @@ def key_fingerprint(key_bytes):
 
 
 def _atomic_write_restricted(out_path, data_bytes):
-    """Ghi tệp nguyên tử với quyền truy cập hạn chế (0600)."""
+    """Ghi tệp nguyên tử, quyền 0600 ngay khi tạo. Tệp đích đã tồn tại thì FileExistsError, không ghi đè."""
     parent = os.path.dirname(out_path)
     if parent:
         os.makedirs(parent, mode=0o700, exist_ok=True)
@@ -121,22 +123,9 @@ def _atomic_write_restricted(out_path, data_bytes):
             fh.write(data_bytes)
             fh.flush()
             os.fsync(fh.fileno())
-        try:
-            os.chmod(tmp_path, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp_path, out_path)
-        try:
-            os.chmod(out_path, 0o600)
-        except OSError:
-            pass
-    except Exception:
-        if os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-        raise
+        os.link(tmp_path, out_path)     # khác os.replace: báo lỗi nếu đích đã tồn tại
+    finally:
+        os.unlink(tmp_path)
 
 
 def encrypt_json_payload(payload_obj, out_path):

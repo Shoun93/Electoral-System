@@ -4,7 +4,7 @@ Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu th
 kèm đánh giá selective classification và hash-chain cục bộ.
 
 > **Trạng thái:** đã có Phase 1 safeguards; pipeline huấn luyện đang khóa (mục 4),
-> nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results/runs/`. Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
+> nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
 > đã được nghiệm thu. Observed Test đã được sử dụng trong quá trình phát triển,
 > chỉ được báo cáo mô tả, không dùng để chọn mô hình/ngưỡng hoặc nghiệm thu.
 > Independent Test acceptance đang BLOCKED.
@@ -66,7 +66,29 @@ Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, in
 Invalid → Valid Auto trong metrics.json là `BLOCKED_POLICY_NOT_APPROVED` khi chưa có nhãn INVALID;
 khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_label`.
 
-## 5. Ngoài phạm vi Phase 1
+## 5. Khóa, đường dẫn và file nội bộ
+
+Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau và dừng nếu thiếu một điều kiện:
+
+| Cấu hình | Yêu cầu |
+|---|---|
+| Biến môi trường `BALLOT_SALT_KEY` | Khóa Fernet do người vận hành cấp. Không có khóa dự phòng. Không ghi khóa vào file, log hoặc repo |
+| Biến môi trường `BALLOT_SECRETS_DIR` | Thư mục ngoài git work tree, quyền 0700; được tạo nếu chưa có |
+| `results_dir`, `data.processed_npz` trong `configs/config.yaml` | Ngoài git work tree. Mặc định: `electoral-local/`, cạnh thư mục repo |
+
+- `results_dir`, thư mục chứa `processed_npz` và `BALLOT_SECRETS_DIR`: nếu đã có mà nhóm hoặc người khác truy cập
+  được thì bị từ chối. Người vận hành tự chạy `chmod 700`. Khi chuyển file cũ vào đây, chạy thêm `chmod 600` cho file.
+- Trên Linux và macOS, `main.py` tạo file với quyền 0600, artifact đã khóa là 0400, thư mục là 0700. Windows không
+  áp dụng các quyền này. `predict.py` chưa áp dụng: ảnh trong `annotated/` và file `--csv` dùng quyền mặc định.
+- File tạm của `main.py` nằm trong thư mục của run và bị xóa khi run kết thúc.
+- File salt và opening store không bao giờ bị ghi đè và không có trong `manifest.json`. `BALLOT_SECRETS_DIR` phải nằm
+  trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
+- Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
+- Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.
+- Thời hạn lưu, sao lưu và cách hủy các file này chưa được quy định `[Legal confirmation needed]` (PD-32).
+  Trước khi có quyết định: chỉ dùng dữ liệu giả lập, không sao chép ra nơi khác, không tự xóa.
+
+## 6. Ngoài phạm vi Phase 1
 
 Triển khai Fabric, PBFT/SmartBFT, backend, web app, dữ liệu scan thật, MLOps đầy đủ
 và Independent Test governance không được tuyên bố hoàn thành bởi các thay đổi

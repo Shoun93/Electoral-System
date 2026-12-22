@@ -4,7 +4,7 @@ Full model/OOF execution is blocked until PM policy approval and separate OOF au
 Observed Test is descriptive only, never an acceptance/selection source.
 Artifact của mỗi lần chạy nằm trong results/runs/<run_id>/ (không ghi đè), kèm manifest.json.
 """
-import csv, datetime, hashlib, io, json, os, shutil, sys
+import contextlib, csv, datetime, hashlib, io, json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 import numpy as np
 import torch
@@ -83,18 +83,60 @@ def _csv_text(header, rows):
 def _dump(obj):
     return json.dumps(obj, ensure_ascii=False, indent=1, default=lambda o: o.item())
 
-def main():
-    _require_pipeline_authorization()
-    results_dir = abspath(CFG["results_dir"])
+def _preflight():
+    """A01: kiểm tra khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
+    sec.require_env_key()
+    results_dir = sec.assert_outside_git_worktree(abspath(CFG["results_dir"]))
+    processed = sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
+    for name in ("runs", "cache"):          # có thể là symlink trỏ vào repo
+        sec.assert_outside_git_worktree(os.path.join(results_dir, name))
     if not os.path.isfile(abspath(CFG["data"]["labels_csv"])):
         raise FileNotFoundError(f"Không tìm thấy manifest dữ liệu: {abspath(CFG['data']['labels_csv'])}. "
                                 "Phase 1 không tự động sinh/thay đổi dataset.")
-    os.makedirs(results_dir, exist_ok=True)
-    run_id = mf.new_run_id()
-    run_dir = mf.create_run_dir(results_dir, run_id)
-    with mf.tee_log(os.path.join(run_dir, "log.txt")):
-        print(f"[run] {run_id} → {run_dir}")
-        _run(run_id, run_dir, results_dir)
+    for path in (results_dir, os.path.dirname(processed)):
+        if os.path.isdir(path):
+            sec.ensure_private_dir(path)        # từ chối trước khi tạo bất kỳ thư mục nào
+    sec.resolve_secrets_dir()
+    return sec.ensure_private_dir(results_dir)
+
+@contextlib.contextmanager
+def _private_umask():
+    """Mọi file và thư mục do pipeline tạo có quyền 0600/0700 ngay khi tạo."""
+    old = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(old)
+
+@contextlib.contextmanager
+def _private_tmp(run_dir):
+    """File tạm của pipeline và joblib nằm trong run_dir, bị xóa khi kết thúc."""
+    path = os.path.join(run_dir, "tmp")
+    os.mkdir(path)
+    names = ("TMPDIR", "JOBLIB_TEMP_FOLDER")
+    old_env, old_tempdir = {name: os.environ.get(name) for name in names}, tempfile.tempdir
+    os.environ.update(dict.fromkeys(names, path))
+    tempfile.tempdir = path
+    try:
+        yield
+    finally:
+        tempfile.tempdir = old_tempdir
+        for name, value in old_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        shutil.rmtree(path, ignore_errors=True)
+
+def main():
+    _require_pipeline_authorization()
+    with _private_umask():
+        results_dir = _preflight()
+        run_id = mf.new_run_id()
+        run_dir = mf.create_run_dir(results_dir, run_id)
+        with _private_tmp(run_dir), mf.tee_log(os.path.join(run_dir, "log.txt")):
+            print(f"[run] {run_id} → {run_dir}")
+            _run(run_id, run_dir, results_dir)
 
 def _run(run_id, run_dir, results_dir):
     labels = CFG["labels"]
