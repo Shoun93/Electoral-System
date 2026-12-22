@@ -360,30 +360,36 @@ class TestPredictOutputs(PipelineCase):
             with open(path, "w") as f:
                 f.write("giữ nguyên")
         os.chmod(locked, 0o400)                                      # artifact đã khóa của một run
+        writable = os.path.join(self.dir, "old.csv")
+        with open(writable, "w") as f:
+            f.write("giữ nguyên")
+        dangling = os.path.join(self.dir, "dangling.csv")
+        os.symlink(os.path.join(self.dir, "elsewhere.csv"), dangling)
         os.mkfifo(fifo)
         os.mkdir(folder)
         image = os.path.join(self.raw, "0.png")
-        for path in (locked, store, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
+        for path in (locked, writable, store, dangling, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
             with self.subTest(os.path.basename(path)):
                 self.assert_refused(image, "--csv", path)
-        for path in (locked, store):
+        for path in (locked, writable, store):
             with open(path) as f:
                 self.assertEqual(f.read(), "giữ nguyên")
 
-    @POSIX
-    def test_t_ls_07_csv_replaced_whole_and_private(self):
-        with open(self.csv, "w") as f:
-            f.write("old")
-        os.chmod(self.csv, 0o644)
-        with open(self.csv) as reader:                               # người đang mở file cũ không thấy dữ liệu mới
+    def test_t_ls_07_failed_write_leaves_no_partial_file(self):
+        with self.assertRaises(TypeError):
+            predict._create_private(self.csv, None)                  # lỗi khi ghi, sau khi file đã được tạo
+        self.assertFalse(os.path.exists(self.csv))
+
+    def test_t_ls_07_csv_created_during_the_run_is_kept(self):
+        def late(*a):                                                # file xuất hiện sau lần kiểm tra đầu tiên
+            with open(self.csv, "w", encoding="utf-8") as f:
+                f.write("của người khác")
+            return np.zeros(1)
+
+        with mock.patch.object(predict, "show", late), self.assertRaisesRegex(SystemExit, "đã tồn tại"):
             self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
-            self.assertEqual(reader.read(), "old")
-        self.assertEqual(mode(self.csv), 0o600)
         with open(self.csv, encoding="utf-8") as f:
-            self.assertIn("0.png,valid,", f.read())
-        with mock.patch.object(predict.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
-            self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
-        self.assertEqual([n for n in os.listdir(self.dir) if ".tmp" in n], [])
+            self.assertEqual(f.read(), "của người khác")
 
 
 if __name__ == "__main__":

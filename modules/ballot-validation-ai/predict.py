@@ -19,8 +19,6 @@ import io
 import itertools
 import json
 import os
-import secrets
-import stat
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -156,22 +154,25 @@ def annotated_dir():
 
 
 def csv_target(path):
-    """Đường dẫn --csv đã giải symlink. SecretPathError nếu nằm trong git work tree, thiếu thư mục cha, hoặc trỏ vào
-    thứ có sẵn mà không phải file .csv ghi được: os.replace xóa được cả artifact đã khóa và opening store."""
-    path = sec.assert_outside_git_worktree(path)
+    """Đường dẫn --csv đã giải symlink. SecretPathError nếu nằm trong git work tree, thiếu thư mục cha, hoặc
+    đã tồn tại: không bao giờ ghi đè (quyết định PM 2026-12-22 23:22)."""
+    given, path = path, sec.assert_outside_git_worktree(path)
     if not os.path.isdir(os.path.dirname(path)):
         raise sec.SecretPathError(f"Thư mục của --csv không tồn tại: {path}")
-    if os.path.exists(path):
-        mode = os.stat(path).st_mode
-        if not (path.lower().endswith(".csv") and stat.S_ISREG(mode) and mode & stat.S_IWUSR):
-            raise sec.SecretPathError(f"Không thay {path}: không phải file .csv ghi được.")
+    if os.path.lexists(given) or os.path.lexists(path):  # given: cả symlink trỏ vào chỗ chưa có file
+        raise sec.SecretPathError(f"Đích --csv đã tồn tại, không ghi đè: {path}")
     return path
 
 
 def _create_private(path, data):
-    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink."""
+    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi lỗi thì xóa file dở."""
     with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
-        f.write(data)
+        try:
+            f.write(data)
+            f.flush()
+        except BaseException:
+            os.unlink(path)
+            raise
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
@@ -257,7 +258,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
-    ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree, thay file .csv cũ cùng tên")
+    ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree; file đã tồn tại thì bị từ chối")
     a = ap.parse_args()
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
         annotated_dir()
@@ -300,13 +301,10 @@ def main():
                                              "annotated"])
         w.writeheader()
         w.writerows(ok)
-        tmp = f"{csv_path}.{secrets.token_hex(6)}.tmp"   # ghi file mới 0600 rồi thay, không giữ quyền của file cũ
         try:
-            _create_private(tmp, text.getvalue().encode("utf-8"))
-            os.replace(tmp, csv_path)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            _create_private(csv_path, text.getvalue().encode("utf-8"))
+        except FileExistsError:                          # xuất hiện sau lần kiểm tra ở đầu main()
+            sys.exit(f"Đích --csv đã tồn tại, không ghi đè: {csv_path}")
         print("\nĐã ghi", csv_path)
 
 
