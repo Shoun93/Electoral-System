@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -384,11 +385,17 @@ func TestRecordBallotDuplicatePseudoIDRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	salt2 := strings.Repeat("j", saltSize)
-	commit2 := computeCommit([]byte(salt2), testPseudoID, "blank", 0.5000, testImageSHA)
-	st.transient = map[string][]byte{"salt": []byte(salt2), "record": recordJSON("blank", "0.5000", testImageSHA)}
+	commit2 := computeCommit([]byte(salt2), testPseudoID, "blank", 0.5000, imageOf("khác"))
+	st.transient = map[string][]byte{"salt": []byte(salt2), "record": recordJSON("blank", "0.5000", imageOf("khác"))}
 	if err := c.RecordBallot(officer, testPseudoID, commit2); err == nil {
 		t.Fatal("tái sử dụng pseudoID phải bị từ chối")
 	}
+}
+
+// imageOf: hash ảnh giả lập, khác nhau cho mỗi tag.
+func imageOf(tag string) string {
+	h := sha256.Sum256([]byte("image-" + tag))
+	return hex.EncodeToString(h[:])
 }
 
 func setupLockedSet(t *testing.T, st *txState, c *testCC, setID string, n int) []string {
@@ -401,8 +408,9 @@ func setupLockedSet(t *testing.T, st *txState, c *testCC, setID string, n int) [
 		pseudoID := hex.EncodeToString(h[:pseudoIDSize])
 		saltH := sha256.Sum256([]byte("salt-" + tag))
 		salt := string(saltH[:])[:saltSize]
-		commit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, testImageSHA)
-		st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", testImageSHA)}
+		image := imageOf(tag)
+		commit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, image)
+		st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", image)}
 		if err := c.RecordBallot(officer, pseudoID, commit); err != nil {
 			t.Fatal(err)
 		}
@@ -629,8 +637,8 @@ func TestProposeSupersedeExpectedSetHappyPath(t *testing.T) {
 	pseudoID := hex.EncodeToString(h[:pseudoIDSize])
 	saltH := sha256.Sum256([]byte("salt-set-new-a"))
 	salt := string(saltH[:])[:saltSize]
-	newCommit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, testImageSHA)
-	st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", testImageSHA)}
+	newCommit := computeCommit([]byte(salt), pseudoID, "valid", 0.9000, imageOf("set-new-a"))
+	st.transient = map[string][]byte{"salt": []byte(salt), "record": recordJSON("valid", "0.9000", imageOf("set-new-a"))}
 	if err := c.RecordBallot(officer, pseudoID, newCommit); err != nil {
 		t.Fatal(err)
 	}
@@ -688,5 +696,337 @@ func TestProposeSupersedeExpectedSetRejectsEmptyReason(t *testing.T) {
 	refsJSON, _ := json.Marshal([]string{computeCommit([]byte(testSalt), testPseudoID, "valid", 0.9000, testImageSHA)})
 	if err := c.ProposeSupersedeExpectedSet(officer, "set-noreason", "set-noreason-v2", string(refsJSON), ""); err == nil {
 		t.Fatal("thiếu reason phải bị từ chối")
+	}
+}
+
+// ---- B01: một commitment thuộc tối đa một tập, ảnh khai báo trùng bị từ chối (A-AC-06, A-AC-07, DN-AC-1..4) ----
+
+// ballot: một lời gọi RecordBallot. commit rỗng nghĩa là tính đúng từ các trường còn lại.
+type ballot struct{ pseudoID, pred, conf, image, salt, commit string }
+
+func (b ballot) commitment() string {
+	if b.commit != "" {
+		return b.commit
+	}
+	conf, _ := strconv.ParseFloat(b.conf, 64)
+	return computeCommit([]byte(b.salt), b.pseudoID, b.pred, conf, b.image)
+}
+
+func (b ballot) send(st *txState, c *testCC, ctx txCtx) error {
+	st.transient = map[string][]byte{"salt": []byte(b.salt), "record": recordJSON(b.pred, b.conf, b.image)}
+	return c.RecordBallot(ctx, b.pseudoID, b.commitment())
+}
+
+func baseBallot() ballot {
+	return ballot{pseudoID: testPseudoID, pred: "multi_mark", conf: "0.9371", image: testImageSHA, salt: testSalt}
+}
+
+func refsArg(refs ...string) string {
+	b, _ := json.Marshal(refs)
+	return string(b)
+}
+
+func mixedCase(v string) string {
+	i := strings.IndexAny(v, "abcdef")
+	return v[:i] + strings.ToUpper(v[i:i+1]) + v[i+1:]
+}
+
+// ledgerCopy: ảnh chụp dữ liệu đã commit, để chứng minh một lời gọi bị từ chối không đổi gì.
+func ledgerCopy(st *txState) [3]interface{} {
+	state, private := map[string]string{}, map[string]string{}
+	for k, v := range st.state {
+		state[k] = string(v)
+	}
+	for k, v := range st.private {
+		private[k] = string(v)
+	}
+	return [3]interface{}{state, private, len(st.events)}
+}
+
+// mustReject: lời gọi phải bị từ chối, không thử ghi lần nào và không đổi sổ cái (DN-AC-2).
+func mustReject(t *testing.T, st *txState, call func() error) error {
+	t.Helper()
+	before := ledgerCopy(st)
+	err := call()
+	if err == nil {
+		t.Fatal("phải bị từ chối")
+	}
+	if n := st.tx.puts + st.tx.privPuts + st.tx.setEvents; n != 0 {
+		t.Errorf("giao dịch bị từ chối vẫn thử ghi %d lần (%v)", n, err)
+	}
+	if !reflect.DeepEqual(before, ledgerCopy(st)) {
+		t.Error("giao dịch bị từ chối đã đổi sổ cái")
+	}
+	return err
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func b01Ledger() (*txState, *testCC, *contractapi.TransactionContext) {
+	st := newLedger()
+	return st, &testCC{}, ctxAs(st, mspCountingBoard, roleCountingOfficer)
+}
+
+func TestDUP01ReplayRejected(t *testing.T) {
+	st, c, officer := b01Ledger()
+	must(t, baseBallot().send(st, c, officer))
+	mustReject(t, st, func() error { return baseBallot().send(st, c, officer) })
+}
+
+func TestDUP02DeclaredImageDuplicateRejected(t *testing.T) {
+	st, c, officer := b01Ledger()
+	must(t, baseBallot().send(st, c, officer))
+	if string(st.private["imgidx:"+testImageSHA]) != `"`+testPseudoID+`"` {
+		t.Fatalf("imgidx phải nằm trong BallotPrivate và trỏ tới pseudoID: %q", st.private["imgidx:"+testImageSHA])
+	}
+	again := baseBallot()
+	again.pseudoID, again.salt = strings.Repeat("ef", pseudoIDSize), strings.Repeat("j", saltSize)
+	mustReject(t, st, func() error { return again.send(st, c, officer) })
+
+	other := again
+	other.image = imageOf("ảnh khác")
+	must(t, other.send(st, c, officer))
+}
+
+func TestDUP03RefInSecondSetRejected(t *testing.T) {
+	st, c, officer := b01Ledger()
+	ref := baseBallot().commitment()
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(ref)))
+	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), "set-a"))
+	mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "set-b", refsArg(ref)) })
+	if string(st.state["refowner:"+ref]) != `"set-a"` || st.state["expectedset:set-b"] != nil {
+		t.Fatal("refowner phải vẫn là set-a và set-b không được tạo")
+	}
+	must(t, c.RegisterExpectedBallots(officer, "set-b", refsArg(imageOf("ref khác"))))
+}
+
+func TestDUP05aDUP13OtherCaseIsAFormatError(t *testing.T) {
+	st, c, officer := b01Ledger()
+	ref := baseBallot().commitment()
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(ref)))
+	for _, v := range []string{strings.ToUpper(ref), mixedCase(ref)} {
+		err := mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "set-b", refsArg(v)) })
+		if !strings.Contains(err.Error(), "ref phải là hex") {
+			t.Errorf("phải là lỗi định dạng: %v", err)
+		}
+		if st.state["refowner:"+v] != nil {
+			t.Error("không được có khóa cho cách viết khác")
+		}
+	}
+	if string(st.state["refowner:"+ref]) != `"set-a"` {
+		t.Error("refowner phải vẫn là set-a")
+	}
+}
+
+func TestDUP11RefOwnedByOpenSetRejected(t *testing.T) {
+	st, c, officer := b01Ledger()
+	ref := baseBallot().commitment()
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(ref)))
+	mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "set-b", refsArg(ref)) })
+}
+
+func TestDUP12SameRefTwiceInOneRequest(t *testing.T) {
+	st, c, officer := b01Ledger()
+	ref := baseBallot().commitment()
+	mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "set-b", refsArg(ref, ref)) })
+	if len(st.state) != 0 {
+		t.Fatal("không khóa nào được ghi")
+	}
+}
+
+func TestIMG01ImageHashNeverPublic(t *testing.T) {
+	st, c, officer := b01Ledger()
+	b := baseBallot()
+	must(t, b.send(st, c, officer))
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(b.commitment())))
+	for _, text := range publicTexts(st) {
+		if strings.Contains(strings.ToLower(text), testImageSHA) {
+			t.Fatalf("hash ảnh lộ ra dữ liệu công khai: %s", text)
+		}
+	}
+}
+
+// publicTexts: mọi khóa, giá trị public state và mọi sự kiện.
+func publicTexts(st *txState) (out []string) {
+	for k, v := range st.state {
+		out = append(out, k, string(v))
+	}
+	for _, e := range st.events {
+		out = append(out, e.Name, string(e.Payload))
+	}
+	return out
+}
+
+func TestIMG02RejectedPseudoIDLeavesNoImageIndex(t *testing.T) {
+	st, c, officer := b01Ledger()
+	must(t, baseBallot().send(st, c, officer))
+	b := baseBallot()
+	b.image, b.salt = imageOf("H2"), strings.Repeat("j", saltSize)
+	mustReject(t, st, func() error { return b.send(st, c, officer) })
+	if st.private["imgidx:"+b.image] != nil {
+		t.Fatal("không được để lại imgidx cho ảnh mới")
+	}
+}
+
+func TestDN01UppercaseHexRejectedForEveryField(t *testing.T) {
+	sha := baseBallot().commitment()
+	for name, spell := range map[string]func(string) string{"hoa": strings.ToUpper, "lẫn": mixedCase} {
+		st, c, officer := b01Ledger()
+		commission := ctxAs(st, mspCommission, "")
+		pseudo, image, commit := baseBallot(), baseBallot(), baseBallot()
+		// Commit tính trên chính chữ hoa: chỉ kiểm tra định dạng mới từ chối được.
+		pseudo.pseudoID, image.image, commit.commit = spell(testPseudoID), spell(testImageSHA), spell(sha)
+		for field, call := range map[string]func() error{
+			"ref":         func() error { return c.RegisterExpectedBallots(officer, "set-a", refsArg(spell(sha))) },
+			"pseudoID":    func() error { return pseudo.send(st, c, officer) },
+			"imageSha256": func() error { return image.send(st, c, officer) },
+			"commit":      func() error { return commit.send(st, c, officer) },
+			"modelSHA":    func() error { return c.RecordModelAnchor(commission, spell(sha), sha) },
+			"manifestSHA": func() error { return c.RecordModelAnchor(commission, sha, spell(sha)) },
+		} {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				if err := mustReject(t, st, call); !strings.Contains(err.Error(), field+" phải là hex") {
+					t.Errorf("phải là lỗi định dạng của %s: %v", field, err)
+				}
+			})
+		}
+	}
+}
+
+func TestDN02RejectedCallsAttemptNoWrite(t *testing.T) {
+	st, c, officer := b01Ledger()
+	supervisor, commission := ctxAs(st, mspSupervisor, roleSupervisor), ctxAs(st, mspCommission, "")
+	recorded := baseBallot()
+	must(t, recorded.send(st, c, officer))
+	if st.tx.puts == 0 || st.tx.privPuts == 0 || st.tx.setEvents == 0 {
+		t.Fatalf("đối chứng: lời gọi được chấp nhận phải có ghi: %+v", st.tx)
+	}
+	own, foreign, fresh := imageOf("ref own"), imageOf("ref foreign"), imageOf("ref fresh")
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(own)))
+	must(t, c.RegisterExpectedBallots(officer, "set-b", refsArg(foreign)))
+	must(t, c.RegisterExpectedBallots(officer, "set-locked", refsArg(imageOf("ref locked"))))
+	must(t, c.LockExpectedSet(supervisor, "set-locked"))
+	must(t, c.RecordModelAnchor(commission, own, own))
+
+	register := func(ctx txCtx, set string, refs ...string) func() error {
+		return func() error { return c.RegisterExpectedBallots(ctx, set, refsArg(refs...)) }
+	}
+	valid := ballot{strings.Repeat("ef", pseudoIDSize), "blank", "0.5000", imageOf("mới"), strings.Repeat("j", saltSize), ""}
+	record := func(change func(*ballot)) func() error {
+		b := valid
+		change(&b)
+		return func() error { return b.send(st, c, officer) }
+	}
+	raw := func(record []byte) func() error {
+		return func() error {
+			st.transient = map[string][]byte{"salt": []byte(valid.salt)}
+			if record != nil {
+				st.transient["record"] = record
+			}
+			return c.RecordBallot(officer, valid.pseudoID, valid.commitment())
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		call func() error
+	}{
+		{"register/sai role", register(supervisor, "set-a", fresh)},
+		{"register/danh sách rỗng", register(officer, "set-a")},
+		{"register/ref chữ hoa", register(officer, "set-a", strings.ToUpper(fresh))},
+		{"register/ref lặp trong yêu cầu", register(officer, "set-a", fresh, fresh)},
+		{"register/ref đã có trong tập", register(officer, "set-a", own)},
+		{"register/ref của tập khác", register(officer, "set-a", foreign)},
+		{"register/ref cuối của tập khác", register(officer, "set-a", fresh, foreign)},
+		{"register/ref cuối đã có trong tập", register(officer, "set-a", fresh, own)},
+		{"register/tập mới, ref cuối của tập khác", register(officer, "set-new", fresh, foreign)},
+		{"register/tập đã khóa", register(officer, "set-locked", fresh)},
+		{"record/sai role", func() error { return valid.send(st, c, supervisor) }},
+		{"record/salt ngắn", record(func(b *ballot) { b.salt = b.salt[1:] })},
+		{"record/thiếu record", raw(nil)},
+		{"record/record hỏng", raw([]byte("{hỏng"))},
+		{"record/nhãn lạ", record(func(b *ballot) { b.pred = "zz_label" })},
+		{"record/conf ngoài khoảng", record(func(b *ballot) { b.conf = "7.7777" })},
+		{"record/pseudoID chữ hoa", record(func(b *ballot) { b.pseudoID = strings.ToUpper(b.pseudoID) })},
+		{"record/commit chữ hoa", record(func(b *ballot) { b.commit = strings.ToUpper(b.commitment()) })},
+		{"record/ảnh chữ hoa", record(func(b *ballot) { b.image = strings.ToUpper(b.image) })},
+		{"record/ảnh 31 byte", record(func(b *ballot) { b.image = b.image[2:] })},
+		{"record/commit không khớp", record(func(b *ballot) { b.commit = fresh })},
+		{"record/commit đã có", func() error { return recorded.send(st, c, officer) }},
+		{"record/pseudoID đã có", record(func(b *ballot) { b.pseudoID = recorded.pseudoID })},
+		{"record/ảnh đã có", record(func(b *ballot) { b.image = recorded.image })},
+		{"model/sai MSP", func() error { return c.RecordModelAnchor(officer, fresh, fresh) }},
+		{"model/chữ hoa", func() error { return c.RecordModelAnchor(commission, strings.ToUpper(fresh), fresh) }},
+		{"model/đã có", func() error { return c.RecordModelAnchor(commission, own, own) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) { mustReject(t, st, tc.call) })
+	}
+	must(t, valid.send(st, c, officer)) // phiếu gốc hợp lệ: mỗi ca ở trên bị từ chối vì đúng thay đổi của nó
+}
+
+func TestDN03NoSecretInErrorsEventsOrPublicState(t *testing.T) {
+	st, c, officer := b01Ledger()
+	good := baseBallot()
+	must(t, good.send(st, c, officer))
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(good.commitment())))
+
+	texts := map[string]string{}
+	reject := func(name string, change func(*ballot)) {
+		b := good
+		b.pseudoID, b.image = strings.Repeat("ef", pseudoIDSize), imageOf("DN-03")
+		change(&b)
+		err := b.send(st, c, officer)
+		if err == nil {
+			t.Fatalf("%s phải bị từ chối", name)
+		}
+		texts[name] = err.Error()
+	}
+	reject("nhãn lạ", func(b *ballot) { b.pred = "zz_label" })
+	reject("conf ngoài khoảng", func(b *ballot) { b.conf = "7.7777" })
+	reject("ảnh chữ hoa", func(b *ballot) { b.image = strings.ToUpper(testImageSHA) })
+	reject("ảnh ngắn", func(b *ballot) { b.image = b.image[2:] })
+	reject("salt ngắn", func(b *ballot) { b.salt = b.salt[1:] })
+	reject("commit không khớp", func(b *ballot) { b.commit = imageOf("sai") })
+	reject("pseudoID chữ hoa", func(b *ballot) { b.pseudoID = strings.ToUpper(b.pseudoID) })
+	reject("pseudoID đã có", func(b *ballot) { b.pseudoID = good.pseudoID })
+	reject("ảnh đã có", func(b *ballot) { b.image = good.image })
+	reject("commit đã có", func(b *ballot) { *b = good })
+	st.transient = map[string][]byte{"salt": []byte(good.salt), "record": []byte(`{"pred":"multi_mark","conf":0.9371}`)}
+	if err := c.RecordBallot(officer, good.pseudoID, good.commitment()); err != nil {
+		texts["record sai kiểu"] = err.Error()
+	} else {
+		t.Fatal("record sai kiểu phải bị từ chối")
+	}
+	for i, text := range publicTexts(st) {
+		texts["công khai "+strconv.Itoa(i)] = text
+	}
+	for name, text := range texts {
+		for _, secret := range []string{testImageSHA, imageOf("DN-03"), testSalt[1:], hex.EncodeToString([]byte(testSalt[1:])),
+			"multi_mark", "0.9371", "zz_label", "7.7777"} {
+			if strings.Contains(strings.ToLower(text), strings.ToLower(secret)) {
+				t.Errorf("%s lộ %q: %s", name, secret, text)
+			}
+		}
+	}
+}
+
+func TestDN04DuplicateErrorsTellWhichSet(t *testing.T) {
+	st, c, officer := b01Ledger()
+	ref := baseBallot().commitment()
+	must(t, c.RegisterExpectedBallots(officer, "set-a", refsArg(ref)))
+	message := func(set string) string {
+		err := mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, set, refsArg(ref)) })
+		return strings.ReplaceAll(strings.ReplaceAll(err.Error(), "set-a", ""), "set-b", "")
+	}
+	same, other := message("set-a"), message("set-b")
+	if same == other {
+		t.Fatalf("hai lỗi phải khác nhau: %q", same)
+	}
+	if !strings.Contains(other, "tập khác") {
+		t.Fatalf("lỗi phải nói ref thuộc tập khác: %q", other)
 	}
 }
