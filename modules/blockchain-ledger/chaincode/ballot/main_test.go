@@ -1153,14 +1153,26 @@ func TestDCF08DCF12GuardRunsBeforeAnyAccess(t *testing.T) {
 			var src strings.Builder
 			must(t, printer.Fprint(&src, fset, f.Body.List[0]))
 			first[f.Name.Name] = src.String()
+			if f.Name.Name == "main" { // cả thân hàm: không gắn hook, không đổi hay thêm contract sau đó
+				src.Reset()
+				must(t, printer.Fprint(&src, fset, f.Body))
+				first["main"] = src.String()
+			}
 		}
 	}
 	if got := first["disabledPendingB03"]; got != `return errors.New("`+disabledText+`")` {
 		t.Errorf("disabledPendingB03 phải luôn trả lỗi: %q", got)
 	}
-	// main() đăng ký đúng một contract, chưa gắn hook nào.
-	if got := first["main"]; got != "cc, err := contractapi.NewChaincode(new(BallotChaincode))" {
-		t.Errorf("main() bắt đầu bằng %q", got)
+	if got := first["main"]; got != `{
+	cc, err := contractapi.NewChaincode(new(BallotChaincode))
+	if err != nil {
+		panic(err)
+	}
+	if err := cc.Start(); err != nil {
+		panic(err)
+	}
+}` {
+		t.Errorf("main() phải chỉ đăng ký BallotChaincode rồi chạy: %s", got)
 	}
 	for _, name := range []string{"AttestEmptySet", "CommitBatch", "ProposeSupersedeExpectedSet"} {
 		if first[name] != "if err := disabledPendingB03(); err != nil {\n\treturn err\n}" {
@@ -1390,6 +1402,28 @@ func TestACF04ACF06VerifyBallotRoleMatrix(t *testing.T) {
 	if denied != 7 {
 		t.Errorf("phải có đúng 7 danh tính bị từ chối, có %d", denied)
 	}
+
+	// Danh tính được phép, bản ghi private hỏng: trả false hoặc lỗi, không kèm nội dung bản ghi.
+	key := "ballotpriv:" + b.pseudoID
+	good := string(st.private[key])
+	for name, record := range map[string]string{
+		"không khớp cam kết": strings.Replace(good, `"conf":"0.9371"`, `"conf":"0.1234"`, 1),
+		"JSON cụt":           good[:len(good)-1],
+		"salt hỏng":          strings.Replace(good, `"commitSalt":"`, `"commitSalt":"zz`, 1),
+	} {
+		st.private[key] = []byte(record)
+		ok, err := c.VerifyBallot(officer, b.pseudoID)
+		if record == good || ok || (err == nil) != (name == "không khớp cam kết") {
+			t.Errorf("%s: %v, %v", name, ok, err)
+		}
+		if err != nil {
+			for _, secret := range []string{b.pred, b.conf, b.image, b.salt, hex.EncodeToString([]byte(b.salt))} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("%s: lỗi chứa dữ liệu private: %v", name, err)
+				}
+			}
+		}
+	}
 }
 
 func TestACF05EventPayloadFields(t *testing.T) {
@@ -1433,7 +1467,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	st, c, _ := b01Ledger()
 	registrar := ctxAsID(st, mspCountingBoard, roleCountingOfficer, "x509::CN=registrar")
 	b, spare := baseBallot(), baseBallot()
-	b.pseudoID, b.image = strings.Repeat("ab", pseudoIDSize), imageOf("phiếu đã ghi")
+	b.pseudoID, b.image = strings.Repeat("cd", pseudoIDSize), imageOf("phiếu đã ghi")
 	must(t, b.send(st, c, registrar))
 	must(t, c.RegisterExpectedBallots(registrar, "S", refsArg(b.commitment())))
 	must(t, c.LockExpectedSet(ctxAsID(st, mspSupervisor, roleSupervisor, "x509::CN=locker"), "S"))
@@ -1441,16 +1475,37 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	putState(t, st, "expectedset:S-empty", ExpectedSetRecord{SetID: "S-empty", Status: setOpen, RecorderID: "x509::CN=registrar"})
 	legacyBatch(t, st, "L", "S-gone", nil)
 
-	// Mỗi hàm: tham số hợp lệ, trùng với dữ liệu đã có, và sai định dạng.
+	// Mỗi phiếu dưới đây sai ở đúng một chỗ và mang transient của chính nó.
+	bad := func(edit func(*ballot)) ballot {
+		x := baseBallot()
+		x.pseudoID, x.image = strings.Repeat("ef", pseudoIDSize), imageOf("phiếu khác")
+		edit(&x)
+		return x
+	}
+	onlyCommitExists := bad(func(x *ballot) { x.conf = "0.1000" })
+	putState(t, st, "ballotcommit:"+onlyCommitExists.commitment(), BallotCommitRecord{onlyCommitExists.commitment(), mspCountingBoard})
+	ballots := []ballot{
+		spare, onlyCommitExists,
+		bad(func(x *ballot) { x.pseudoID = b.pseudoID }),
+		bad(func(x *ballot) { x.image = b.image }),
+		bad(func(x *ballot) { x.commit = b.commitment() }),
+		bad(func(x *ballot) { x.commit = "x" }),
+		bad(func(x *ballot) { x.pseudoID = "x" }),
+		bad(func(x *ballot) { x.salt = "ngắn" }),
+		bad(func(x *ballot) { x.pred = "zz" }),
+		bad(func(x *ballot) { x.conf = "9" }),
+		bad(func(x *ballot) { x.image = "x" }),
+	}
+	// Các hàm còn lại: tham số hợp lệ, trùng với dữ liệu đã có, và sai định dạng.
 	calls := map[string][][]string{
 		"AttestEmptySet":              {{"E"}, {"S"}, {""}},
 		"CommitBatch":                 {{"b", "S"}, {"L", "S"}, {"", ""}},
 		"GetBallotCommit":             {{b.commitment()}, {"x"}},
 		"LockExpectedSet":             {{"S-open"}, {"S"}, {"S-empty"}, {"không có"}},
 		"ProposeSupersedeExpectedSet": {{"S", "S2", refsArg(imageOf("mới")), "lý do"}, {"S", "S-open", "[]", ""}},
-		"RecordBallot":                {{spare.pseudoID, spare.commitment()}, {b.pseudoID, spare.commitment()}, {"x", "x"}},
+		"RecordBallot":                {{spare.pseudoID, spare.commitment()}},
 		"RecordModelAnchor":           {{testImageSHA, testImageSHA}, {"x", "x"}},
-		"RegisterExpectedBallots":     {{"S3", refsArg(imageOf("mới"))}, {"S", refsArg(imageOf("khác"))}, {"S4", refsArg(b.commitment())}, {"S5", "[]"}, {"", "x"}},
+		"RegisterExpectedBallots":     {{"S3", refsArg(imageOf("mới"))}, {"S", refsArg(imageOf("khác"))}, {"S4", refsArg(b.commitment())}, {"S5", "[]"}, {"S6", refsArg(testImageSHA, testImageSHA)}, {"S7", refsArg("x")}, {"", "x"}},
 		"VerifyBallot":                {{b.pseudoID}, {"x"}},
 		"VerifyBatch":                 {{"b"}, {"L"}},
 	}
@@ -1462,21 +1517,29 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	ids = append([]identity{{mspSupervisor, roleSupervisor, "x509::CN=registrar"}}, ids...)
 	var texts []string
 	rejected := map[string]int{}
+	call := func(who identity, name string, args []string, transient map[string][]byte) {
+		st.transient = transient
+		values, err := invoke(ctxAsID(st, who.msp, who.role, who.id), name, args)
+		raw, jsonErr := json.Marshal(values)
+		must(t, jsonErr)
+		texts = append(texts, string(raw))
+		if err != nil {
+			rejected[name]++
+			texts = append(texts, err.Error())
+		}
+	}
 	for _, who := range ids {
+		for _, x := range ballots {
+			call(who, "RecordBallot", []string{x.pseudoID, x.commitment()},
+				map[string][]byte{"salt": []byte(x.salt), "record": recordJSON(x.pred, x.conf, x.image)})
+		}
 		for _, name := range exportedFunctions() {
 			if len(calls[name]) == 0 {
 				t.Errorf("hàm %s chưa có ca kiểm", name)
 			}
 			for _, args := range calls[name] {
-				st.transient = map[string][]byte{"salt": []byte(spare.salt), "record": recordJSON(spare.pred, spare.conf, spare.image)}
-				values, err := invoke(ctxAsID(st, who.msp, who.role, who.id), name, args)
-				raw, jsonErr := json.Marshal(values)
-				must(t, jsonErr)
-				texts = append(texts, string(raw))
-				if err != nil {
-					rejected[name]++
-					texts = append(texts, err.Error())
-				}
+				call(who, name, args, map[string][]byte{"salt": []byte(spare.salt)})
+				call(who, name, args, map[string][]byte{"salt": []byte(spare.salt), "record": []byte("{")})
 			}
 		}
 	}
@@ -1491,8 +1554,21 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	if len(rejected) != len(approvedFunctions) {
 		t.Errorf("mọi hàm phải có ít nhất một ca bị từ chối: %v", rejected)
 	}
-	if !strings.Contains(strings.Join(texts, "\n"), "không được trùng người đăng ký") {
-		t.Error("thiếu ca người đăng ký tự khóa tập")
+	// Mọi nhánh từ chối còn chạy được trong main.go phải thật sự được đi qua.
+	for _, reason := range []string{
+		"MSP Org1MSP không được phép", "role \"\" không được phép", "không được phép xác minh phiếu", disabledText,
+		"pseudoID phải là hex", "commit phải là hex", "imageSha256 phải là hex", "ref phải là hex", "đã tồn tại, không ghi đè",
+		"transient 'salt' phải dài", "thiếu transient 'record'", "'record' không đúng định dạng", "nhãn không thuộc",
+		"conf phải là số", "commit không khớp", "pseudoID đã được dùng", "ảnh khai báo đã được ghi",
+		"không có commit", "không đọc được private data", "setID rỗng", "refs rỗng", "không ở trạng thái OPEN",
+		"trùng lặp trong tập", "đã thuộc một tập khác", "không có tập", "tập rỗng", "không được trùng người đăng ký", "không có lô",
+	} {
+		if !strings.Contains(strings.Join(texts, "\n"), reason) {
+			t.Errorf("chưa đi qua nhánh lỗi %q", reason)
+		}
+	}
+	if st.state["ballotcommit:"+spare.commitment()] == nil {
+		t.Error("RecordBallot hợp lệ phải thành công một lần")
 	}
 	if !strings.Contains(string(st.state["expectedset:S"]), "x509::CN=locker") {
 		t.Error("sổ cái phải đang giữ định danh thô thì test này mới có nghĩa (PD-31)")
