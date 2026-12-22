@@ -1483,7 +1483,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 		return x
 	}
 	onlyCommitExists := bad(func(x *ballot) { x.conf = "0.1000" })
-	putState(t, st, "ballotcommit:"+onlyCommitExists.commitment(), BallotCommitRecord{onlyCommitExists.commitment(), mspCountingBoard})
+	putState(t, st, "ballotcommit:"+onlyCommitExists.commitment(), map[string]string{"commit": onlyCommitExists.commitment()})
 	ballots := []ballot{
 		spare, onlyCommitExists,
 		bad(func(x *ballot) { x.pseudoID = b.pseudoID }),
