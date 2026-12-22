@@ -118,6 +118,7 @@ class TestReconcile(unittest.TestCase):
     def assert_refused(self, export):
         code, report, text = self.run_tool(export)
         self.assertEqual((code, report), (2, None))
+        self.assertIn("NOT RECONCILED", text)                    # do công cụ từ chối, không phải do lỗi khởi động
         self.assertNotIn("Traceback", text)
         self.assertNotIn("CLEAN", text)
 
@@ -235,6 +236,7 @@ class TestReconcile(unittest.TestCase):
                 before = f.read()
             p = subprocess.run([sys.executable, TOOL, src, target], capture_output=True)
             self.assertEqual(p.returncode, 2)
+            self.assertIn(b"NOT RECONCILED", p.stderr)
             with open(target, encoding="utf-8") as f:
                 self.assertEqual(f.read(), before)
 
