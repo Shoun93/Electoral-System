@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00; no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51; no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -54,6 +54,7 @@ Related wording corrections:
   - PM instruction received 2026-12-22 21:16 +07:00: start of I01a, A01 and A03-MSR recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected.
   - The three WPs were published in separate pull requests: #16 (I01a), #17 (A01) and #18 (A03-MSR). The account that opened #16 also merged it on 2026-12-22, without a review on GitHub. A merge is not an acceptance.
   - PM decision received 2026-12-22 about 22:31 +07:00: I01a accepted for unit/contract scope; recorded in all six documents, with the merges of PR #10 and PR #15 to #18. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 6 findings were corrected.
+  - PM decision received 2026-12-22 22:51 +07:00: start of B01 and B05, scope of A01, acceptance of A03-MSR at unit level, PR #10; recorded in all six documents. No finding was closed. Work in PR #20, #21 and #22 is not merged. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -94,11 +95,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-d5544ebd42fa6be666d2da227c71e10b8a038da85ac8ff677ce6683ff433048a  EVIDENCE_INDEX.md
-23310e99aa21363150ec3c91991cc56ae0b6199044bf75663b885232f9ab72d3  FINAL_OPEN_DECISION_REGISTER.md
-9f95896d3075d95a8f8cd66121e19cc168a066803dcfaaadd190098aaa274f8f  FINAL_PM_HANDOFF.md
-91cfb31d68dece1f3cffece6ec58eea41b9101de2a1251e2589d20f0319f126f  G1_G2_FINAL_REASSESSMENT.md
-8f4eb319faa7440139d803a2f0e8790a9cb2bf70c57c92ab2e58dcadd91b9517  PM_DECISION_BRIEFS.md
+93c511f887c9d65ba83c8da18ec4d7446c50cfb76728b720dbc035bf0577d959  EVIDENCE_INDEX.md
+63bbba393f3266e3079525d02f4ac49ea198bbb9db1908b4d53b80a9fcc31e2f  FINAL_OPEN_DECISION_REGISTER.md
+f5e9e5d9f62ba2640c9c98bb7f415c6ca0c609242c123dd78fc1023323277405  FINAL_PM_HANDOFF.md
+d0634fdaad57bd0c1fb1b5832084f1a6936bc1242ef7ddcbc3d7e0cf13444e71  G1_G2_FINAL_REASSESSMENT.md
+0541392e6818afdde7c7d2a97488fa5192bee9b897726b60525868b130507157  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
