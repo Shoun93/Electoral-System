@@ -61,6 +61,13 @@ class HashChain:
         return self.add_record({"ballot_id": ballot_id, "pred": pred,
                                 "conf": round(float(conf), 4), "image_sha256": image_sha256})
 
+    def add_ballot_commitment(self, commit, batch_id=None):
+        """Ghi block phiếu chỉ chứa cam kết (A02 / PD-06a): không mang pred/conf/image_sha256/tên file."""
+        payload = {"type": "ballot_commitment", "commit": commit}
+        if batch_id is not None:
+            payload["batch_id"] = batch_id
+        return self.add_record(payload)
+
     def validate(self):
         """Trả về (True, None) nếu hợp lệ; (False, chỉ số block lỗi) nếu có sửa đổi/đứt liên kết."""
         # ponytail: không phát hiện được cắt đuôi chuỗi hay đào lại toàn bộ; cần neo hash cuối ra ngoài (Fabric).

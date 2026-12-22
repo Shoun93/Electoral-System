@@ -21,6 +21,9 @@ from decision import (PolicyNotApprovedError, confidences, feasible, grid_search
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
+import fabric_integration as fi
+import opening_store as opstore
+import privacy
 import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
@@ -209,6 +212,9 @@ def _run(run_id, run_dir, results_dir):
         [[files[i], labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
           round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k])] for k, i in enumerate(tr)]))
 
+    # PD-05(a): chỉ xử lý dữ liệu tổng hợp (SYNTHETIC_RESEARCH_ONLY) cho đến khi có xác nhận pháp lý.
+    privacy.check_synthetic_only_policy(CFG.get("data", {}).get("origin", privacy.SYNTHETIC_ORIGIN))
+
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
     chain.add_record({"type": "model_anchor",
                       **{f"{n}_sha256": sha256_file(os.path.join(models_dir, f))
@@ -217,32 +223,39 @@ def _run(run_id, run_dir, results_dir):
                       "manifest_sha256": sha256_file(labels_path)})
     image_sha = [sha256_file(os.path.join(raw_dir, str(files[i]))) for i in te]
     pred_label = ["PENDING_REVIEW" if pend_te[k] else labels[pred_h[k]] for k in range(len(te))]
-    # WP-01: pseudoID thay cho tên file làm định danh công khai. salt là bí mật, KHÔNG đưa vào
-    # fabric_batch.json (artifact có thể được chia sẻ/đẩy lên sổ cái) — xem commitment.py.
-    pseudo_ids = [cm.new_pseudo_id() for _ in te]
-    salts = [cm.new_salt() for _ in te]
-    confs = [round(float(p_h[k].max()), 4) for k in range(len(te))]
-    commits = [cm.commit_hash(salts[k], pseudo_ids[k], pred_label[k], confs[k], image_sha[k])
-               for k in range(len(te))]
+    # WP-01 / A02 / I01a: pseudoID thay cho tên file; không tạo ánh xạ filename<->pseudo_id;
+    # sắp xếp theo thứ tự cam kết chuẩn I01a để cắt đứt tương quan vị trí hàng với predictions.csv.
+    raw_records = []
     for k in range(len(te)):
-        chain.add_ballot(ballot_id=pseudo_ids[k], pred=pred_label[k], conf=confs[k], image_sha256=image_sha[k])
-    # Gốc dưới đây chỉ để đối chiếu cục bộ trước khi gửi; CommitBatch trên chaincode tự tính lại
-    # root/count từ expected set đã khóa, không nhận root/count từ client (PM-04).
-    expected_root_local_only = merkle.root(commits)
-    batch_id = f"observed-test-{len(te)}-{expected_root_local_only[:16]}"
-    set_id = f"set-{batch_id}"
-    batch = {"batch_id": batch_id, "set_id": set_id, "refs": commits, "count": len(commits),
-             "expected_root_local_only": expected_root_local_only}
+        pid = cm.new_pseudo_id()
+        salt = cm.new_salt()
+        conf_val = round(float(p_h[k].max()), 4)
+        c_hex = cm.commit_hash(salt, pid, pred_label[k], conf_val, image_sha[k])
+        raw_records.append({
+            "commit": c_hex, "pseudo_id": pid, "pred": pred_label[k],
+            "conf": conf_val, "image_sha256": image_sha[k], "salt": salt,
+        })
+    ordered_records = privacy.unlinkable_ballot_records(raw_records)
+    commits = [r["commit"] for r in ordered_records]
+    # I01a: tạo fabric_batch.json theo quy tắc thứ tự chuẩn; expected_root_local_only chỉ đối chiếu cục bộ.
+    batch = fi.build_fabric_batch(commits)
+    # A02 / PD-06(a): hashchain.json chỉ lưu cam kết (không bản rõ pred/conf/image_sha256/tên file).
+    for c_hex in batch["refs"]:
+        chain.add_ballot_commitment(commit=c_hex, batch_id=batch["batch_id"])
+    # Kiểm toán quyền riêng tư trước khi ghi artifact công khai.
+    privacy.audit_run_privacy(batch, [b.to_dict() for b in chain.blocks],
+                              known_filenames=[str(files[i]) for i in te])
     mf.write_exclusive(os.path.join(run_dir, "fabric_batch.json"), _dump(batch))
-    # Bí mật, chỉ dùng cục bộ để sau này submit RecordBallot (transient salt+record) lên Fabric.
-    # Mã hóa tại chỗ (secrets_store) — KHÔNG đưa vào manifest.artifacts (không hash/khóa như
-    # các artifact công khai khác). used_kms_key=False nghĩa là đang dùng khóa fallback tự sinh
-    # (PROPOSED, chưa có KMS thật) — xem cảnh báo trong secrets_store.py.
-    salts_path = os.path.join(run_dir, "ballot_salts_SECRET_LOCAL_ONLY.enc")
-    used_kms_key = sec.encrypt_salts({pseudo_ids[k]: salts[k].hex() for k in range(len(te))}, salts_path)
-    if not used_kms_key:
-        print(f"[secrets] CẢNH BÁO: BALLOT_SALT_KEY chưa đặt, dùng khóa fallback cạnh file "
-              f"({salts_path}{sec.FALLBACK_KEY_SUFFIX}) — PROPOSED, cần KMS thật trước production.")
+    # A01 (PD-04a): mã hóa salt và kho mở cam kết (opening store) fail-closed bằng BALLOT_SALT_KEY,
+    # lưu NGOÀI git work tree (BALLOT_SECRETS_DIR) — KHÔNG đưa vào manifest.artifacts.
+    secrets_dir = sec.resolve_secrets_dir()
+    run_secrets_dir = os.path.join(secrets_dir, run_id)
+    salts_path = os.path.join(run_secrets_dir, "ballot_salts_SECRET_LOCAL_ONLY.enc")
+    salt_meta = sec.encrypt_salts({r["pseudo_id"]: r["salt_hex"] for r in ordered_records},
+                                  salts_path, run_id=run_id)
+    opening_path = os.path.join(run_secrets_dir, "commitment_opening_store.enc")
+    opstore.CommitmentOpeningStore.create(opening_path, ordered_records, run_id=run_id)
+    print(f"[secrets] A01/A02 ok | key_id={salt_meta['key_id']} | secrets_dir={run_secrets_dir}")
     chain_path = os.path.join(run_dir, "hashchain.json")
     chain.save(chain_path)
     print(f"[blockchain] {len(chain.blocks)} block | valid={chain.verify()} → {chain_path}")

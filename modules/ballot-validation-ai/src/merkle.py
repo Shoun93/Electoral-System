@@ -9,12 +9,16 @@ Lá là commitment hex (SHA-256) của từng phiếu, không phải bản ghi p
 (tránh lỗi ký tự phân cách "|" trong chuỗi trước đây).
 """
 import hashlib
+import re
 
 LEAF_TAG = b"\x00"
 NODE_TAG = b"\x01"
+_LOWER_HEX_64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _leaf(commit_hex):
+    if not isinstance(commit_hex, str) or not _LOWER_HEX_64_RE.match(commit_hex):
+        raise ValueError("lá Merkle phải là chuỗi SHA-256 hex chữ thường 64 ký tự (PD-14)")
     return hashlib.sha256(LEAF_TAG + bytes.fromhex(commit_hex)).digest()
 
 

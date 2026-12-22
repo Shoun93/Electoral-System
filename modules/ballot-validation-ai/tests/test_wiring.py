@@ -66,22 +66,32 @@ class TestPipelineWiring(unittest.TestCase):
                  "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
                  "load_inputs": lambda f, r: np.zeros((len(f), 8, 8), np.float32), "oof_stray": fake_stray,
                  "predict_ensemble": lambda m, X: np.zeros(len(X)), "oof_c45": fake_c45, "grid_search": fake_grid}
-        with mock.patch.dict(main.CFG, cfg):
-            with mock.patch.multiple(main, **stubs):
-                main.main()
-                main.main()
-            self.assertEqual(calls, ["mark", "stray"])               # lần 2 dùng cache
-            runs = os.listdir(os.path.join(d, "results", "runs"))
-            self.assertEqual(len(runs), 2)                           # không ghi đè run cũ
-            c45, models, th = predict.load_models()
-            self.assertGreater(th["tau_stray"], 0)
-            result = predict.predict_one(os.path.join(raw, "0.png"), c45, models, th, {})
-            self.assertIn("status", result)
-            latest = predict.mf.latest_run_dir(cfg["results_dir"])
+        from cryptography.fernet import Fernet
+        env_patch = {
+            "BALLOT_SALT_KEY": Fernet.generate_key().decode(),
+            "BALLOT_SECRETS_DIR": os.path.join(d, "secrets_outside_repo"),
+        }
+        with mock.patch.dict(os.environ, env_patch):
+            with mock.patch.dict(main.CFG, cfg):
+                with mock.patch.multiple(main, **stubs):
+                    main.main()
+                    main.main()
+                self.assertEqual(calls, ["mark", "stray"])               # lần 2 dùng cache
+                runs = os.listdir(os.path.join(d, "results", "runs"))
+                self.assertEqual(len(runs), 2)                           # không ghi đè run cũ
+                c45, models, th = predict.load_models()
+                self.assertGreater(th["tau_stray"], 0)
+                result = predict.predict_one(os.path.join(raw, "0.png"), c45, models, th, {})
+                self.assertIn("status", result)
+                latest = predict.mf.latest_run_dir(cfg["results_dir"])
         with open(os.path.join(latest, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
         self.assertFalse(manifest["test_observed"]["independent"])
         self.assertIn("models/stray_cnn.pt", manifest["artifacts"])
+        self.assertFalse(any("SECRET" in k or "opening_store" in k for k in manifest["artifacts"]))
+        with open(os.path.join(latest, "hashchain.json"), encoding="utf-8") as f:
+            hc = json.load(f)
+        self.assertTrue(all("pred" not in blk["data"] for blk in hc))
 
 
 if __name__ == "__main__":

@@ -137,18 +137,15 @@ def _fixture(n_groups=60, n_test_groups=10):
 
 
 class TestSecretsStore(unittest.TestCase):
-    def test_roundtrip_and_no_plaintext_leak(self):
+    def test_fail_closed_without_env_key(self):
         import secrets_store as sec
         salts = {"pid-" + str(i): ("ab" * 16) for i in range(3)}
         path = os.path.join(tempfile.mkdtemp(), "salts.enc")
         os.environ.pop("BALLOT_SALT_KEY", None)
-        used_env_key = sec.encrypt_salts(salts, path)
-        self.assertFalse(used_env_key)  # không có BALLOT_SALT_KEY trong test -> fallback
-        with open(path, "rb") as fh:
-            ciphertext = fh.read()
-        for v in salts.values():
-            self.assertNotIn(v.encode(), ciphertext)
-        self.assertEqual(sec.decrypt_salts(path), salts)
+        with self.assertRaises(sec.SecretKeyError):
+            sec.encrypt_salts(salts, path)
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(os.path.exists(path + sec.FALLBACK_KEY_SUFFIX))
 
     def test_env_key_path_used_when_set(self):
         import secrets_store as sec
@@ -157,9 +154,11 @@ class TestSecretsStore(unittest.TestCase):
         os.environ["BALLOT_SALT_KEY"] = key.decode()
         try:
             path = os.path.join(tempfile.mkdtemp(), "salts.enc")
-            used_env_key = sec.encrypt_salts({"pid-0": "cd" * 16}, path)
-            self.assertTrue(used_env_key)
+            meta = sec.encrypt_salts({"pid-0": "cd" * 16}, path)
+            self.assertTrue(meta["used_env_key"])
             self.assertFalse(os.path.exists(path + sec.FALLBACK_KEY_SUFFIX))
+            with open(path, "rb") as fh:
+                self.assertNotIn(("cd" * 16).encode(), fh.read())
             self.assertEqual(sec.decrypt_salts(path), {"pid-0": "cd" * 16})
         finally:
             os.environ.pop("BALLOT_SALT_KEY", None)
