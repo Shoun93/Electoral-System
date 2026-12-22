@@ -5,7 +5,7 @@ data:
   raw_dir: data/raw
   labels_csv: data/labels/all.csv
   boxes_json: data/labels/boxes.json
-  processed_npz: data/processed/dataset.npz
+  processed_npz: ../../../electoral-local/processed/dataset.npz
   val_fraction: 0.125
 
 preprocess:
@@ -85,5 +85,5 @@ cache:
 hashchain:
   difficulty: 3
 
-results_dir: results
+results_dir: ../../../electoral-local/results
 models_dir: models
