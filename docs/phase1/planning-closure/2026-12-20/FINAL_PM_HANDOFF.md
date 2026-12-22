@@ -2,7 +2,22 @@
 
 **Final status: PLANNING CLOSURE INCOMPLETE — IMPLEMENTATION HOLD.**
 
-Planning validation is done: Agent D gives PASS WITH CONDITIONS. However, start-of-work decisions remain open (PD-02, PD-03, PD-04, PD-06, PD-07, PD-10, PD-11, PD-14), and G1 and G2 are assessed NOT APPROVED. Nothing here authorises implementation.
+**Update 2026-12-22 (documentation only).** This handoff is a snapshot of 20 Dec 2026, and the final status line above is kept. The PM decided the following later (instructions received 2026-12-21 19:13 +07:00, 2026-12-22 00:53 +07:00 and 2026-12-22 17:51 +07:00):
+- **G1 = APPROVED WITH CONDITIONS** under PD-03 Option C. This is planning readiness only.
+- **G2 = NOT APPROVED.** G2-5 and G2-6 remain OPEN. PD-05 and PD-31 are not G2 prerequisites. A02 must not start without PD-05 legal confirmation, and B04-FC must not start without a written PD-31 decision.
+- **PD-03 = Option C**, for research and synthetic data in Phase 1 only. This selection does not prove compliance with Q-11. **Q-11 compliance remains unresolved:** no verified PM record states whether PDC satisfies Q-11 [CẦN PM XÁC NHẬN]. L-001 remains an OPEN, unresolved residual risk.
+- **Image filenames** must be removed from CSV output (PD-03 condition 3; A-003, A02): NOT IMPLEMENTED.
+- **Real election images or data** must not be used before legal confirmation under Q-12 and the salt-custody upgrade to an external secret manager/KMS or custody separation. Q-12: `[LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.`
+- **A01** (fail-closed handling of a missing or empty `BALLOT_SALT_KEY`; removal of the unsafe local fallback key): Required before A01 acceptance — code merged to `main` in PR #13 (`844e22d`, 2026-12-22); NOT ACCEPTED. No PD-02 authorisation is recorded.
+- **PD-02 remains OPEN.** I01 has zero protected files, stays outside the PD-02 authorisation list and needs no separate protected-file authorisation. This is not implementation permission.
+- **No WP is authorised.**
+- **Schedule:** the 22 Dec start milestone is MISSED under the old B′ model, and the old B′ dates are historical. A replacement schedule exists only as a proposal: PROPOSAL — NOT APPROVED BY PM.
+- **Second update, PM decisions received 2026-12-22 19:31, 20:08 and 20:10 +07:00** (record: `PM_DECISION_RECORD_DESIGN_NOTE_B01_2026-12-22.md`, external archive): the ledger design note B01, revision 3, is APPROVED as design baseline. PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 = option (a). A-009 is to be fixed inside A03 (+0.5 person-day). None of this is a G2 approval, a PD-02 authorisation or a start instruction.
+- **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. Its disposition needs a PM decision [CẦN PM XÁC NHẬN].
+
+The seven PD-03 conditions and the full records are in `FINAL_OPEN_DECISION_REGISTER.md`.
+
+Planning validation is done: Agent D gives PASS WITH CONDITIONS. G1 is APPROVED WITH CONDITIONS (historical status on 20 Dec: assessed NOT APPROVED, with PD-03 open). G2 is NOT APPROVED: PD-02, the PD-07 operator attestation, the new test definitions, staffing and the schedule remain open (2026-12-22). Nothing here authorises implementation.
 
 ## 1. Package integrity
 - Final package: `out/Electoral-System-M00-M02-v2.3.2.zip`, build rc4.
@@ -16,7 +31,7 @@ Planning validation is done: Agent D gives PASS WITH CONDITIONS. However, start-
 - **Overall: PASS WITH CONDITIONS** (`AGENT_D_FINAL_DELTA_RECHECK_ADDENDUM_rc4.md`).
 - Per finding: F-01 PASS WITH CONDITIONS; F-02 PASS; F-03 PASS; F-04 PASS; T-LBL-03 PASS.
 - Path to this verdict: rc2 FAIL (D4-01 MAJOR) → rc3 FAIL (D5-01 MAJOR) → rc4 PASS WITH CONDITIONS.
-- Open condition **D6-01 (MINOR, text only)**: the package sentence "giving G1/G2 on 21 Dec presupposes PD-31 by its own date" names only PD-31. Three G2 items have later needed-by dates:
+- Open condition **D6-01 (MINOR, text only)**: the package sentence "giving G1/G2 on 21 Dec presupposes PD-31 by its own date" names only PD-31. Three G2 items (as of 20 Dec) have later needed-by dates:
   - ledger design note — 24 Dec;
   - PD-05 — 30 Dec;
   - PD-31 — 8 Jan.
@@ -28,14 +43,14 @@ Planning validation is done: Agent D gives PASS WITH CONDITIONS. However, start-
 - T-LBL-03b (STRETCH, A-AC-03b): `label_resolved == False`; not an MSR gate.
 - Neither assertion was removed or weakened.
 - A03 MSR/STRETCH paths and Definition of Done are separated.
-- Unchanged: MSR 19.25 pd; A03 2.0 pd = 1.0 MSR + 1.0 STRETCH.
+- Unchanged by this split: MSR 19.25 pd; A03 2.0 pd = 1.0 MSR + 1.0 STRETCH. (The A-009 decision of 2026-12-22 later added 0.5 pd: A03 MSR 1.5, MSR total 19.75; the A02 additions are estimated at +0.5 pd `[Assumption]`, which gives 20.25 pd if I01a, A01 and A02 are done in full.)
 - Both tests NOT RUN. Details: `T_LBL_03_SCOPE_SEPARATION.md`.
 
 ## 4. Decisions
 - APPROVED (per PM instruction received 20 Dec 2026): PD-01 = B-Defer, PD-23 = B′, PD-30 = (b).
-- Due by the end of Mon 21 Dec for B′: G1, G2, PD-02, PD-03, PD-04, PD-06, PD-07, PD-10, PD-11, PD-14.
-- Later:
-  - ledger design-note approval — 24 Dec;
+- Due by the end of Mon 21 Dec for B′ (historical deadline, now passed; of these, only G1 and PD-03 were decided before it ended, in the PM instruction received 2026-12-21 19:13 +07:00): G1, G2, PD-02, PD-03, PD-04, PD-06, PD-07, PD-10, PD-11, PD-14.
+- Later (dates of the old B′ model, historical; new dates need a PM scheduling decision):
+  - ledger design-note approval — 24 Dec (approved 2026-12-22 19:31 +07:00);
   - PD-05 `[Legal confirmation needed]` — 30 Dec;
   - PD-31 — 8 Jan;
   - PD-32 `[Legal confirmation needed]` — 14 Jan;
@@ -43,13 +58,13 @@ Planning validation is done: Agent D gives PASS WITH CONDITIONS. However, start-
   - Fabric/Q-04 at deployment level — NOT VERIFIABLE.
 - Register and briefs: `FINAL_OPEN_DECISION_REGISTER.md`, `PM_DECISION_BRIEFS.md`.
 
-## 5. G1 / G2 (assessment, not a PM decision)
-- **G1: NOT APPROVED.** PD-03 is open and decides an MSR boundary.
-- **G2: NOT APPROVED.** The open set is PD-02, PD-04, PD-05, PD-06, PD-07, PD-10, PD-11, PD-14, PD-31, the ledger design-note approval, and confirmation of the B′ staffing assumptions. G1 is also outstanding.
+## 5. G1 / G2 status
+- **G1: APPROVED WITH CONDITIONS** (PM decision under PD-03 Option C, 2026-12-21/22; planning readiness only). Historical status on 20 Dec: assessed NOT APPROVED, because PD-03 was open and decided an MSR boundary.
+- **G2: NOT APPROVED.** G2-5 and G2-6 remain OPEN. The open set has four items: PD-02; the operator attestation on old run directories (PD-07); PM confirmation of the new and changed MSR test definitions (G2-1); and the capacity and schedule evidence (staffing assumptions, and a PM-approved schedule to replace the missed B′ start). PD-04, PD-06, PD-07, PD-10, PD-11, PD-14 and the ledger design note were closed on 2026-12-22. PD-05 and PD-31 were in this set on 20 Dec. They are now start gates for A02 and B04-FC respectively.
 - Details: `G1_G2_FINAL_REASSESSMENT.md`.
 
 ## 6. B′ schedule impact
-These are planning estimates, not commitments.
+These are planning estimates of 20 Dec, not commitments. The end-of-21-Dec deadline has passed, and the 22 Dec start milestone is MISSED. By this model B′ can no longer be met. The PM has approved no revised schedule. The lines below are historical.
 - If the start-of-work decisions arrive by the end of 21 Dec: expected RC 18 Jan 2027, PM acceptance 19 Jan, buffer 0.93 working days.
 - If they arrive on 22 Dec: RC 19 Jan, and B′ is missed.
 - If PD-03 = A or B: B07 adds ≥ 2.0 pd, and B′ is missed.
@@ -61,24 +76,25 @@ These are planning estimates, not commitments.
   - legal basis for opening commitments.
 - Security, open:
   - B-002 (P0);
-  - B-026 (P1): **reachable at source level** on `main` `9be8404`: `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists. PD-30(b) (B03-FC) is a proposed remediation, not an existing control; B03-FC is planned but not authorised (PD-02), implemented or merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network;
-  - A-009 (P1; DEFERRED to A05; no accepted-risk record);
-  - L-001 (if PD-03 rules that PDC counts as ledger).
+  - B-026 (P1): **reachable at source level** on `main` (read at `9be8404`; chaincode unchanged at `844e22d`): `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists. PD-30(b) (B03-FC) is a proposed remediation, not an existing control; B03-FC is planned but not authorised (PD-02), implemented or merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network;
+  - A-009 (P1): OPEN. Fix planned inside A03 (PM 2026-12-22), not implemented. It was DEFERRED to A05 on 20 Dec;
+  - L-001 (P1): OPEN, unresolved residual risk, accepted for research and synthetic data in Phase 1 only (PD-03 Option C).
 - Q-04 is not claimed at deployment level: the lifecycle MAJORITY policy and per-organisation packages are both [Unverified for this repo].
 - PD-30(b) is not implemented, so no workflow is currently disabled by it. This package changes no source code and enables nothing.
 
 ## 8. PM actions
-1. By the end of Mon 21 Dec, decide PD-03, PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 in writing. For PD-07, include the A-009 option and the operator attestation.
-2. Issue PD-02 written per-WP authorisations (A01, A02, A03-MSR, B01, B03-FC, B04-FC, B05), or decide not to.
-3. Confirm the B′ staffing assumptions: Member 1 reallocation, 0.7 FTE, start 22 Dec.
-4. Then decide G1 and G2.
-5. Obtain legal confirmation for PD-05 by 30 Dec. Schedule PD-32 and the legal basis for opening commitments.
+0. Decide what happens with PR #13. All requests are collected in `PHASE1_APPROVAL_PACKAGE_2026-12-22.md` (external archive).
+1. Obtain the written operator attestation on old run directories (PD-07). Approve or correct the draft test definitions (`MSR_TEST_SPEC_ADDENDUM_2026-12-22.md`, external archive). PD-03, PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 are decided.
+2. Issue PD-02 written per-WP authorisations (A01 incl. two lines of `config.yaml`, A02, A03-MSR, B01, B03-FC, B04-FC, B05), or decide not to.
+3. Confirm the staffing assumptions (Member 1 reallocation, 0.7 FTE) and decide on a new schedule. The old B′ start of 22 Dec is MISSED.
+4. Decide G2 after items 1 to 3. The design note had to be approved before the G2 request (PM instruction received 2026-12-22 18:52 +07:00); that approval was given on 2026-12-22 at 19:31 +07:00. G1 is decided.
+5. Obtain legal confirmation for PD-05 before A02 starts (30 Dec in the old B′ model, historical). Schedule PD-32 and the legal basis for opening commitments.
 6. Implementation requires a separate, explicit written PM instruction naming the WP. Commits, pushes, PRs, merges and deployment each need their own instruction.
 
 ## Authorisation boundary
 This handoff does not authorise implementation and does not approve G1 or G2.
 - No repository file, branch, PR or workflow was changed by the planning and evidence work (as of 2026-12-20, before PR #12 was published). The later publication and corrections of these documents are recorded in `PUBLICATION_CONTROL.md`.
 - No authorisation flag was changed. No training or OOF was run.
-- All implementation tests are NOT RUN.
+- No implementation test has accepted execution evidence. All were NOT RUN on 20 Dec.
 
 The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template.
