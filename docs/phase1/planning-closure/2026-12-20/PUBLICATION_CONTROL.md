@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 remains NOT APPROVED. No WP is authorised, and Phase 1 implementation remains ON HOLD by PM status. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`); no authorisation for it is recorded here.
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 remains NOT APPROVED. PD-02 is granted conditionally and is not in effect, so no WP may start, and Phase 1 implementation remains ON HOLD by PM status. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -15,7 +15,7 @@ Independent Review Agent E found that seven statements described the PD-30(b) re
 
 The corrected statements say:
 - **B-026 is reachable at source level** on `main` (read at `9be8404`; chaincode unchanged at `844e22d`). `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled, and no `DISABLED_PENDING` or equivalent guard exists.
-- **PD-30(b) / B03-FC is a proposed remediation, not an existing security control.** B03-FC is planned but not authorised (PD-02), implemented or merged.
+- **PD-30(b) / B03-FC is a proposed remediation, not an existing security control.** B03-FC is planned. Its PD-02 authorisation is not in effect, and it is not implemented or merged.
 - Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 
 Related wording corrections:
@@ -40,13 +40,15 @@ Related wording corrections:
   - **H-1 — OPEN.** An instruction reportedly received 2026-12-22 17:10 +07:00 is not confirmed by the PM. It is not an authoritative PM instruction. Text that had relied on it was removed or rewritten from the verified copies listed in `EVIDENCE_INDEX.md`. Its reported hash appears there only as an unverified reference. Closure requires the original instruction and explicit verification.
   - Corrected: M-1 (source of the Q-11 statements), M-2 (evidence location), M-3 (22 Dec start recorded as MISSED under the old B′ model; old dates kept as history), L-1, L-2, L-5, L-6, L-7 and L-8 (wording, quotations and path conventions).
   - L-3: the G2-2 status is quoted from `M02_master_workplan.md` §6.
-  - Open for the PM [CẦN PM XÁC NHẬN]: Q-11 compliance, L-4 (scope of Q-12), L-9 (release effect of L-001) and a new schedule. The replacement schedule is a **PROPOSAL — NOT APPROVED BY PM**.
+  - Open for the PM [CẦN PM XÁC NHẬN]: Q-11 compliance, L-4 (scope of Q-12), L-9 (release effect of L-001) and a new schedule (at that time; plan K was approved on 2026-12-22 at 20:38 +07:00).
 - Later edits on 2026-12-22 (documentation only):
   - PM instruction received 18:33 +07:00: `EVIDENCE_INDEX.md` records the status and limits of the external archive.
   - PM instructions received 18:44 and 18:52 +07:00: evidence anchors added. The design note had to be approved before the G2 request (`G1_G2_FINAL_REASSESSMENT.md`, `FINAL_PM_HANDOFF.md`).
   - PM decisions received 2026-12-22 19:31, 20:08 and 20:10 +07:00, with permission for these edits received at 20:11 +07:00: all six documents aligned. Design note B01 approved; PD-04, PD-06, PD-07, PD-10, PD-11 and PD-14 decided; A-009 fix planned in A03; G2 open set reduced to four items. The 20 Dec statuses are kept as historical.
   - No finding was closed and no WP was authorised. G2 remains NOT APPROVED and H-1 remains OPEN. Independent review Agent L (2026-12-22): PASS WITH CONDITIONS. Corrections made in response to it are listed below.
-  - Corrections after Agent L: statements that PR #13 (`844e22d`) had made untrue; a notice about PR #13 in five documents; effort figures; a register entry for the design note; exact decision times; path conventions. The disposition of PR #13 is open for the PM. The delta check by Agent L gave PASS for the six documents. After it, only two LOW findings were corrected (three historical dates and one status in the 20 Dec record; one evidence label) and evidence rows were added or re-hashed.
+  - Corrections after Agent L: statements that PR #13 (`844e22d`) had made untrue; a notice about PR #13 in five documents; effort figures; a register entry for the design note; exact decision times; path conventions. The disposition of PR #13 was open for the PM at that time. The delta check by Agent L gave PASS for the six documents. After it, only two LOW findings were corrected (three historical dates and one status in the 20 Dec record; one evidence label) and evidence rows were added or re-hashed.
+  - Those edits were published in PR #14 and merged to `main` on 2026-12-22 at 20:40 +07:00 (`56d43e7`). GitHub shows no review on it, and the account that opened it also merged it. The merge approves no gate.
+  - PM decisions received 2026-12-22 20:38 +07:00: all six documents aligned on branch `docs/phase1-approval-decisions-2026-12-22`, after independent review Agent O (PASS WITH CONDITIONS; its 14 findings were corrected). G2-1 approved; PD-02 granted conditionally; PD-31 decided; plan K approved; PR #13 option K. No finding was closed. G2 remains NOT APPROVED and H-1 remains OPEN. Personal names are kept out of the repository.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -87,11 +89,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-49985b23c2ad2279c5bbb0b600afd80469c429445c1d189740765f68b27f5be0  EVIDENCE_INDEX.md
-0f66de2d16a7c8fe87cda0bc6b9c53a37d60f438a38567afe61a09e9fbf5797a  FINAL_OPEN_DECISION_REGISTER.md
-218bc43c90407f4a7dceece249c905d217bdf75d13751698c359a8d10839bee2  FINAL_PM_HANDOFF.md
-4a2a7d5d5587ca535aa24fb692830c0368dcb8bc79480cbca1ab9759e0991046  G1_G2_FINAL_REASSESSMENT.md
-8e43edf1b9fc7cd985223cf02e2ee659c56143e59ce7ac13996e290b2ae73070  PM_DECISION_BRIEFS.md
+c8239e45ab66244eb1c395b46967debae5a81639c25eaf605e71b1fc5e877818  EVIDENCE_INDEX.md
+abbcfe3c7b75e38184b6528460e4a9845090b362a3eeb792c897795a118a6a55  FINAL_OPEN_DECISION_REGISTER.md
+012cbf220106b10e9a9f17e91801a598f7c3db78ea90a1a19d5c5ab849587260  FINAL_PM_HANDOFF.md
+57ab8ff165123ce63eecd915f100003b1c369089faaa4f12baa7d0a085206b13  G1_G2_FINAL_REASSESSMENT.md
+d7ddcb8f127b9cbb81a740ab557f4726dbbad3fee430f2e69a3b636d5ec15805  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
