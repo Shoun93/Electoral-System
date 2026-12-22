@@ -20,12 +20,12 @@ SHA256_SIZE = 32         # byte -> 64 ký tự hex
 # Khớp validPred trong modules/blockchain-ledger/chaincode/ballot/main.go
 VALID_PREDS = frozenset({"valid", "blank", "erased", "wrong_mark", "multi_mark", "PENDING_REVIEW"})
 
-_LOWER_HEX_RE = re.compile(r"^[0-9a-f]+$")
+_LOWER_HEX_RE = re.compile(r"[0-9a-f]+")
 
 
 def validate_hex(name, value, nbytes):
     """Kiểm tra chuỗi hex chữ thường đúng số byte (PD-14 lowercase strict)."""
-    if not isinstance(value, str) or len(value) != nbytes * 2 or not _LOWER_HEX_RE.match(value):
+    if not isinstance(value, str) or len(value) != nbytes * 2 or not _LOWER_HEX_RE.fullmatch(value):
         raise ValueError(f"{name} phải là hex chữ thường đúng {nbytes} byte ({nbytes * 2} ký tự)")
     return value
 

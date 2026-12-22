@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "fabric_batch.json, contract version 1 (I01a)",
+  "description": "Public batch artifact shared by modules/ballot-validation-ai (Python) and modules/blockchain-ledger (Go chaincode). ORDER RULE: refs is sorted by commitment in ascending lexicographic order. This same sorted list is the refs argument of RegisterExpectedBallots and the input of the Merkle root. SUBMISSION RULE: RecordBallot submissions follow commitment order, never input order. LIMIT 1: the chaincode keeps refs in the order received, so the order on the ledger is sorted only if each set is registered in one sorted RegisterExpectedBallots call. LIMIT 2: no submission layer exists, so the submission rule cannot be tested end to end. FIELDS: only the fields declared here are allowed. Salt, image_sha256, filenames, and index or position fields are never allowed. MODEL PROVENANCE: UNDECIDED — DEFERRED TO SEPARATE APPROVED WP (T-LBL-05). JSON Schema cannot express the order rule, count == length of refs, the root comparison, or the refusal of decimal forms such as 1.0 (a standard validator accepts them as integers). The contract check applies them from these descriptions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "batch_id", "set_id", "refs", "count"],
+  "properties": {
+    "schema_version": {
+      "description": "Contract version: the JSON integer 1. The text \"1\", true and the decimal form 1.0 are rejected.",
+      "type": "integer",
+      "const": 1
+    },
+    "batch_id": {
+      "description": "Batch identifier.",
+      "type": "string",
+      "minLength": 1
+    },
+    "set_id": {
+      "description": "Identifier of the expected set: the setID argument of RegisterExpectedBallots.",
+      "type": "string",
+      "minLength": 1
+    },
+    "refs": {
+      "description": "Ballot commitments in the order given by the order rule. An empty list and duplicates are rejected. This check covers one artifact only, not uniqueness across sets or batches.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "description": "Exactly 64 lowercase hexadecimal characters. Uppercase is rejected, never converted. A trailing newline is rejected.",
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "count": {
+      "description": "A JSON integer equal to the length of refs.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "expected_root_local_only": {
+      "description": "Optional. Merkle root of refs in the order given by the order rule, for local comparison only. If present, it must equal the recomputed root. The chaincode computes its own root and does not accept one from a client.",
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

@@ -20,14 +20,11 @@ import json
 import commitment as cm
 import merkle
 
-INTEGRATION_SCHEMA_VERSION = "I01a-v1"
+INTEGRATION_SCHEMA_VERSION = 1   # số nguyên JSON, không phải chuỗi "1"
 
-# Các khóa bí mật / PII tuyệt đối không được xuất hiện trong payload công khai gửi lên sổ cái.
-FORBIDDEN_PUBLIC_KEYS = frozenset({
-    "salt", "commitSalt", "commit_salt", "pred", "conf",
-    "imageSha256", "image_sha256", "file", "filename", "image_path",
-    "pseudoId", "pseudo_id", "voter_id", "name", "dob", "cccd", "cmnd",
-})
+# Danh sách trường đóng của fabric_batch.json (docs/contracts/fabric_batch.schema.json).
+REQUIRED_BATCH_FIELDS = frozenset({"schema_version", "batch_id", "set_id", "refs", "count"})
+OPTIONAL_BATCH_FIELDS = frozenset({"expected_root_local_only"})
 
 
 def canonical_order_refs(refs):
@@ -107,7 +104,6 @@ def build_fabric_batch(commits, batch_prefix="observed-test", set_prefix="set-")
     set_id = f"{set_prefix}{batch_id}"
     return {
         "schema_version": INTEGRATION_SCHEMA_VERSION,
-        "order_rule": "lexicographical_asc_lowercase_commit_hex",
         "batch_id": batch_id,
         "set_id": set_id,
         "refs": ordered,
@@ -118,30 +114,41 @@ def build_fabric_batch(commits, batch_prefix="observed-test", set_prefix="set-")
 
 def verify_batch_parity(batch):
     """Kiểm tra toàn vẹn một object `fabric_batch.json` theo hợp đồng I01a:
-      - Không chứa khóa bí mật / PII bị cấm.
+      - Đủ trường bắt buộc và không có trường nào ngoài danh sách đóng.
+      - `schema_version` là số nguyên 1; `batch_id`, `set_id` là chuỗi không rỗng.
       - `refs` hợp lệ (lowercase 64-hex), không trùng, đã sắp đúng thứ tự I01a.
-      - `count == len(refs)` và `merkle.root(refs) == expected_root_local_only`.
+      - `count == len(refs)`; nếu có `expected_root_local_only` thì bằng `merkle.root(refs)`.
     """
     if not isinstance(batch, dict):
         raise ValueError("batch phải là dict")
-    forbidden = FORBIDDEN_PUBLIC_KEYS.intersection(batch.keys())
-    if forbidden:
-        raise ValueError(f"fabric_batch chứa trường bí mật/PII bị cấm: {sorted(forbidden)}")
-    for req in ("batch_id", "set_id", "refs", "count", "expected_root_local_only"):
-        if req not in batch:
-            raise ValueError(f"fabric_batch thiếu trường bắt buộc: {req}")
+    missing = REQUIRED_BATCH_FIELDS - batch.keys()
+    if missing:
+        raise ValueError(f"fabric_batch thiếu trường bắt buộc: {sorted(missing)}")
+    unknown = batch.keys() - REQUIRED_BATCH_FIELDS - OPTIONAL_BATCH_FIELDS
+    if unknown:
+        raise ValueError(f"fabric_batch chứa trường không khai báo: {sorted(unknown, key=str)}")
+    version = batch["schema_version"]
+    # type() thay vì ==: True và 1.0 đều bằng 1 trong Python.
+    if type(version) is not int or version != INTEGRATION_SCHEMA_VERSION:
+        raise ValueError(f"schema_version phải là số nguyên {INTEGRATION_SCHEMA_VERSION}, nhận được {version!r}")
+    for name in ("batch_id", "set_id"):
+        if not isinstance(batch[name], str) or not batch[name]:
+            raise ValueError(f"{name} phải là chuỗi không rỗng")
 
     refs = batch["refs"]
+    if not isinstance(refs, list):
+        raise ValueError("refs phải là danh sách")
     ordered = canonical_order_refs(refs)
-    if list(refs) != ordered:
+    if refs != ordered:
         raise ValueError("refs không tuân thủ quy tắc thứ tự chuẩn I01a (chưa sắp tăng dần)")
-    if batch["count"] != len(ordered):
-        raise ValueError(f"count ({batch['count']}) không khớp len(refs) ({len(ordered)})")
+    if type(batch["count"]) is not int or batch["count"] != len(ordered):
+        raise ValueError(f"count ({batch['count']!r}) không khớp len(refs) ({len(ordered)})")
 
-    recomputed = merkle.root(ordered)
-    if batch["expected_root_local_only"] != recomputed:
-        raise ValueError(
-            f"expected_root_local_only ({batch['expected_root_local_only']}) "
-            f"không khớp merkle.root(refs) ({recomputed})"
-        )
+    if "expected_root_local_only" in batch:
+        recomputed = merkle.root(ordered)
+        if batch["expected_root_local_only"] != recomputed:
+            raise ValueError(
+                f"expected_root_local_only ({batch['expected_root_local_only']}) "
+                f"không khớp merkle.root(refs) ({recomputed})"
+            )
     return True
