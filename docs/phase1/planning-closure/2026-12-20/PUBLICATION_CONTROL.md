@@ -14,7 +14,7 @@ Independent Review Agent E found that seven statements described the PD-30(b) re
 - `G1_G2_FINAL_REASSESSMENT.md`: G1 row 5 and G2 row 9.
 
 The corrected statements say:
-- **B-026 is reachable at source level** on `main` (read at `9be8404`; chaincode unchanged at `844e22d`). `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled, and no `DISABLED_PENDING` or equivalent guard exists.
+- **B-026 is reachable at source level** on `main` (read at `9be8404` and again at `d5a2bee`). `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled, and no `DISABLED_PENDING` or equivalent guard exists.
 - **PD-30(b) / B03-FC is a proposed remediation, not an existing security control.** B03-FC is planned. Its PD-02 authorisation is not in effect, and it is not implemented or merged.
 - Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 
@@ -54,7 +54,8 @@ Related wording corrections:
   - PM instruction received 2026-12-22 21:16 +07:00: start of I01a, A01 and A03-MSR recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected.
   - The three WPs were published in separate pull requests: #16 (I01a), #17 (A01) and #18 (A03-MSR). The account that opened #16 also merged it on 2026-12-22, without a review on GitHub. A merge is not an acceptance.
   - PM decision received 2026-12-22 about 22:31 +07:00: I01a accepted for unit/contract scope; recorded in all six documents, with the merges of PR #10 and PR #15 to #18. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 6 findings were corrected.
-  - PM decision received 2026-12-22 22:51 +07:00: start of B01 and B05, scope of A01, acceptance of A03-MSR at unit level, PR #10; recorded in all six documents. No finding was closed. Work in PR #20, #21 and #22 is not merged. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
+  - PM decision received 2026-12-22 22:51 +07:00: start of B01 and B05, scope of A01, acceptance of A03-MSR at unit level, PR #10; recorded in all six documents. No finding was closed. Work in PR #20, #21 and #22 was not merged at that time. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
+  - PM decision received 2026-12-22 23:22 +07:00 (`--csv`, A01 scope) and the merge of PR #19 to #22: recorded in all six documents. No finding was closed. Independent delta review Agent O: FAIL, because A-AC-07 was reported PASS. Its 4 findings were corrected; delta check: PASS.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -95,11 +96,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-93c511f887c9d65ba83c8da18ec4d7446c50cfb76728b720dbc035bf0577d959  EVIDENCE_INDEX.md
-63bbba393f3266e3079525d02f4ac49ea198bbb9db1908b4d53b80a9fcc31e2f  FINAL_OPEN_DECISION_REGISTER.md
-f5e9e5d9f62ba2640c9c98bb7f415c6ca0c609242c123dd78fc1023323277405  FINAL_PM_HANDOFF.md
-d0634fdaad57bd0c1fb1b5832084f1a6936bc1242ef7ddcbc3d7e0cf13444e71  G1_G2_FINAL_REASSESSMENT.md
-0541392e6818afdde7c7d2a97488fa5192bee9b897726b60525868b130507157  PM_DECISION_BRIEFS.md
+96cda69b49f51084b0ae3149af65d1ef91c8b9c16f4da13267bf696c5c66314b  EVIDENCE_INDEX.md
+83549377194f6ec6e943e0cf08da2652083465f0f4890960bd47c0be7e492610  FINAL_OPEN_DECISION_REGISTER.md
+4ffd8ff85072157b3483d599f8188fcba4105456639d1e2edb9a4522aa0570c0  FINAL_PM_HANDOFF.md
+8d23a18fc826cd611c48ebe271eb6d123faf17bf2721fee7e06a3c17c51da731  G1_G2_FINAL_REASSESSMENT.md
+71975a7f15f7693e4da6acdde2ce135e5cd8b3f0441047eeac9bd102cccd910d  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 

@@ -67,8 +67,14 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - The scope of A01 is extended by two files: `tests/test_ai_pipeline_privacy.py` for T-FC-06, and the protected file `predict.py` for T-LS-07 only.
 - **A03-MSR is ACCEPTED at unit level** (PR #18, `5aa7356`). A-009 stays OPEN: mitigated, not removed.
 - The merge of PR #10 was intended. Its freeze is lifted.
-- Work done after this decision, in open pull requests, not merged and not accepted: PR #20 (B01), PR #21 (B05), PR #22 (A01, T-FC-06 and T-LS-07). Evidence is at unit level, on synthetic data; Fabric tests are NOT RUN. A01 stays INCOMPLETE, because A-AC-26 also needs the audit-log fix in `src/opening_store.py`, planned in A02.
+- Work done after this decision, in pull requests that were open at that time (merged later, see the ninth update), not accepted: PR #20 (B01), PR #21 (B05), PR #22 (A01, T-FC-06 and T-LS-07). Evidence is at unit level, on synthetic data; Fabric tests are NOT RUN. A01 stays INCOMPLETE, because A-AC-26 also needs the audit-log fix in `src/opening_store.py`, planned in A02.
 - B01 must not reach any channel without B03-FC.
+
+**Ninth update 2026-12-22 (documentation only).** PM decision received 23:22 +07:00 (record: `PM_DECISION_RECORD_CSV_NO_OVERWRITE_2026-12-22.md`, external archive), and the state of `main` at `d5a2bee`:
+- **`predict.py --csv` must refuse an existing target** with a clear error and keep the old file. `tests/test_verdict_separation.py` is added to the A01 scope for this behaviour. Implemented in PR #23: not merged, not accepted. Until it is merged, `main` replaces an existing writable `.csv` file.
+- PR #19 to #22 are merged. **B01, B05 and the rest of A01 are on `main`, not accepted.** On `d5a2bee`: 187 Python tests OK, both Go packages OK. A-AC-06: PASS at unit level, on synthetic data; it finds declared duplicates only, not rescans or a false hash. A-AC-07: INCOMPLETE. All its listed tests pass at unit level, but it also requires that supersede and batch closing are disabled, which needs B03-FC. Fabric tests are NOT RUN. No finding is closed.
+- **`main` must not be deployed to any channel until B03-FC is merged:** `ProposeSupersedeExpectedSet` still ignores `refowner` (B-026).
+- `main` is still unprotected (checked 2026-12-22 23:23 +07:00). One account opened and merged PR #19 to #22, without a review on GitHub [CẦN PM XÁC NHẬN].
 
 **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 
@@ -122,7 +128,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 ### PD-30 — Q-04 while B03 is deferred
 - **Question:** how to stop an unapproved final set while full dual control (B03) is deferred?
 - **Options:** (a) snapshot-bound approval B03-A (+2.00 pd; misses B′); (b) CommitBatch, AttestEmptySet and Supersede disabled (B03-FC); (c) full B03.
-- **Security/integrity:** (b) is a **proposed** remediation (B03-FC) that would make these workflows fail closed at chaincode level once implemented; it is not an existing security control. **Current state at source level on `main` (read at `9be8404`; chaincode unchanged at `844e22d`): `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists.** B03-FC is planned. Its PD-02 authorisation is not in effect, and it is not implemented or merged. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) is open and **reachable at source level**; it would become unreachable only after B03-FC is implemented and merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
+- **Security/integrity:** (b) is a **proposed** remediation (B03-FC) that would make these workflows fail closed at chaincode level once implemented; it is not an existing security control. **Current state at source level on `main` (read at `9be8404` and again at `d5a2bee`): `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists.** B03-FC is planned. Its PD-02 authorisation is not in effect, and it is not implemented or merged. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) is open and **reachable at source level**; it would become unreachable only after B03-FC is implemented and merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 - **Privacy:** none.
 - **Cost/schedule/maintenance:** (b) is inside the 19.25 pd.
 - **Evidence:** PM instruction (approval); `PM_DECISION_BRIEF.md` PD-30; A-AC-23.
@@ -153,10 +159,10 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Security/integrity:** under A/B, Org3 cannot verify a commitment without the operator's salt. Under C, B-014 remains a documented privacy risk.
 - **Privacy:** if PDC counts as ledger, Q-11 is currently violated (L-001).
 - **Cost/schedule/maintenance:** A or B needs B07 (≥ 2.0 pd) and misses B′ per the generated sensitivity table. C costs nothing now.
-- **Evidence:** `M01_salt_custody_options.md`; L-001 (`main.go:283`, STATIC).
+- **Evidence:** `M01_salt_custody_options.md`; L-001 (`main.go:283`, `:302` at `d5a2bee`, STATIC).
 - **Owner:** PM. **Status: DECIDED — Option C** (PM written instruction received 2026-12-21 19:13 +07:00; exact Q-12 definition and documentation scope confirmed in the PM instruction received 2026-12-22 00:53 +07:00). Was **OPEN** on 20 Dec.
 - **Mandatory conditions (PM):**
-  1. The salt remains stored as hexadecimal data in the Private Data Collection (PDC) at `main.go:283`.
+  1. The salt remains stored as hexadecimal data in the Private Data Collection (PDC) at `main.go:283` (`:302` at `d5a2bee`).
   2. L-001 remains an **unresolved residual risk** (see *Residual risks*).
   3. Image filenames must be removed from CSV output (A-003, A02). Status: **NOT IMPLEMENTED**.
   4. A missing or empty `BALLOT_SALT_KEY` must fail closed. Required before A01 acceptance — code merged to `main` in PR #13 (`844e22d`, 2026-12-22) without a PD-02 authorisation; NOT ACCEPTED. The later conditional PD-02 grant is not retroactive.
@@ -235,7 +241,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Privacy:** none.
 - **Cost/schedule/maintenance:** small.
 - **Evidence:** PM brief PD-14.
-- **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 19:31 +07:00; T-MRK-01 wording approved 20:08). Was **OPEN** on 20 Dec. Lowercase is enforced in `requireHex` (`main.go`) by B01, in PR #20: not merged, not accepted. `merkle/merkle.go` stays unchanged and is not added to PD-02. T-MRK-01 is adjusted; A-AC-12 is unchanged.
+- **Owner:** PM. **Status: DECIDED — option (a)** (PM decision received 2026-12-22 19:31 +07:00; T-MRK-01 wording approved 20:08). Was **OPEN** on 20 Dec. Lowercase is enforced in `requireHex` (`main.go`) by B01 (PR #20, on `main`): not accepted. `merkle/merkle.go` stays unchanged and is not added to PD-02. T-MRK-01 is adjusted; A-AC-12 is unchanged.
 - **Blocks:** nothing further for G2.
 
 ### PD-31 — Q-06 while B04 is deferred
@@ -281,7 +287,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Blocks:** any real opening. The package does not list it as a G2 dependency. Whether A02 may build the mechanism without it is [CẦN PM XÁC NHẬN]. An implementation was merged in PR #13 (`844e22d`) before this question was answered. No legal rule is inferred here.
 
 ### FAB-Q04 — Deployment-level Q-04 on Hyperledger Fabric `[Unverified for this repo]`
-- **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are planned but **not implemented** (see PD-30); on `main` (read at `9be8404`; chaincode unchanged at `844e22d`) there are no guards to bypass, and the workflows are enabled.
+- **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are planned but **not implemented** (see PD-30); on `main` (read at `9be8404` and again at `d5a2bee`) there are no guards to bypass, and the workflows are enabled.
 - **Known paths:**
   1. the default MAJORITY `LifecycleEndorsement` policy would let Org1 + Org2 approve and commit a chaincode definition that lacks the planned guards;
   2. per-organisation chaincode packages under the endorsement policy `OutOf(2,'Org1MSP.peer','Org2MSP.peer','Org3MSP.peer')` (`modules/blockchain-ledger/network/deploy.sh:12`).
@@ -321,7 +327,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 
 ### L-001 — Salt persisted in the Private Data Collection
 - **Status: OPEN — unresolved residual risk.** Not mitigated, closed or resolved.
-- **Location:** `modules/blockchain-ledger/chaincode/ballot/main.go:283`. The salt is stored as hexadecimal data in the PDC.
+- **Location:** `modules/blockchain-ledger/chaincode/ballot/main.go:283` (`:302` at `d5a2bee`). The salt is stored as hexadecimal data in the PDC.
 - **Finding (package register):** P1. Q-11 says the salt stays off-ledger; it is persisted in private state on Org2/Org3 peers.
 - **PM acceptance (PD-03 Option C, PM written instruction received 2026-12-21 19:13 +07:00; exact Q-12 definition and documentation scope confirmed in the PM instruction received 2026-12-22 00:53 +07:00):** accepted as residual risk for **research and synthetic data in Phase 1 only**.
 - **Prohibition:** no real election images or data before both of the following:
@@ -336,4 +342,4 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - No training or OOF.
 - No repository file edited (as of 2026-12-20, before PR #12 was published).
 - Accepted execution evidence exists for I01a (unit/contract scope) and A03-MSR (unit level) only. All tests were NOT RUN on 20 Dec.
-- All eight 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth and the eighth record start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
+- All nine 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth and the eighth record start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
