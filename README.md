@@ -11,7 +11,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
 | Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Pipeline huấn luyện đang khóa fail-closed; chưa nghiệm thu (dữ liệu giả lập) | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng (bước chọn ngưỡng đang khóa), ghi kết quả lên hash-chain |
-| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3, private data, gốc Merkle theo lô |
+| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3, private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | SmartBFT cần 4 orderer và cấu hình `bft-config/` |
 | Đăng ký/xác thực cử tri | — | 🔜 Kế hoạch | Xác thực danh tính cử tri trước khi bỏ phiếu |
 | Tổng hợp kết quả | — | 🔜 Kế hoạch | Tổng hợp từ nhiều trạm kiểm phiếu, đối chiếu với sổ cái |
@@ -292,7 +292,7 @@ Tóm tắt thiết kế:
 | Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). Quy trình CCaaS dùng `network.sh deployCCAAS` |
-| Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch đã chạy trên máy phát triển với bản CCaaS chưa commit. Chưa có kiểm thử tự động |
+| Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch đã chạy trên máy phát triển với bản CCaaS chưa commit (trước B03-FC, chưa kiểm chứng lại). Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ✅ `docs/stride.md`. Còn 2 kịch bản chưa kiểm thử (sửa private data, DoS) |
 | PBFT (SmartBFT) | ❌ Chưa làm |
 | Kịch bản nút độc hại, DoS, đo TPS và độ trễ | ❌ Chưa làm |
