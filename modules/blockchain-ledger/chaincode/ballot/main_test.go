@@ -96,15 +96,23 @@ type fakeStub struct {
 	st *txState
 }
 
-func (s fakeStub) GetState(k string) ([]byte, error)          { return s.st.state[k], nil }
-func (s fakeStub) GetPrivateData(_, k string) ([]byte, error) { return s.st.private[k], nil }
-func (s fakeStub) GetTransient() (map[string][]byte, error)   { return s.st.transient, nil }
+func (s fakeStub) GetState(k string) ([]byte, error) { return s.st.state[k], nil }
+func (s fakeStub) GetPrivateData(coll, k string) ([]byte, error) {
+	if coll != "BallotPrivate" {
+		return nil, errors.New("collection không tồn tại: " + coll)
+	}
+	return s.st.private[k], nil
+}
+func (s fakeStub) GetTransient() (map[string][]byte, error) { return s.st.transient, nil }
 func (s fakeStub) PutState(k string, v []byte) error {
 	s.st.tx.puts++
 	s.st.tx.state[k] = v
 	return nil
 }
-func (s fakeStub) PutPrivateData(_, k string, v []byte) error {
+func (s fakeStub) PutPrivateData(coll, k string, v []byte) error {
+	if coll != "BallotPrivate" {
+		return errors.New("collection không tồn tại: " + coll)
+	}
 	s.st.tx.privPuts++
 	s.st.tx.private[k] = v
 	return nil
@@ -956,7 +964,7 @@ func TestDN02RejectedCallsAttemptNoWrite(t *testing.T) {
 		{"record/ảnh chữ hoa", record(func(b *ballot) { b.image = strings.ToUpper(b.image) })},
 		{"record/ảnh 31 byte", record(func(b *ballot) { b.image = b.image[2:] })},
 		{"record/commit không khớp", record(func(b *ballot) { b.commit = fresh })},
-		{"record/commit đã có", func() error { return recorded.send(st, c, officer) }},
+		{"record/gửi lại nguyên phiếu", func() error { return recorded.send(st, c, officer) }},
 		{"record/pseudoID đã có", record(func(b *ballot) { b.pseudoID = recorded.pseudoID })},
 		{"record/ảnh đã có", record(func(b *ballot) { b.image = recorded.image })},
 		{"model/sai MSP", func() error { return c.RecordModelAnchor(officer, fresh, fresh) }},
@@ -965,6 +973,12 @@ func TestDN02RejectedCallsAttemptNoWrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { mustReject(t, st, tc.call) })
 	}
+	t.Run("record/chỉ commit đã có", func(t *testing.T) { // pseudoID và ảnh mới: chỉ khóa công khai chặn được
+		key := "ballotcommit:" + valid.commitment()
+		st.state[key] = []byte("{}")
+		defer delete(st.state, key)
+		mustReject(t, st, record(func(*ballot) {}))
+	})
 	must(t, valid.send(st, c, officer)) // phiếu gốc hợp lệ: mỗi ca ở trên bị từ chối vì đúng thay đổi của nó
 }
 
@@ -1006,7 +1020,7 @@ func TestDN03NoSecretInErrorsEventsOrPublicState(t *testing.T) {
 	}
 	for name, text := range texts {
 		for _, secret := range []string{testImageSHA, imageOf("DN-03"), testSalt[1:], hex.EncodeToString([]byte(testSalt[1:])),
-			"multi_mark", "0.9371", "zz_label", "7.7777"} {
+			"multi_mark", "0.9371", "zz_label", "7.7777", testPseudoID, strings.Repeat("ef", pseudoIDSize)} {
 			if strings.Contains(strings.ToLower(text), strings.ToLower(secret)) {
 				t.Errorf("%s lộ %q: %s", name, secret, text)
 			}
