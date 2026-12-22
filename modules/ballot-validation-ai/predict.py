@@ -1,12 +1,15 @@
 """
-KIỂM TRA PHIẾU: nhập đường dẫn ảnh → cho biết phiếu có HỢP LỆ không và LỖI GÌ.
+NHÃN KỸ THUẬT CỦA ẢNH PHIẾU: nhập đường dẫn ảnh → nhãn hình thái do mô hình dự đoán và lý do.
+
+Đây không phải kết luận nghiệp vụ hay pháp lý: mọi phiếu đều có business_status = PENDING_REVIEW và
+legal_label = LEGAL_UNRESOLVED. `status` chỉ là cờ định tuyến của mô hình.
 
 Chạy trong modules/ballot-validation-ai/ (cần một run hoàn tất của main.py trong results/runs/):
     python predict.py                  # chế độ nhập: gõ (hoặc kéo-thả) đường dẫn ảnh, Enter; để trống để thoát
     python predict.py anh.png          # một ảnh
     python predict.py thu_muc/ --csv ket_qua.csv
 
-Với mỗi ảnh: in kết luận + lỗi + lý do bằng tiếng Việt, và lưu ảnh đã đánh dấu vào results/annotated/.
+Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt, và lưu ảnh đã đánh dấu vào results/annotated/.
 Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô ở vị trí mẫu).
 """
 import argparse
@@ -29,6 +32,7 @@ from feature_c45 import extract_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
 from stray_cnn import StrayNet, maxpool_input, predict_ensemble
 import manifest as mf
+from legal_label import assign_legal_label
 from decision import confidences, is_pending
 
 IMG_W, IMG_H = 1200, 850
@@ -36,14 +40,16 @@ BOX_X1, BOX_X2, BOX_SIZE = 671, 707, 36
 CAND_Y0, CAND_STEP, NAME_X, N_BOX = 370, 43, 722, 5
 EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 
-# Tên lỗi (tiếng Việt) cho từng nhãn
-ERROR_NAME = {
-    "valid": "Không có lỗi",
-    "blank": "Phiếu trắng (không đánh dấu ô nào)",
-    "erased": "Gạch xóa toàn bộ / nhiều ô bị gạch",
-    "wrong_mark": "Đánh dấu sai vị trí hoặc ghi thêm tên ngoài danh sách",
-    "multi_mark": "Chọn quá số đại biểu cho phép (tối đa 3)",
+# Mô tả hình thái (tiếng Việt) của từng nhãn kỹ thuật, không phải kết luận về phiếu
+DESCRIPTION = {
+    "valid": "Dấu nằm trong ô",
+    "blank": "Không phát hiện dấu trong ô",
+    "erased": "Nhiều ô bị gạch hoặc xóa",
+    "wrong_mark": "Dấu ngoài ô hoặc có chữ ghi thêm",
+    "multi_mark": "Nhiều ô có dấu",
 }
+# Chưa có bảng ánh xạ nhãn kỹ thuật → nghiệp vụ được phê duyệt nên mọi phiếu đều chờ duyệt.
+BUSINESS_STATUS = "PENDING_REVIEW"
 LEFT_BAND_THR, EXTRA_ZONE_THR = 0.011, 0.022   # ngưỡng lấy từ luật C4.5 trong README
 
 
@@ -75,13 +81,30 @@ def load_models():
     for p in (c45_path, mark_path, stray_path):
         if not os.path.exists(p):
             sys.exit(f"Thiếu {p}. Chạy main.py trước.")
+    _check_model_hashes(run_dir, (c45_path, mark_path, stray_path))
     th = load_thresholds(os.path.join(run_dir, "metrics.json"))
     return joblib.load(c45_path), (_load_ensemble(MarkCNN, mark_path), _load_ensemble(StrayNet, stray_path)), th
 
 
+def _check_model_hashes(run_dir, paths):
+    """Đối chiếu SHA-256 của mọi mô hình với manifest cùng run TRƯỚC khi nạp file đầu tiên (A-009).
+
+    Chỉ giảm thiểu, không loại bỏ A-009: joblib vẫn unpickle file khớp hash, người sửa được cả manifest
+    vẫn qua được, và file bị tráo giữa lúc băm và lúc nạp không bị phát hiện."""
+    try:
+        with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
+            artifacts = json.load(f)["artifacts"]
+        expected = [artifacts[f"models/{os.path.basename(p)}"] for p in paths]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        sys.exit(f"Không đọc được hash mô hình từ manifest của {run_dir} ({e!r}). Không nạp mô hình nào.")
+    for p, digest in zip(paths, expected):
+        if mf.file_sha256(p) != digest:
+            sys.exit(f"{p} không khớp SHA-256 trong manifest. Không nạp mô hình nào.")
+
+
 def _load_ensemble(cls, path):
     models = []
-    for state in torch.load(path, map_location=DEVICE):
+    for state in torch.load(path, map_location=DEVICE, weights_only=True):
         model = cls()
         model.load_state_dict(state)
         models.append(model.to(DEVICE if cls is MarkCNN else "cpu").eval())
@@ -104,12 +127,10 @@ def explain(label, marked, left_ink, extra_ink):
     """Lý do cụ thể bằng tiếng Việt."""
     n = len(marked)
     names = ", ".join(f"đại biểu {i + 1}" for i in marked)
-    if label == "valid":
-        return f"Đã chọn {n} đại biểu ({names}), đúng quy định 1–3."
+    if label in ("valid", "multi_mark"):
+        return f"Phát hiện dấu trong {n} ô ({names})."
     if label == "blank":
         return "Không phát hiện dấu nào trong 5 ô."
-    if label == "multi_mark":
-        return f"Chọn {n} đại biểu ({names}), vượt mức tối đa 3."
     if label == "erased":
         return "Phát hiện nét gạch/xóa phủ nhiều ô trong danh sách."
     parts = []
@@ -122,7 +143,7 @@ def explain(label, marked, left_ink, extra_ink):
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
-    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và kết luận (chữ không dấu vì cv2)."""
+    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và nhãn kỹ thuật (chữ không dấu vì cv2)."""
     vis = cv2.cvtColor(img_gray, cv2.COLOR_GRAY2BGR)
     for i, b in enumerate(layout["boxes"]):
         on = p_marks[i] > 0.5
@@ -133,10 +154,9 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
     for key in ("left_band", "extra_zone"):
         b = layout[key]
         cv2.rectangle(vis, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (0, 140, 255), 1)
-    ok = label == "valid" and not conflict
-    text = "CAN XAC MINH" if conflict else "HOP LE" if ok else "KHONG HOP LE"
-    cv2.putText(vis, text + f" [{label}]", (20, IMG_H - 20),
-                cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 160, 0) if ok else (0, 0, 220), 3)
+    # Một màu cho mọi nhãn: màu không được mang ý nghĩa kết luận.
+    cv2.putText(vis, f"NHAN KY THUAT: {label}" + (" - CAN XAC MINH" if conflict else ""), (20, IMG_H - 20),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.1, (160, 80, 0), 3)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     cv2.imwrite(out_path, vis)
 
@@ -144,7 +164,9 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
 def predict_one(path, c45, cnn, th, layouts):
     img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     if img is None:
-        return {"file": os.path.basename(path), "error": "không đọc được ảnh"}
+        return {"file": os.path.basename(path), "error": "không đọc được ảnh", "technical_label": None,
+                "status": "PENDING_REVIEW", "business_status": BUSINESS_STATUS,
+                "legal_label": assign_legal_label(None).legal_label}
     if img.shape != (IMG_H, IMG_W):
         img = cv2.resize(img, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA)
     layout = layouts.get(os.path.basename(path), default_layout())
@@ -163,18 +185,19 @@ def predict_one(path, c45, cnn, th, layouts):
                            extra=p_stray >= th["tau_stray"])[0])
     label = CFG["labels"][k]
     marked = [int(i) for i in np.where(p_marks[0] > 0.5)[0]]
-    conflict = label == "valid" and not 1 <= len(marked) <= 3     # C4.5 nói hợp lệ nhưng số ô có dấu trái quy tắc
+    # Quy tắc 1–3 ô chỉ được chuyển phiếu sang chờ duyệt, không kết luận gì. [Legal confirmation needed]
+    conflict = label == "valid" and not 1 <= len(marked) <= 3
     pend = pend or conflict
     name = os.path.splitext(os.path.basename(path))[0]
     out_img = abspath(os.path.join(CFG["results_dir"], "annotated", name + "_ketqua.png"))
     annotate(img, layout, p_marks[0], label, out_img, conflict)
-    return {"file": os.path.basename(path), "label": label,
-            "valid": "CHƯA XÁC ĐỊNH" if conflict else "CÓ" if label == "valid" else "KHÔNG",
-            "error": "Cần người xác minh" if conflict else ERROR_NAME[label],
-            "reason": (f"Mâu thuẫn: dự đoán hợp lệ nhưng phát hiện {len(marked)} ô có dấu (quy định 1–3)."
+    return {"file": os.path.basename(path), "technical_label": label, "description": DESCRIPTION[label],
+            "reason": (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
+                       "[Legal confirmation needed]"
                        if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7]))),
             "confidence": round(float(proba[0, k]), 4),
-            "status": "PENDING_REVIEW (nên để người xác minh)" if pend else "AUTO_CLASSIFIED",
+            "status": "PENDING_REVIEW" if pend else "AUTO_CLASSIFIED",
+            "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(label).legal_label,
             "marked_boxes": marked, "annotated": out_img}
 
 
@@ -183,11 +206,11 @@ def show(r):
         print(f"[{r['file']}] LỖI: {r['error']}")
         return
     print(f"\n=== {r['file']} ===")
-    print(f"  Hợp lệ?   : {r['valid']}")
-    print(f"  Lỗi       : {r['error']}")
-    print(f"  Lý do     : {r['reason']}")
-    print(f"  Tin cậy   : {r['confidence']}  |  {r['status']}")
-    print(f"  Ảnh đánh dấu: {r['annotated']}")
+    print(f"  Nhãn kỹ thuật: {r['technical_label']} ({r['description']})")
+    print(f"  Lý do        : {r['reason']}")
+    print(f"  Tin cậy      : {r['confidence']}  |  định tuyến: {r['status']}")
+    print(f"  Nghiệp vụ    : {r['business_status']}  |  pháp lý: {r['legal_label']}")
+    print(f"  Ảnh đánh dấu : {r['annotated']}")
 
 
 def main():
@@ -227,8 +250,9 @@ def main():
     if a.csv:
         ok = [r for r in results if "reason" in r]
         with open(a.csv, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["file", "label", "valid", "error", "reason", "confidence",
-                                              "status", "marked_boxes", "annotated"])
+            w = csv.DictWriter(f, fieldnames=["file", "technical_label", "description", "reason", "confidence",
+                                              "status", "business_status", "legal_label", "marked_boxes",
+                                              "annotated"])
             w.writeheader()
             w.writerows(ok)
         print("\nĐã ghi", a.csv)
