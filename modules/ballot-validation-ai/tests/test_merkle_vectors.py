@@ -207,6 +207,16 @@ class TestReconcile(unittest.TestCase):
             with self.subTest(kind):
                 self.assert_mismatch(export, kind)
 
+    def test_set_cannot_supersede_itself_and_fields_hold_no_objects(self):
+        export, ref = ledger_export(), leaves(1)[0]
+        s = export["state"]
+        s["expectedset:S3"] = dict(s["expectedset:S2"], setId="S3", status="SUPERSEDED", supersedes="S3")
+        export["key_count"] += 1
+        self.assert_mismatch(export, "superseded_without_successor", set_id="S3")
+        export = ledger_export()
+        export["state"]["ballotcommit:" + ref]["recorder"] = {"pred": "blank"}
+        self.assert_mismatch(export, "unexpected_field")
+
     def test_each_one_sided_link_is_reported(self):
         ref, other = leaves(1)[0], leaves(1, 9)[0]
         for name, wanted, edit in (

@@ -85,7 +85,8 @@ def load(data):
                  and not (kind is int and isinstance(value[field], bool)), f"{prefix} thiếu trường {field} hoặc sai kiểu")
         if prefix == "expectedset":
             need(all(isinstance(r, str) for r in value["refs"] or []), "refs phải là danh sách chuỗi")
-        if prefix in ALLOWED and not (isinstance(value, dict) and set(value) <= ALLOWED[prefix]):
+        if prefix in ALLOWED and not (isinstance(value, dict) and set(value) <= ALLOWED[prefix]
+                                      and all(isinstance(v, str) for k, v in value.items() if k not in FIELDS.get(prefix, {}))):
             found.append({"kind": "unexpected_field", "prefix": prefix})
         tables[prefix][name] = value
     return tables, history, found
@@ -111,7 +112,7 @@ def reconcile(tables, history, found):
         if rec["commit"] != commit:
             bad("record_key", ref=commit)
 
-    replaced = [rec.get("supersedes") for rec in sets.values()]
+    replaced = [rec.get("supersedes") for set_id, rec in sets.items() if rec.get("supersedes") != set_id]
     sets_of_ref = {}
     for set_id, rec in sets.items():
         if rec["setId"] != set_id:
