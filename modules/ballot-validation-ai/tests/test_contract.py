@@ -96,7 +96,12 @@ class TestI01aContract(ContractCase):
         self.assertEqual(props["schema_version"]["type"], "integer")
         self.assertIs(type(props["schema_version"]["const"]), int)
         self.assertEqual(props["schema_version"]["const"], 1)
-        self.assertEqual(props["refs"]["items"]["pattern"], "^[0-9a-f]{64}$")
+        self.assertEqual(props["count"]["type"], "integer")
+        self.assertEqual((props["refs"]["minItems"], props["refs"]["uniqueItems"]), (1, True))
+        for item in (props["refs"]["items"], props["expected_root_local_only"]):
+            self.assertEqual((item["type"], item["minLength"], item["maxLength"], item["pattern"]),
+                             ("string", 64, 64, "^[0-9a-f]{64}$"))
+        self.assertIn("UNDECIDED — DEFERRED TO SEPARATE APPROVED WP (T-LBL-05)", SCHEMA["description"])
 
     def test_ac_01_valid_artifact_accepted_t_con_01(self):
         self.assert_accepted(make_artifact(), "không có root")
