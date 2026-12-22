@@ -156,18 +156,23 @@ def annotated_dir():
 def csv_target(path):
     """Đường dẫn --csv đã giải symlink. SecretPathError nếu nằm trong git work tree, thiếu thư mục cha, hoặc
     đã tồn tại: không bao giờ ghi đè (quyết định PM 2026-12-22 23:22)."""
-    path = sec.assert_outside_git_worktree(path)
+    given, path = path, sec.assert_outside_git_worktree(path)
     if not os.path.isdir(os.path.dirname(path)):
         raise sec.SecretPathError(f"Thư mục của --csv không tồn tại: {path}")
-    if os.path.exists(path):
+    if os.path.lexists(given) or os.path.lexists(path):  # given: cả symlink trỏ vào chỗ chưa có file
         raise sec.SecretPathError(f"Đích --csv đã tồn tại, không ghi đè: {path}")
     return path
 
 
 def _create_private(path, data):
-    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink."""
+    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi lỗi thì xóa file dở."""
     with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
-        f.write(data)
+        try:
+            f.write(data)
+            f.flush()
+        except BaseException:
+            os.unlink(path)
+            raise
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):

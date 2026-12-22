@@ -363,15 +363,22 @@ class TestPredictOutputs(PipelineCase):
         writable = os.path.join(self.dir, "old.csv")
         with open(writable, "w") as f:
             f.write("giữ nguyên")
+        dangling = os.path.join(self.dir, "dangling.csv")
+        os.symlink(os.path.join(self.dir, "elsewhere.csv"), dangling)
         os.mkfifo(fifo)
         os.mkdir(folder)
         image = os.path.join(self.raw, "0.png")
-        for path in (locked, writable, store, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
+        for path in (locked, writable, store, dangling, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
             with self.subTest(os.path.basename(path)):
                 self.assert_refused(image, "--csv", path)
         for path in (locked, writable, store):
             with open(path) as f:
                 self.assertEqual(f.read(), "giữ nguyên")
+
+    def test_t_ls_07_failed_write_leaves_no_partial_file(self):
+        with self.assertRaises(TypeError):
+            predict._create_private(self.csv, None)                  # lỗi khi ghi, sau khi file đã được tạo
+        self.assertFalse(os.path.exists(self.csv))
 
     def test_t_ls_07_csv_created_during_the_run_is_kept(self):
         def late(*a):                                                # file xuất hiện sau lần kiểm tra đầu tiên
