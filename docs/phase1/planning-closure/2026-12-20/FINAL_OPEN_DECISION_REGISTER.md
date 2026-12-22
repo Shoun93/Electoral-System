@@ -71,10 +71,25 @@ Rule applied: a recommendation is not an approval. A status is **APPROVED** only
 - B01 must not reach any channel without B03-FC.
 
 **Ninth update 2026-12-22 (documentation only).** PM decision received 23:22 +07:00 (record: `PM_DECISION_RECORD_CSV_NO_OVERWRITE_2026-12-22.md`, external archive), and the state of `main` at `d5a2bee`:
-- **`predict.py --csv` must refuse an existing target** with a clear error and keep the old file. `tests/test_verdict_separation.py` is added to the A01 scope for this behaviour. Implemented in PR #23: not merged, not accepted. Until it is merged, `main` replaces an existing writable `.csv` file.
+- **`predict.py --csv` must refuse an existing target** with a clear error and keep the old file. `tests/test_verdict_separation.py` is added to the A01 scope for this behaviour. Implemented in PR #23: not accepted, and not merged at that time (merged later, see the tenth update).
 - PR #19 to #22 are merged. **B01, B05 and the rest of A01 are on `main`, not accepted.** On `d5a2bee`: 187 Python tests OK, both Go packages OK. A-AC-06: PASS at unit level, on synthetic data; it finds declared duplicates only, not rescans or a false hash. A-AC-07: INCOMPLETE. All its listed tests pass at unit level, but it also requires that supersede and batch closing are disabled, which needs B03-FC. Fabric tests are NOT RUN. No finding is closed.
 - **`main` must not be deployed to any channel until B03-FC is merged:** `ProposeSupersedeExpectedSet` still ignores `refowner` (B-026).
 - `main` is still unprotected (checked 2026-12-22 23:23 +07:00). One account opened and merged PR #19 to #22, without a review on GitHub [CẦN PM XÁC NHẬN].
+
+**Tenth update 2026-12-23 (documentation only).** PM instruction received 00:07 +07:00 (record: `PM_DECISION_RECORD_START_B03-FC_2026-12-23.md`, external archive), and the state of `main` at `a07ac85`:
+- **B03-FC is started.** Its PD-02 authorisation is in effect, for the first statement of `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` in `main.go`, and for `main_test.go`. A02, I01b, B04-FC, I02, I03 and I04 are not started.
+- Implemented in PR #25 (`cfc3280` at that time): not merged, not accepted. The three functions always return `DISABLED_PENDING_B03_Q04`, so no batch can be closed. Until PR #25 is merged, they are enabled on `main`. The chaincode on `a07ac85` is identical to `d5a2bee`.
+- On `cfc3280`, at unit level: the chaincode behaviour of A-AC-23 passes, and A-AC-07 passes. A-AC-23 as a whole was INCOMPLETE at that time: the release documentation had to say that a lock is not an approval of a final set (text added later in PR #25; the criterion is not closed until it is confirmed on `main`, see the eleventh update). T-DCF-09 is NOT RUN.
+- B-006, B-007 and B-026 stay OPEN until B03. The control exists in the chaincode only; Q-04 is not claimed at deployment level.
+- PR #23 and #24 are merged. `predict.py` on `main` refuses an existing `--csv` target. 189 Python tests OK, both Go packages OK.
+- Open for the PM at that time: two error texts in `main.go` and two README files still described the disabled functions as usable (decided at 00:34, see the eleventh update).
+
+**Eleventh update 2026-12-23 (documentation only).** PM decision received 00:34 +07:00 (record: `PM_DECISION_RECORD_B03-FC_TEXT_AND_ACCEPTANCE_2026-12-23.md`, external archive):
+- The two error texts about `AttestEmptySet` in `main.go` and the two README files may be corrected. This is done in PR #25 (`ca23ba5`), which is still not merged. The README of the ledger module now says that a lock is not an approval. **A-AC-23 and A-AC-07: PASS at unit level on `ca23ba5`**, with CI on that commit. T-DCF-09 is NOT RUN (accepted by the PM for the MSR, C-4).
+- **B05, B01 and B03-FC are not accepted yet.** The PM decides after PR #25 is merged and A-AC-07 and A-AC-23 are confirmed on `main`.
+- **B04-FC is not started.** Only its preparation is allowed; a separate written start instruction follows.
+- **A02 stays blocked** until the legal conclusion on PD-05 `[Legal confirmation needed]`.
+- Branch protection: a repository admin is to switch it on at once: require a pull request with at least one approval by someone other than the author and the checks `unit-tests` and `chaincode-tests`, and to block direct pushes. `main` was still unprotected when it was last checked (2026-12-23 00:35 +07:00).
 
 **Notice, 2026-12-22:** PR #13 merged code labelled I01a, A01, A02 and an opening store to `main` (`844e22d`, 19:31 +07:00). It changes the protected files `main.py` and `src/secrets_store.py`. No G2 approval, PD-02 authorisation, PD-05 legal confirmation or start instruction for it is recorded in these documents. The merge is not an acceptance. **PM decision received 2026-12-22 20:38 +07:00: option K.** The code stays on `main` as NOT ACCEPTED and is corrected through each WP. This is not a retroactive approval.
 
@@ -86,8 +101,8 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 |---|---|---|---|---|
 | PD-01 | **APPROVED** (B-Defer, PM instruction received 20 Dec 2026) | — | — | — |
 | PD-23 | **APPROVED** (B′ planning baseline, PM instruction received 20 Dec 2026) | — | — (resolved; Lead named 2026-12-22 20:53) | — |
-| PD-30 | **APPROVED** (option b, fail-closed default, PM instruction received 20 Dec 2026) — planning decision; remediation B03-FC not implemented | — | — (boundary applies) | — |
-| PD-02 | **GRANTED CONDITIONALLY**, one per WP (PM 2026-12-22 20:38) — **in effect for A01 and A03-MSR** (started 2026-12-22 21:16) **and for B01 and B05** (started 22:51); not in effect for A02, B03-FC and B04-FC, which have no start instruction. A01 also covers two lines of `config.yaml` and, for T-LS-07 only, `predict.py`. I01 has zero protected files and needs none. Was OPEN | — | — (decided; was "Yes") | end of 21 Dec |
+| PD-30 | **APPROVED** (option b, fail-closed default, PM instruction received 20 Dec 2026) — planning decision; remediation B03-FC implemented in PR #25, not merged | — | — (boundary applies) | — |
+| PD-02 | **GRANTED CONDITIONALLY**, one per WP (PM 2026-12-22 20:38) — **in effect for A01 and A03-MSR** (started 2026-12-22 21:16) **and for B01 and B05** (started 22:51) **and for B03-FC** (started 2026-12-23 00:07); not in effect for A02 and B04-FC, which have no start instruction. A01 also covers two lines of `config.yaml` and, for T-LS-07 only, `predict.py`. I01 has zero protected files and needs none. Was OPEN | — | — (decided; was "Yes") | end of 21 Dec |
 | PD-03 | **DECIDED — Option C** (with conditions; synthetic/research data only in Phase 1; L-001 unresolved residual risk; PM 2026-12-21/22) — was OPEN (20 Dec) | — (resolved with conditions) | — (resolved with conditions; conditions bind A01, A02, real-data use) | end of 21 Dec |
 | PD-04 | **DECIDED — (a)** (operator supplies `BALLOT_SALT_KEY`; secret paths outside the work tree; PM 2026-12-22) — was OPEN (20 Dec) | — | — (resolved; was "Yes (A01)") | end of 21 Dec |
 | PD-06 | **DECIDED — (a)** (image hash stays in the commitment; no filename↔pseudo_id map; PM 2026-12-22) — was OPEN (20 Dec) | — | — (resolved; was "Yes (A02, B01)") | end of 21 Dec |
@@ -128,7 +143,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 ### PD-30 — Q-04 while B03 is deferred
 - **Question:** how to stop an unapproved final set while full dual control (B03) is deferred?
 - **Options:** (a) snapshot-bound approval B03-A (+2.00 pd; misses B′); (b) CommitBatch, AttestEmptySet and Supersede disabled (B03-FC); (c) full B03.
-- **Security/integrity:** (b) is a **proposed** remediation (B03-FC) that would make these workflows fail closed at chaincode level once implemented; it is not an existing security control. **Current state at source level on `main` (read at `9be8404` and again at `d5a2bee`): `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists.** B03-FC is planned. Its PD-02 authorisation is not in effect, and it is not implemented or merged. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) is open and **reachable at source level**; it would become unreachable only after B03-FC is implemented and merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
+- **Security/integrity:** (b) is a **proposed** remediation (B03-FC) that would make these workflows fail closed at chaincode level once implemented; it is not an existing security control. **Current state at source level on `main` (read at `9be8404` and again at `d5a2bee`): `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled and no `DISABLED_PENDING` or equivalent guard exists.** B03-FC is started and implemented in PR #25: not merged, not accepted. `LockExpectedSet` is not final approval. Finding B-026 (P1, close unbound to snapshot) is open and **reachable at source level**; it would become unreachable only after B03-FC is implemented and merged. Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 - **Privacy:** none.
 - **Cost/schedule/maintenance:** (b) is inside the 19.25 pd.
 - **Evidence:** PM instruction (approval); `PM_DECISION_BRIEF.md` PD-30; A-AC-23.
@@ -144,7 +159,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Cost/schedule/maintenance:** without it no MSR WP can start. Each day late moves the RC one day.
 - **Evidence:** `M02_master_workplan.md` §5 (mapping; every mapped row "not granted"; rows with no mapped WP show "—").
 - **Owner:** PM. **Status: GRANTED CONDITIONALLY** (PM decision received 2026-12-22 20:38 +07:00). Was OPEN. One separate authorisation per WP, only for the files and the intended changes in section 6 of `PHASE1_APPROVAL_PACKAGE_2026-12-22.md` (external archive). Example: A01 may change `main.py` only for start-up checks and path resolution.
-- **In effect for A01, A03-MSR, B01 and B05 only.** Each authorisation takes effect only after G2 is approved and the PM has sent the written start instruction for that WP. G2 is approved (2026-12-22 21:00 +07:00). A01 and A03-MSR have start instructions of 2026-12-22 21:16 +07:00, and B01 and B05 of 22:51, so only their protected files may be changed, and only as section 6 describes. The PM added `predict.py` to A01 at 22:51, for T-LS-07 only.
+- **In effect for A01, A03-MSR, B01, B05 and B03-FC only.** Each authorisation takes effect only after G2 is approved and the PM has sent the written start instruction for that WP. G2 is approved (2026-12-22 21:00 +07:00). A01 and A03-MSR have start instructions of 2026-12-22 21:16 +07:00, B01 and B05 of 22:51, and B03-FC of 2026-12-23 00:07, so only their protected files may be changed, and only as section 6 describes. The PM added `predict.py` to A01 at 22:51, for T-LS-07 only. The PM added two error texts in `main.go` to B03-FC on 2026-12-23 00:34, text only.
 - **WPs covered:** A01 (since 2026-12-22 also `configs/config.yaml`, only the `results_dir` and `processed_npz` lines, and, since 2026-12-22 22:51, `predict.py` for T-LS-07 only), A02, A03 (MSR: `predict.py` only), B01, B03-FC, B04-FC, B05. **Not covered:** contingent A02-X; stretch A03 remainder (`configs/config.yaml`); deferred A04-R and A05. `merkle/merkle.go` is not requested (PD-14).
 - **I01 exception (PM Option B; PM written instruction received 2026-12-21 19:13 +07:00; exact Q-12 definition and documentation scope confirmed in the PM instruction received 2026-12-22 00:53 +07:00):**
   - I01 stays outside the PD-02 protected-file authorisation list.
@@ -287,7 +302,7 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - **Blocks:** any real opening. The package does not list it as a G2 dependency. Whether A02 may build the mechanism without it is [CẦN PM XÁC NHẬN]. An implementation was merged in PR #13 (`844e22d`) before this question was answered. No legal rule is inferred here.
 
 ### FAB-Q04 — Deployment-level Q-04 on Hyperledger Fabric `[Unverified for this repo]`
-- **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are planned but **not implemented** (see PD-30); on `main` (read at `9be8404` and again at `d5a2bee`) there are no guards to bypass, and the workflows are enabled.
+- **Question:** once the **planned** B03-FC guards exist, could Org1 + Org2 deploy chaincode without them? The B03-FC guards are implemented in PR #25 but **not merged** (see PD-30); on `main` (read at `9be8404` and again at `d5a2bee`) there are no guards to bypass, and the workflows are enabled.
 - **Known paths:**
   1. the default MAJORITY `LifecycleEndorsement` policy would let Org1 + Org2 approve and commit a chaincode definition that lacks the planned guards;
   2. per-organisation chaincode packages under the endorsement policy `OutOf(2,'Org1MSP.peer','Org2MSP.peer','Org3MSP.peer')` (`modules/blockchain-ledger/network/deploy.sh:12`).
@@ -342,4 +357,4 @@ Statuses recorded on 20 Dec are kept and marked "was …". **G2 is APPROVED sinc
 - No training or OOF.
 - No repository file edited (as of 2026-12-20, before PR #12 was published).
 - Accepted execution evidence exists for I01a (unit/contract scope) and A03-MSR (unit level) only. All tests were NOT RUN on 20 Dec.
-- All nine 2026-12-22 updates are documentation only. They change no source code and no protected file; the sixth and the eighth record start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
+- All eleven updates of 2026-12-22 and 2026-12-23 are documentation only. They change no source code and no protected file; the sixth, the eighth and the tenth record start instructions that the PM gave. They change no authorisation flag, and claim no remediation of B-002 or B-026 and no readiness for real election data.
