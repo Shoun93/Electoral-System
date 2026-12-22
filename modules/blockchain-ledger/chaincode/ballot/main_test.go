@@ -1190,7 +1190,7 @@ func TestDCF08DCF16NoExportedFunctionClosesOrReplacesASet(t *testing.T) {
 	exported := exportedFunctions()
 	for _, name := range exported {
 		if args[name] == nil {
-			t.Errorf("hàm %s chưa được duyệt trong danh sách công khai", name)
+			t.Fatalf("hàm %s chưa được duyệt trong danh sách công khai", name)
 		}
 	}
 	if len(exported) != len(args) {
