@@ -2,6 +2,7 @@
 labels: [valid, blank, erased, wrong_mark, multi_mark]
 
 data:
+  origin: SYNTHETIC_RESEARCH_ONLY
   raw_dir: data/raw
   labels_csv: data/labels/all.csv
   boxes_json: data/labels/boxes.json
