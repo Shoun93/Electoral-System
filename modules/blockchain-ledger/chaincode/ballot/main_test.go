@@ -9,7 +9,11 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -1149,14 +1153,26 @@ func TestDCF08DCF12GuardRunsBeforeAnyAccess(t *testing.T) {
 			var src strings.Builder
 			must(t, printer.Fprint(&src, fset, f.Body.List[0]))
 			first[f.Name.Name] = src.String()
+			if f.Name.Name == "main" { // cả thân hàm: không gắn hook, không đổi hay thêm contract sau đó
+				src.Reset()
+				must(t, printer.Fprint(&src, fset, f.Body))
+				first["main"] = src.String()
+			}
 		}
 	}
 	if got := first["disabledPendingB03"]; got != `return errors.New("`+disabledText+`")` {
 		t.Errorf("disabledPendingB03 phải luôn trả lỗi: %q", got)
 	}
-	// main() đăng ký đúng một contract, chưa gắn hook nào.
-	if got := first["main"]; got != "cc, err := contractapi.NewChaincode(new(BallotChaincode))" {
-		t.Errorf("main() bắt đầu bằng %q", got)
+	if got := first["main"]; got != `{
+	cc, err := contractapi.NewChaincode(new(BallotChaincode))
+	if err != nil {
+		panic(err)
+	}
+	if err := cc.Start(); err != nil {
+		panic(err)
+	}
+}` {
+		t.Errorf("main() phải chỉ đăng ký BallotChaincode rồi chạy: %s", got)
 	}
 	for _, name := range []string{"AttestEmptySet", "CommitBatch", "ProposeSupersedeExpectedSet"} {
 		if first[name] != "if err := disabledPendingB03(); err != nil {\n\treturn err\n}" {
@@ -1183,15 +1199,10 @@ func TestDCF08DCF16NoExportedFunctionClosesOrReplacesASet(t *testing.T) {
 		"VerifyBallot":                {testPseudoID},
 		"VerifyBatch":                 {"b"},
 	}
-	cc := reflect.ValueOf(&BallotChaincode{})
-	base := reflect.TypeOf(&contractapi.Contract{})
-	var exported []string
-	for i := 0; i < cc.NumMethod(); i++ {
-		if name := cc.Type().Method(i).Name; !hasMethod(base, name) {
-			exported = append(exported, name)
-			if args[name] == nil {
-				t.Errorf("hàm %s chưa được duyệt trong danh sách công khai", name)
-			}
+	exported := exportedFunctions()
+	for _, name := range exported {
+		if args[name] == nil {
+			t.Fatalf("hàm %s chưa được duyệt trong danh sách công khai", name)
 		}
 	}
 	if len(exported) != len(args) {
@@ -1208,15 +1219,7 @@ func TestDCF08DCF16NoExportedFunctionClosesOrReplacesASet(t *testing.T) {
 			for _, name := range exported {
 				ctx := ctxAsID(st, who.msp, who.role, who.id)
 				st.transient = map[string][]byte{"salt": []byte(spare.salt), "record": recordJSON(spare.pred, spare.conf, spare.image)}
-				in := []reflect.Value{reflect.ValueOf(ctx)}
-				for _, a := range args[name] {
-					in = append(in, reflect.ValueOf(a))
-				}
-				_ = runTx(ctx, func() error {
-					out := cc.MethodByName(name).Call(in)
-					err, _ := out[len(out)-1].Interface().(error)
-					return err
-				})
+				_, _ = invoke(ctx, name, args[name])
 			}
 		}
 	}
@@ -1231,7 +1234,343 @@ func TestDCF08DCF16NoExportedFunctionClosesOrReplacesASet(t *testing.T) {
 	}
 }
 
-func hasMethod(typ reflect.Type, name string) bool {
-	_, ok := typ.MethodByName(name)
-	return ok
+// exportedFunctions: hàm công khai của chaincode, trừ các hàm có sẵn của contractapi.Contract.
+func exportedFunctions() (names []string) {
+	cc, base := reflect.TypeOf(&BallotChaincode{}), reflect.TypeOf(&contractapi.Contract{})
+	for i := 0; i < cc.NumMethod(); i++ {
+		if _, inherited := base.MethodByName(cc.Method(i).Name); !inherited {
+			names = append(names, cc.Method(i).Name)
+		}
+	}
+	return names
+}
+
+// invoke gọi một hàm chaincode theo tên trong một giao dịch, trả về mọi giá trị trừ lỗi, và lỗi.
+func invoke(ctx *contractapi.TransactionContext, name string, args []string) (values []interface{}, err error) {
+	in := []reflect.Value{reflect.ValueOf(ctx)}
+	for _, a := range args {
+		in = append(in, reflect.ValueOf(a))
+	}
+	err = runTx(ctx, func() error {
+		out := reflect.ValueOf(&BallotChaincode{}).MethodByName(name).Call(in)
+		for _, v := range out[:len(out)-1] {
+			values = append(values, v.Interface())
+		}
+		e, _ := out[len(out)-1].Interface().(error)
+		return e
+	})
+	return values, err
+}
+
+// ---- B04-FC: ghim bề mặt đọc và dữ liệu lộ ra khi chưa có nhật ký kiểm toán hạn chế (A-AC-24, T-ACF-*) ----
+// Q-06 vẫn NOT_IMPLEMENTED. recorderId/lockedBy vẫn đọc được từ block và state bởi thành viên kênh (PD-31 = a).
+
+// approvedFunctions: mười hàm được duyệt và kiểu trả về trong metadata của contract ("" = chỉ trả lỗi).
+var approvedFunctions = map[string]string{
+	"AttestEmptySet":              "",
+	"CommitBatch":                 "",
+	"GetBallotCommit":             `{"$ref":"#/components/schemas/BallotCommitRecord"}`,
+	"LockExpectedSet":             "",
+	"ProposeSupersedeExpectedSet": "",
+	"RecordBallot":                "",
+	"RecordModelAnchor":           "",
+	"RegisterExpectedBallots":     "",
+	"VerifyBallot":                `{"type":"boolean"}`,
+	"VerifyBatch":                 `{"type":"boolean"}`,
+}
+
+// metadataStub gọi hàm hệ thống GetMetadata; chạm vào phần khác của stub sẽ panic.
+type metadataStub struct{ shim.ChaincodeStubInterface }
+
+func (metadataStub) GetFunctionAndParameters() (string, []string) {
+	return "org.hyperledger.fabric:GetMetadata", nil
+}
+func (metadataStub) GetCreator() ([]byte, error) { return nil, nil }
+
+func TestACF01ACF08OnlyApprovedFunctionsAndReturnTypes(t *testing.T) {
+	cc, err := contractapi.NewChaincode(new(BallotChaincode)) // đúng như main(), xem T-DCF-12
+	must(t, err)
+	resp := cc.Invoke(metadataStub{})
+	var md struct {
+		Contracts map[string]struct {
+			Transactions []struct {
+				Name    string
+				Returns json.RawMessage
+			}
+		}
+		Components struct {
+			Schemas map[string]struct{ Properties map[string]interface{} }
+		}
+	}
+	if err := json.Unmarshal(resp.Payload, &md); err != nil {
+		t.Fatalf("GetMetadata: %d %s %v", resp.Status, resp.Message, err)
+	}
+	got := map[string]map[string]string{}
+	for contract, c := range md.Contracts {
+		got[contract] = map[string]string{}
+		for _, tx := range c.Transactions {
+			got[contract][tx.Name] = string(tx.Returns)
+		}
+	}
+	system := got["org.hyperledger.fabric"]
+	if len(got) != 2 || len(system) != 1 || system["GetMetadata"] == "" {
+		t.Errorf("chỉ được có BallotChaincode và GetMetadata (chỉ trả metadata): %v", got)
+	}
+	if !reflect.DeepEqual(got["BallotChaincode"], approvedFunctions) {
+		t.Errorf("hàm hoặc kiểu trả về khác bản đã duyệt: %v", got["BallotChaincode"])
+	}
+	record := md.Components.Schemas["BallotCommitRecord"].Properties
+	if len(md.Components.Schemas) != 1 || len(record) != 2 || record["commit"] == nil || record["recorder"] == nil {
+		t.Errorf("trường trả về khác bản đã duyệt: %v", md.Components.Schemas)
+	}
+	reflected := exportedFunctions()
+	for _, name := range reflected {
+		if _, ok := approvedFunctions[name]; !ok {
+			t.Errorf("hàm %s chưa được duyệt", name)
+		}
+	}
+	if len(reflected) != len(approvedFunctions) {
+		t.Errorf("reflection thấy %v", reflected)
+	}
+}
+
+func TestACF02NoHistoryRangeOrRichQuery(t *testing.T) {
+	forbidden := regexp.MustCompile(`Get\w*(HistoryForKey|ByRange|ByPartialCompositeKey|QueryResult)`)
+	scanned := 0
+	for _, pattern := range []string{"*.go", "merkle/*.go"} {
+		files, err := filepath.Glob(pattern)
+		must(t, err)
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(file)
+			must(t, err)
+			scanned++
+			if found := forbidden.FindAllString(string(src), -1); found != nil {
+				t.Errorf("%s dùng %v", file, found)
+			}
+		}
+	}
+	if scanned != 2 {
+		t.Errorf("phải quét main.go và merkle/merkle.go, đã quét %d file", scanned)
+	}
+}
+
+func TestACF03GetBallotCommitReturnsCommitAndMSPOnly(t *testing.T) {
+	st, c, _ := b01Ledger()
+	b := baseBallot()
+	must(t, b.send(st, c, ctxAsID(st, mspCountingBoard, roleCountingOfficer, "x509::CN=officer")))
+	for _, who := range everyIdentity() {
+		values, err := invoke(ctxAsID(st, who.msp, who.role, who.id), "GetBallotCommit", []string{b.commitment()})
+		must(t, err)
+		raw, err := json.Marshal(values[0])
+		must(t, err)
+		var got map[string]interface{}
+		must(t, json.Unmarshal(raw, &got))
+		if want := map[string]interface{}{"commit": b.commitment(), "recorder": mspCountingBoard}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s nhận %v", who.id, got)
+		}
+	}
+}
+
+func TestACF04ACF06VerifyBallotRoleMatrix(t *testing.T) {
+	st, c, officer := b01Ledger()
+	b := baseBallot()
+	must(t, b.send(st, c, officer))
+	denied := 0
+	for _, who := range everyIdentity() {
+		t.Run(who.id, func(t *testing.T) {
+			ok, err := c.VerifyBallot(ctxAsID(st, who.msp, who.role, who.id), b.pseudoID)
+			if (who.msp == mspCountingBoard && who.role == roleCountingOfficer) || (who.msp == mspSupervisor && who.role == roleSupervisor) {
+				if err != nil || !ok {
+					t.Errorf("danh tính được phép phải nhận true: %v, %v", ok, err)
+				}
+				return
+			}
+			denied++
+			if err == nil || ok || !strings.Contains(err.Error(), "không được phép xác minh phiếu") {
+				t.Fatalf("phải bị từ chối vì MSP/role: %v, %v", ok, err)
+			}
+			for _, secret := range []string{b.pred, b.conf, b.image, b.pseudoID, b.salt, hex.EncodeToString([]byte(b.salt))} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("lỗi chứa dữ liệu private: %v", err)
+				}
+			}
+		})
+	}
+	if denied != 7 {
+		t.Errorf("phải có đúng 7 danh tính bị từ chối, có %d", denied)
+	}
+
+	// Danh tính được phép, bản ghi private hỏng: trả false hoặc lỗi, không kèm nội dung bản ghi.
+	key := "ballotpriv:" + b.pseudoID
+	good := string(st.private[key])
+	for name, record := range map[string]string{
+		"không khớp cam kết": strings.Replace(good, `"conf":"0.9371"`, `"conf":"0.1234"`, 1),
+		"JSON cụt":           good[:len(good)-1],
+		"salt hỏng":          strings.Replace(good, `"commitSalt":"`, `"commitSalt":"zz`, 1),
+	} {
+		st.private[key] = []byte(record)
+		ok, err := c.VerifyBallot(officer, b.pseudoID)
+		if record == good || ok || (err == nil) != (name == "không khớp cam kết") {
+			t.Errorf("%s: %v, %v", name, ok, err)
+		}
+		if err != nil {
+			for _, secret := range []string{b.pred, b.conf, b.image, b.salt, hex.EncodeToString([]byte(b.salt))} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("%s: lỗi chứa dữ liệu private: %v", name, err)
+				}
+			}
+		}
+	}
+}
+
+func TestACF05EventPayloadFields(t *testing.T) {
+	st, c, _ := b01Ledger()
+	officer := ctxAsID(st, mspCountingBoard, roleCountingOfficer, "x509::CN=officer")
+	supervisor := ctxAsID(st, mspSupervisor, roleSupervisor, "x509::CN=supervisor")
+	must(t, c.RecordModelAnchor(ctxAsID(st, mspCommission, "", "x509::CN=commission"), testImageSHA, testImageSHA))
+	b := baseBallot()
+	must(t, b.send(st, c, officer))
+	more := imageOf("ref thứ hai")
+	must(t, c.RegisterExpectedBallots(officer, "S", refsArg(b.commitment())))
+	must(t, c.RegisterExpectedBallots(officer, "S", refsArg(more)))
+	must(t, c.LockExpectedSet(supervisor, "S"))
+	var names []string
+	for _, ev := range st.events {
+		names = append(names, strings.TrimPrefix(ev.Name, "ballot.audit."))
+		var payload map[string]string // mọi giá trị là chuỗi: không có danh sách hay object lồng nhau
+		must(t, json.Unmarshal(ev.Payload, &payload))
+		var keys []string
+		for k := range payload {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if want := []string{"action", "actorMsp", "actorRole", "object", "reason", "ts", "txId"}; !reflect.DeepEqual(keys, want) {
+			t.Errorf("%s có trường %v", ev.Name, keys)
+		}
+		if strings.Contains(string(ev.Payload), "x509") {
+			t.Errorf("%s chứa định danh chứng thư: %s", ev.Name, ev.Payload)
+		}
+		if strings.Contains(ev.Name, "Expected") && (strings.Contains(string(ev.Payload), b.commitment()) || strings.Contains(string(ev.Payload), more)) {
+			t.Errorf("%s chứa refs của tập: %s", ev.Name, ev.Payload)
+		}
+	}
+	want := []string{"RecordModelAnchor", "RecordBallot", "RegisterExpectedBallots", "RegisterExpectedBallots", "LockExpectedSet"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("sự kiện: %v", names)
+	}
+}
+
+func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
+	st, c, _ := b01Ledger()
+	registrar := ctxAsID(st, mspCountingBoard, roleCountingOfficer, "x509::CN=registrar")
+	b, spare := baseBallot(), baseBallot()
+	b.pseudoID, b.image = strings.Repeat("cd", pseudoIDSize), imageOf("phiếu đã ghi")
+	must(t, b.send(st, c, registrar))
+	must(t, c.RegisterExpectedBallots(registrar, "S", refsArg(b.commitment())))
+	must(t, c.LockExpectedSet(ctxAsID(st, mspSupervisor, roleSupervisor, "x509::CN=locker"), "S"))
+	must(t, c.RegisterExpectedBallots(registrar, "S-open", refsArg(spare.commitment())))
+	putState(t, st, "expectedset:S-empty", ExpectedSetRecord{SetID: "S-empty", Status: setOpen, RecorderID: "x509::CN=registrar"})
+	legacyBatch(t, st, "L", "S-gone", nil)
+
+	// Mỗi phiếu dưới đây sai ở đúng một chỗ và mang transient của chính nó.
+	bad := func(edit func(*ballot)) ballot {
+		x := baseBallot()
+		x.pseudoID, x.image = strings.Repeat("ef", pseudoIDSize), imageOf("phiếu khác")
+		edit(&x)
+		return x
+	}
+	onlyCommitExists := bad(func(x *ballot) { x.conf = "0.1000" })
+	putState(t, st, "ballotcommit:"+onlyCommitExists.commitment(), map[string]string{"commit": onlyCommitExists.commitment()})
+	ballots := []ballot{
+		spare, onlyCommitExists,
+		bad(func(x *ballot) { x.pseudoID = b.pseudoID }),
+		bad(func(x *ballot) { x.image = b.image }),
+		bad(func(x *ballot) { x.commit = b.commitment() }),
+		bad(func(x *ballot) { x.commit = "x" }),
+		bad(func(x *ballot) { x.pseudoID = "x" }),
+		bad(func(x *ballot) { x.salt = "ngắn" }),
+		bad(func(x *ballot) { x.pred = "zz" }),
+		bad(func(x *ballot) { x.conf = "9" }),
+		bad(func(x *ballot) { x.image = "x" }),
+	}
+	// Các hàm còn lại: tham số hợp lệ, trùng với dữ liệu đã có, và sai định dạng.
+	calls := map[string][][]string{
+		"AttestEmptySet":              {{"E"}, {"S"}, {""}},
+		"CommitBatch":                 {{"b", "S"}, {"L", "S"}, {"", ""}},
+		"GetBallotCommit":             {{b.commitment()}, {"x"}},
+		"LockExpectedSet":             {{"S-open"}, {"S"}, {"S-empty"}, {"không có"}},
+		"ProposeSupersedeExpectedSet": {{"S", "S2", refsArg(imageOf("mới")), "lý do"}, {"S", "S-open", "[]", ""}},
+		"RecordBallot":                {{spare.pseudoID, spare.commitment()}},
+		"RecordModelAnchor":           {{testImageSHA, testImageSHA}, {"x", "x"}},
+		"RegisterExpectedBallots":     {{"S3", refsArg(imageOf("mới"))}, {"S", refsArg(imageOf("khác"))}, {"S4", refsArg(b.commitment())}, {"S5", "[]"}, {"S6", refsArg(testImageSHA, testImageSHA)}, {"S7", refsArg("x")}, {"", "x"}},
+		"VerifyBallot":                {{b.pseudoID}, {"x"}},
+		"VerifyBatch":                 {{"b"}, {"L"}},
+	}
+	ids := everyIdentity()
+	for i := range ids {
+		ids[i].id = "x509::CN=caller-" + strconv.Itoa(i)
+	}
+	// Người đăng ký dùng cùng định danh ở vai trò giám sát (T-DCF-05) phải đi trước giám sát hợp lệ.
+	ids = append([]identity{{mspSupervisor, roleSupervisor, "x509::CN=registrar"}}, ids...)
+	var texts []string
+	rejected := map[string]int{}
+	call := func(who identity, name string, args []string, transient map[string][]byte) {
+		st.transient = transient
+		values, err := invoke(ctxAsID(st, who.msp, who.role, who.id), name, args)
+		raw, jsonErr := json.Marshal(values)
+		must(t, jsonErr)
+		texts = append(texts, string(raw))
+		if err != nil {
+			rejected[name]++
+			texts = append(texts, err.Error())
+		}
+	}
+	for _, who := range ids {
+		for _, x := range ballots {
+			call(who, "RecordBallot", []string{x.pseudoID, x.commitment()},
+				map[string][]byte{"salt": []byte(x.salt), "record": recordJSON(x.pred, x.conf, x.image)})
+		}
+		for _, name := range exportedFunctions() {
+			if len(calls[name]) == 0 {
+				t.Errorf("hàm %s chưa có ca kiểm", name)
+			}
+			for _, args := range calls[name] {
+				call(who, name, args, map[string][]byte{"salt": []byte(spare.salt)})
+				call(who, name, args, map[string][]byte{"salt": []byte(spare.salt), "record": []byte("{")})
+			}
+		}
+	}
+	for _, ev := range st.events {
+		texts = append(texts, ev.Name+string(ev.Payload))
+	}
+	for _, text := range texts {
+		if strings.Contains(text, "x509") || strings.Contains(text, "CN=") {
+			t.Errorf("lộ định danh người gọi: %s", text)
+		}
+	}
+	if len(rejected) != len(approvedFunctions) {
+		t.Errorf("mọi hàm phải có ít nhất một ca bị từ chối: %v", rejected)
+	}
+	// Mọi nhánh từ chối còn chạy được trong main.go phải thật sự được đi qua.
+	for _, reason := range []string{
+		"MSP Org1MSP không được phép", "role \"\" không được phép", "không được phép xác minh phiếu", disabledText,
+		"pseudoID phải là hex", "commit phải là hex", "imageSha256 phải là hex", "ref phải là hex", "đã tồn tại, không ghi đè",
+		"transient 'salt' phải dài", "thiếu transient 'record'", "'record' không đúng định dạng", "nhãn không thuộc",
+		"conf phải là số", "commit không khớp", "pseudoID đã được dùng", "ảnh khai báo đã được ghi",
+		"không có commit", "không đọc được private data", "setID rỗng", "refs rỗng", "không ở trạng thái OPEN",
+		"trùng lặp trong tập", "đã thuộc một tập khác", "không có tập", "tập rỗng", "không được trùng người đăng ký", "không có lô",
+	} {
+		if !strings.Contains(strings.Join(texts, "\n"), reason) {
+			t.Errorf("chưa đi qua nhánh lỗi %q", reason)
+		}
+	}
+	if st.state["ballotcommit:"+spare.commitment()] == nil {
+		t.Error("RecordBallot hợp lệ phải thành công một lần")
+	}
+	if !strings.Contains(string(st.state["expectedset:S"]), "x509::CN=locker") {
+		t.Error("sổ cái phải đang giữ định danh thô thì test này mới có nghĩa (PD-31)")
+	}
 }
