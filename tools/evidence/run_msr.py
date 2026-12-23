@@ -18,6 +18,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PYTHON_DIR = "modules/ballot-validation-ai"
 GO_DIR = "modules/blockchain-ledger/chaincode/ballot"
+MSR_COUNT = 130                                       # 122 trong danh mục v2.3.2 + 8 trong phụ lục PM duyệt 2026-12-22
+NOT_RUN = {"T-ACF-07", "T-ACF-10", "T-ACF-11", "T-CI-01", "T-DCF-09", "T-DOC-01", "T-DOC-02", "T-XA-04", "T-XA-12"}
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
 SECRET_PATTERNS = ("*.pt", "*.joblib", "*.enc", "*key*", "results/*", "*/results/*")     # T-SEC-08
 
@@ -33,13 +35,15 @@ def python_results(text, exit_code):
 
 
 def go_results(text):
-    return {"go:" + name: result for result, name in re.findall(r"^--- (PASS|FAIL|SKIP): (\w+)", text, re.M)}
+    results = {"go:" + name: result for result, name in re.findall(r"^--- (PASS|FAIL|SKIP): (\w+)", text, re.M)}
+    skipped = {"go:" + name for name in re.findall(r"^ +--- SKIP: (\w+)", text, re.M)}      # test con bị bỏ qua, test cha vẫn PASS
+    return {k: "SKIP" if k in skipped and r == "PASS" else r for k, r in results.items()}
 
 
 def tracked_secrets(files, header):
     """Các file đang được Git theo dõi mà T-SEC-08 cấm."""
     return [f for f in files if any(fnmatch.fnmatchcase(f.lower(), p) for p in SECRET_PATTERNS)
-            or f.startswith("docs/") and f.endswith(".csv") and "file" in header(f)]
+            or f.startswith("docs/") and f.lower().endswith(".csv") and "file" in [h.strip().lower() for h in header(f)]]
 
 
 def outcome(tests, results):
@@ -53,8 +57,9 @@ def self_check():
     assert python_results(log + "FAIL: test_b (test_x.T.test_b) (k=1)\nFAILED (failures=1)\n", 1)["test_x.T.test_b"] == "FAIL"
     assert python_results(log + "OK (skipped=1)\n", 0) == python_results(log, 0) == python_results(log + "OK\n", 1) == {}
     assert go_results("--- PASS: TestA (0.00s)\n    --- FAIL: TestA/x\n--- SKIP: TestB\n") == {"go:TestA": "PASS", "go:TestB": "SKIP"}
-    files = ["a/main.py", "a/model.PT", "my_Key.txt", "a/results/x.txt", "docs/a.csv", "docs/b.csv"]
-    assert tracked_secrets(files, lambda f: ["file"] if "a.csv" in f else ["id"]) == files[1:5]
+    assert go_results("--- PASS: TestA (0.00s)\n    --- SKIP: TestA/x (0.00s)\n") == {"go:TestA": "SKIP"}
+    files = ["a/main.py", "a/mô_hình.PT", "my_Key.txt", "a/results/x.txt", "docs/a.csv", "docs/b.csv"]
+    assert tracked_secrets(files, lambda f: ["File"] if "a.csv" in f else ["id"]) == files[1:5]
     assert outcome(["a", "b"], {"a": "PASS"}) == "MISSING" and outcome(["a"], {"a": "PASS"}) == "PASS"
 
 
@@ -71,6 +76,11 @@ def main(out):
     if subprocess.run(["git", "-C", out, "rev-parse"], capture_output=True).returncode == 0:
         os.rmdir(out)
         sys.exit("Thư mục kết quả nằm trong kho Git.")
+    with open(os.path.join(ROOT, "tools", "evidence", "msr_tests.csv"), encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != MSR_COUNT or len({r["test_id"] for r in rows}) != MSR_COUNT \
+            or {r["test_id"] for r in rows if r["not_run_reason"]} != NOT_RUN:
+        sys.exit("msr_tests.csv thiếu test, trùng test, hoặc có NOT RUN ngoài danh sách đã chấp nhận.")
     commit, temp = git("rev-parse", "HEAD").strip(), os.path.join(out, "tmp")
     os.mkdir(temp)
     commands, logs = [], {}
@@ -88,20 +98,18 @@ def main(out):
     gofmt = run("gofmt.log", GO_DIR, "gofmt", "-l", ".")
     vet = run("govet.log", GO_DIR, "go", "vet", "./...")
     go = run("go.log", GO_DIR, "go", "test", "-count=1", "-v", "./...")
-    tracked = run("tracked-files.log", ".", "git", "ls-files")
+    tracked = run("tracked-files.log", ".", "git", "ls-files", "-z")
 
     def header(path):
         with open(os.path.join(ROOT, path), encoding="utf-8-sig", newline="") as f:
             return next(csv.reader(f), [])
 
     left = [n for _, _, names in os.walk(temp) for n in names if n.endswith(".enc") or ".key" in n]      # T-FC-11
-    forbidden = tracked_secrets(tracked.stdout.splitlines(), header)
+    forbidden = tracked_secrets(tracked.stdout.split("\0"), header)
     results = {**python_results(python.stderr, python.returncode), **go_results(go.stdout),
                "temp-files": "FAIL" if left else "PASS", "tracked-files": "FAIL" if forbidden else "PASS"}
     logs["tracked-files.log"] += f"\n# T-SEC-08, forbidden: {forbidden}\n# T-FC-11, left in the temporary folder: {left}\n"
 
-    with open(os.path.join(ROOT, "tools", "evidence", "msr_tests.csv"), encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
     for row in rows:
         row["result"] = "NOT RUN" if row["not_run_reason"] else outcome(row["tests"].split() or [""], results)
     count = {r: sum(row["result"] == r for row in rows) for r in ("PASS", "FAIL", "SKIP", "MISSING", "NOT RUN")}
@@ -112,8 +120,11 @@ def main(out):
              f"- Environment: {platform.system()} {platform.machine()}, Python {platform.python_version()}, "
              + subprocess.run(["go", "version"], capture_output=True, text=True).stdout.strip()
              + (f", `GOFLAGS={os.environ['GOFLAGS']}`" if os.environ.get("GOFLAGS") else ""),
+             *(["- Limit: `GOFLAGS` replaces the committed `go.mod` for the Go commands. The CI run of the same commit uses it."]
+               if "-modfile" in os.environ.get("GOFLAGS", "") else []),
              "- Data: synthetic data and fake models only. No training, no OOF, no real Fabric network.",
              f"- Result: {len(rows)} tests: " + ", ".join(f"{n} {r}" for r, n in count.items()) + ".",
+             f"- Commands and formatting: {'OK' if checks_ok else '**FAILED**: this run is not evidence'}.",
              "", "## Commands", "", "| Log | Folder | Command | Exit code | SHA-256 of the log |", "|---|---|---|---|---|"]
     for name, folder, command, code in commands:
         data = logs[name].encode("utf-8")
@@ -124,8 +135,8 @@ def main(out):
     lines += [f"| {r['test_id']} | {r['wp']} | {r['not_run_reason']} |" for r in rows if r["result"] == "NOT RUN"]
     lines += ["", "## Executed", "", "Tests with the prefix `go:` are in `go.log`. `tracked-files` and `temp-files` are checks of the "
               "runner (`tracked-files.log`). All others are in `python.log`.", "",
-              "| Test | WP | Level | Result | Executed as |", "|---|---|---|---|---|"]
-    lines += [f"| {r['test_id']} | {r['wp']} | {r['level']} | {r['result']} | {'<br>'.join(f'`{t}`' for t in r['tests'].split())} |"
+              "| Test | WP | Level | Result | Executed as | Limit |", "|---|---|---|---|---|---|"]
+    lines += [f"| {r['test_id']} | {r['wp']} | {r['level']} | {r['result']} | {'<br>'.join(f'`{t}`' for t in r['tests'].split())} | {r['limit']} |"
               for r in rows if r["result"] != "NOT RUN"]
     with open(os.path.join(out, "index.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
