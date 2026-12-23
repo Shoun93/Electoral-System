@@ -81,7 +81,7 @@ T-OS-03,A02,integration (fake models),test_opening_store.TestFakeRun.test_t_os_0
 T-OS-04,A02,unit,test_opening_store.TestReadAndWrite.test_t_os_04_wrong_or_missing_key,,
 T-OS-05,A02,unit,test_opening_store.TestReadAndWrite.test_t_os_05_modified_ciphertext,,
 T-OS-06,A02,unit,test_opening_store.TestReadAndWrite.test_t_os_06_schema,,
-T-OS-07,A02,integration (fake models),test_opening_store.TestFakeRun.test_t_os_01_t_os_02_t_os_03_t_os_07,,
+T-OS-07,A02,integration (fake models),test_opening_store.TestFakeRun.test_t_os_01_t_os_02_t_os_03_t_os_07,"log.txt holds label names in totals, so a label is searched for in the report only",
 T-OS-08,A02,unit,test_opening_store.TestReadAndWrite.test_t_os_08_t_os_15_written_once_private_outside_git,,
 T-OS-09,A02,unit,test_opening_store.TestReadAndWrite.test_t_os_09_restored_backup,The restore is a file copy made by the test,
 T-OS-10,A02,unit,test_opening_store.TestCustody.test_t_os_10_erase_one_run,,
@@ -125,7 +125,7 @@ T-XA-09,A02,integration (fake models),test_privacy.TestExport.test_t_xa_09_audit
 T-XA-10,A02,integration (fake models),test_privacy.TestRunOutputs.test_t_xa_03_t_xa_10_batch_does_not_depend_on_input_order test_contract.TestI01aContract.test_ac_09_stated_root_matches_sorted_refs,No ledger view with batch:<id>.root,
 T-XA-11,A02,integration (fake models),test_privacy.TestRunOutputs.test_t_xa_11_order_does_not_come_from_the_seed test_privacy.TestRunOutputs.test_t_sec_02_t_priv_02_t_priv_08_independent_orders,,
 T-XA-12,A02,,,,No threshold: PD-32 is open. No metrics file is exported
-T-XA-13,A02,integration (fake models),test_privacy.TestRunOutputs.test_t_xa_13_run_output_is_the_same_for_other_boxes test_privacy.TestPredictPrivacy.test_t_xa_13_console_is_the_same_for_other_boxes test_privacy.TestPredictPrivacy.test_t_xa_13_marked_boxes_are_not_printed,The console shows the number of marked boxes; for 0 or 5 this gives the whole list,
+T-XA-13,A02,integration (fake models),test_privacy.TestRunOutputs.test_t_xa_13_run_output_is_the_same_for_other_boxes test_privacy.TestPredictPrivacy.test_t_xa_13_console_is_the_same_for_other_boxes test_privacy.TestPredictPrivacy.test_t_xa_13_marked_boxes_are_not_printed test_privacy.TestExport.test_t_xa_01_t_xa_05_t_xa_07_t_priv_03_t_priv_04_allowlist,The console shows the number of marked boxes; for 0 or 5 this gives the whole list,
 T-XA-14,A02,integration (fake models),test_privacy.TestInventory.test_t_priv_01_t_priv_09_t_xa_14_every_file_is_classified test_privacy.TestInventory.test_unknown_files_are_refused,The test checks the class of each file. The field list is a document made once on 0acaa77 (evidence/wp-a02/artifact-inventory.txt),
 T-XA-15,A02,integration (fake models),test_privacy.TestPredictPrivacy.test_t_xa_15_no_annotated_image_unless_requested test_privacy.TestPredictPrivacy.test_t_sec_04_t_priv_05_no_source_name_in_csv_console_or_image_names,,
 T-XA-16,A02,integration (fake models),test_privacy.TestRunOutputs.test_t_xa_16_t_os_12_every_ref_opens_from_the_store test_privacy.TestRunOutputs.test_t_sec_02_t_priv_02_t_priv_08_independent_orders,,

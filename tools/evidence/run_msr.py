@@ -18,7 +18,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PYTHON_DIR = "modules/ballot-validation-ai"
 GO_DIR = "modules/blockchain-ledger/chaincode/ballot"
-MSR_COUNT = 130                                       # 122 trong danh mục v2.3.2 + 8 trong phụ lục PM duyệt 2026-12-22
+# SHA-256 của 130 mã test đã sắp xếp: 122 trong danh mục v2.3.2 + 8 trong phụ lục PM duyệt 2026-12-22
+MSR_IDS = "59b72a6fe6d31e717058f0938ef08f214adf9b6bc4c6ef6fade173dba71cef6b"
 NOT_RUN = {"T-ACF-07", "T-ACF-10", "T-ACF-11", "T-CI-01", "T-DCF-09", "T-DOC-01", "T-DOC-02", "T-XA-04", "T-XA-12"}
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
 SECRET_PATTERNS = ("*.pt", "*.joblib", "*.enc", "*key*", "results/*", "*/results/*")     # T-SEC-08
@@ -78,9 +79,9 @@ def main(out):
         sys.exit("Thư mục kết quả nằm trong kho Git.")
     with open(os.path.join(ROOT, "tools", "evidence", "msr_tests.csv"), encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
-    if len(rows) != MSR_COUNT or len({r["test_id"] for r in rows}) != MSR_COUNT \
+    if hashlib.sha256("\n".join(sorted(r["test_id"] for r in rows)).encode()).hexdigest() != MSR_IDS \
             or {r["test_id"] for r in rows if r["not_run_reason"]} != NOT_RUN:
-        sys.exit("msr_tests.csv thiếu test, trùng test, hoặc có NOT RUN ngoài danh sách đã chấp nhận.")
+        sys.exit("msr_tests.csv thiếu, thừa hoặc trùng test, hoặc có NOT RUN ngoài danh sách đã chấp nhận.")
     commit, temp = git("rev-parse", "HEAD").strip(), os.path.join(out, "tmp")
     os.mkdir(temp)
     commands, logs = [], {}
@@ -120,7 +121,7 @@ def main(out):
              f"- Environment: {platform.system()} {platform.machine()}, Python {platform.python_version()}, "
              + subprocess.run(["go", "version"], capture_output=True, text=True).stdout.strip()
              + (f", `GOFLAGS={os.environ['GOFLAGS']}`" if os.environ.get("GOFLAGS") else ""),
-             *(["- Limit: `GOFLAGS` replaces the committed `go.mod` for the Go commands. The CI run of the same commit uses it."]
+             *(["- Limit: `GOFLAGS` replaces the committed `go.mod` for the Go commands. Compare with the CI run of the same commit."]
                if "-modfile" in os.environ.get("GOFLAGS", "") else []),
              "- Data: synthetic data and fake models only. No training, no OOF, no real Fabric network.",
              f"- Result: {len(rows)} tests: " + ", ".join(f"{n} {r}" for r, n in count.items()) + ".",
