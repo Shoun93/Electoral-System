@@ -1,23 +1,46 @@
 """
-A02 — Quyền riêng tư và tính không thể liên kết (Privacy & Unlinkability).
+A02 — Quyền riêng tư của kết quả đầu ra (A-AC-02).
 
-Áp dụng các quyết định PD-06(a) và PD-05(a):
-  - PD-06(a):
-      * `image_sha256` chỉ nằm trong cam kết và PDC (`BallotPrivate`), KHÔNG nằm trong artifact công khai.
-      * Cấm tuyệt đối mọi ánh xạ `filename <-> pseudo_id` (hoặc `filename <-> commit`).
-      * `hashchain.json` không chứa bản rõ (`pred`, `conf`, `image_sha256`, `salt`, `file`, `ballot_id` gốc)
-        — chỉ ghi `ballot_commitment` theo thứ tự chuẩn I01a (cắt đứt tương quan vị trí hàng với `predictions.csv`).
-  - PD-05(a):
-      * Giới hạn chỉ xử lý dữ liệu tổng hợp (`SYNTHETIC_RESEARCH_ONLY`) vì ảnh giả lập có các trường định danh
-        giả lập cạnh ô đánh dấu (A-006); từ chối fail-closed dữ liệu bầu cử thật cho đến khi có xác nhận pháp lý.
+  - PD-06(a): image_sha256 chỉ nằm trong cam kết và private data. Không có ánh xạ tên file <-> pseudo_id.
+    hashchain.json chỉ chứa cam kết.
+  - PD-05(a): chỉ xử lý dữ liệu giả lập. Ảnh giả lập có trường định danh giả cạnh ô đánh dấu (A-006).
+  - Chỉ file SHAREABLE được rời khỏi thư mục bảo vệ, qua export_shareable():
+        python src/privacy.py <results_dir>/runs/<run_id> <thư mục mới>
+
+Giới hạn, không được diễn giải thành bằng chứng về bí mật lá phiếu:
+  - Người giữ ảnh gốc hoặc ảnh đánh dấu, thành viên private data (Org2, Org3) và người vận hành nằm ngoài phạm vi bảo vệ.
+  - Thành viên kênh thấy cặp pseudoID và commitment, thứ tự giao dịch và số phiếu của lô.
+  - cache/*.npz và dataset.npz giữ thứ tự đầu vào; chỉ quyền truy cập bảo vệ chúng.
 """
+import fnmatch
+import hashlib
 import json
 import os
+import secrets
+import sys
 
 import commitment as cm
 import fabric_integration as fi
+import secrets_store as sec
+from manifest import write_exclusive
 
 SYNTHETIC_ORIGIN = "SYNTHETIC_RESEARCH_ONLY"
+EVALUATION_LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"      # quyết định PM 2026-12-23 13:36
+
+SHAREABLE, AUDIT_RESTRICTED, LOCAL_SECRET = "SHAREABLE", "AUDIT_RESTRICTED", "LOCAL_SECRET"
+# Mọi file mà pipeline và predict.py tạo ra, theo vị trí. Mỗi * khớp đúng một cấp thư mục.
+ARTIFACT_CLASSES = {
+    "run": {"fabric_batch.json": SHAREABLE, "hashchain.json": AUDIT_RESTRICTED, "metrics.json": AUDIT_RESTRICTED,
+            "manifest.json": AUDIT_RESTRICTED, "models/*": AUDIT_RESTRICTED, "predictions.csv": LOCAL_SECRET,
+            "oof_predictions.csv": LOCAL_SECRET, "log.txt": LOCAL_SECRET},
+    "results": {"metrics_log.json": AUDIT_RESTRICTED, "TEST_OBSERVED.json": AUDIT_RESTRICTED,
+                "latest_run.txt": AUDIT_RESTRICTED, "cache/*": LOCAL_SECRET, "annotated/*.png": LOCAL_SECRET},
+    "secrets": {"*/ballot_salts_SECRET_LOCAL_ONLY.enc": LOCAL_SECRET, "keys/*.dek.json": LOCAL_SECRET,
+                "custodian_log/*.json": AUDIT_RESTRICTED},
+    "processed": {"dataset.npz": LOCAL_SECRET},
+    "csv": {"*.csv": LOCAL_SECRET},
+    "export": {"fabric_batch.json": SHAREABLE, "export_manifest.json": SHAREABLE},
+}
 
 # Các khóa định danh / tên file không được phép xuất hiện cùng pseudo_id hoặc commit.
 IDENTITY_OR_FILE_KEYS = frozenset({
@@ -109,72 +132,51 @@ def check_hashchain_no_plaintext(blocks):
     return True
 
 
-def unlinkable_ballot_records(records):
-    """Chuẩn hóa danh sách bản ghi phiếu riêng tư theo A02:
-      - Cấm mọi trường tên file / định danh cử tri (PD-06a).
-      - Xác thực commit khớp với (salt, pseudo_id, pred, conf, image_sha256).
-      - Sắp xếp theo `commit` tăng dần (quy tắc I01a) để cắt đứt tương quan thứ tự hàng gốc.
-    """
-    cleaned = []
-    seen_commits = set()
-    seen_pids = set()
-    for i, rec in enumerate(records):
-        if not isinstance(rec, dict):
-            raise ValueError(f"record[{i}] phải là dict")
-        forbidden = IDENTITY_OR_FILE_KEYS.intersection(rec.keys())
-        if forbidden:
-            raise UnlinkabilityViolationError(
-                f"record[{i}] chứa trường tên file/PII bị cấm: {sorted(forbidden)} (PD-06a)."
-            )
-        pseudo_id = cm.validate_hex("pseudo_id", rec["pseudo_id"], cm.PSEUDO_ID_SIZE)
-        pred = cm.validate_pred(rec["pred"])
-        conf_str = cm.format_conf(rec["conf"])
-        image_sha256 = cm.validate_hex("image_sha256", rec["image_sha256"], cm.SHA256_SIZE)
-        has_salt = "salt" in rec
-        has_salt_hex = "salt_hex" in rec
-        if not has_salt and not has_salt_hex:
-            raise ValueError(f"record[{i}] thiếu trường 'salt' hoặc 'salt_hex'")
+def shuffled(rows):
+    """Bản sao theo thứ tự ngẫu nhiên từ hệ điều hành, không phụ thuộc seed trong cấu hình."""
+    rows = list(rows)
+    secrets.SystemRandom().shuffle(rows)
+    return rows
 
-        salt_bytes = None
-        if has_salt:
-            salt = rec["salt"]
-            if isinstance(salt, str):
-                cm.validate_hex("salt", salt, cm.SALT_SIZE)
-                salt_bytes = bytes.fromhex(salt)
-            elif isinstance(salt, (bytes, bytearray)) and len(salt) == cm.SALT_SIZE:
-                salt_bytes = bytes(salt)
-            else:
-                raise ValueError(f"record[{i}].salt phải là 32 byte hoặc hex chữ thường 64 ký tự")
 
-        if has_salt_hex:
-            salt_hex_val = rec["salt_hex"]
-            if not isinstance(salt_hex_val, str):
-                raise ValueError(f"record[{i}].salt_hex phải là chuỗi hex chữ thường 64 ký tự")
-            cm.validate_hex("salt_hex", salt_hex_val, cm.SALT_SIZE)
-            salt_hex_bytes = bytes.fromhex(salt_hex_val)
-            if salt_bytes is not None and salt_hex_bytes != salt_bytes:
-                raise ValueError(f"record[{i}]: trường 'salt' và 'salt_hex' không khớp")
-            salt_bytes = salt_hex_bytes
+def classify(location, relpath):
+    """Lớp của một file. PrivacyPolicyError nếu file không có trong ARTIFACT_CLASSES."""
+    parts = relpath.replace(os.sep, "/").split("/")
+    for pattern, artifact_class in ARTIFACT_CLASSES[location].items():
+        expected = pattern.split("/")
+        if len(parts) == len(expected) and all(map(fnmatch.fnmatchcase, parts, expected)):
+            return artifact_class
+    raise PrivacyPolicyError(f"File chưa được phân loại: {location}/{relpath}")
 
-        commit = cm.commit_hash(salt_bytes, pseudo_id, pred, float(conf_str), image_sha256)
-        if "commit" in rec and rec["commit"] != commit:
-            raise ValueError(f"record[{i}].commit không khớp giá trị tái tính")
-        if commit in seen_commits:
-            raise ValueError(f"commit trùng lặp: {commit}")
-        if pseudo_id in seen_pids:
-            raise ValueError(f"pseudo_id trùng lặp: {pseudo_id}")
-        seen_commits.add(commit)
-        seen_pids.add(pseudo_id)
-        cleaned.append({
-            "commit": commit,
-            "pseudo_id": pseudo_id,
-            "pred": pred,
-            "conf": conf_str,
-            "image_sha256": image_sha256,
-            "salt_hex": salt_bytes.hex(),
-        })
-    cleaned.sort(key=lambda r: r["commit"])
-    return cleaned
+
+def export_shareable(run_dir, out_dir):
+    """Chép các file SHAREABLE của một run hoàn tất vào thư mục mới, kèm export_manifest.json.
+
+    Dừng trước khi ghi nếu run có file chưa phân loại, hoặc fabric_batch.json sai hợp đồng hay khác manifest."""
+    names = [os.path.relpath(os.path.join(root, name), run_dir)
+             for root, _, files in os.walk(run_dir) for name in files]
+    shareable = sorted(name for name in names if classify("run", name) == SHAREABLE)
+    with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
+        manifest = json.load(f)
+    check_synthetic_only_policy(manifest.get("data_origin"))
+    contents = {}
+    for name in shareable:
+        path = os.path.join(run_dir, name)
+        with open(path, "rb") as f:
+            contents[name] = f.read()
+        if hashlib.sha256(contents[name]).hexdigest() != manifest["artifacts"].get(name):
+            raise PrivacyPolicyError(f"{name} khác SHA-256 trong manifest")
+    fi.verify_batch_parity(json.loads(contents["fabric_batch.json"]))
+    out_dir = sec.assert_outside_git_worktree(out_dir)
+    os.mkdir(out_dir)
+    for name, data in contents.items():
+        with open(os.path.join(out_dir, name), "xb") as f:
+            f.write(data)
+    write_exclusive(os.path.join(out_dir, "export_manifest.json"), json.dumps(
+        {"schema_version": 1, "evaluation_label": EVALUATION_LABEL,
+         "files": {name: manifest["artifacts"][name] for name in contents}},
+        ensure_ascii=False, indent=1))
+    return out_dir
 
 
 def audit_run_privacy(fabric_batch, hashchain_blocks, known_filenames=None):
@@ -190,3 +192,9 @@ def audit_run_privacy(fabric_batch, hashchain_blocks, known_filenames=None):
         "no_filename_pseudo_id_map_ok": True,
         "checked_commit_count": fabric_batch["count"],
     }
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Cách dùng: python src/privacy.py <results_dir>/runs/<run_id> <thư mục mới>")
+    print("Đã xuất vào", export_shareable(*sys.argv[1:]))

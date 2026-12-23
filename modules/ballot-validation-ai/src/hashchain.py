@@ -1,7 +1,7 @@
 """
 HASH-CHAIN (chuỗi khối giáo dục, MỘT node) để ghi kết quả phân loại:
   * Mỗi block: index, timestamp, data, prev_hash, nonce, hash (SHA-256, Proof-of-Work nhẹ)
-  * Mỗi phiếu là một block: mã phiếu, nhãn dự đoán, độ tin cậy, SHA-256 của ảnh gốc
+  * Mỗi phiếu là một block chỉ chứa cam kết (PD-06a): không có nhãn, độ tin cậy, hash ảnh hay tên file
   * verify(): băm lại toàn chuỗi; phát hiện nếu nội dung bị sửa hoặc liên kết bị đứt
 LƯU Ý: đây KHÔNG phải Hyperledger Fabric/PBFT. Chỉ là mô hình băm để kiểm thử logic toàn vẹn.
 """
@@ -56,10 +56,6 @@ class HashChain:
         blk = Block(len(self.blocks), data, self.blocks[-1].hash, self.difficulty)
         self.blocks.append(blk)
         return blk
-
-    def add_ballot(self, ballot_id, pred, conf, image_sha256=None):
-        return self.add_record({"ballot_id": ballot_id, "pred": pred,
-                                "conf": round(float(conf), 4), "image_sha256": image_sha256})
 
     def add_ballot_commitment(self, commit, batch_id=None):
         """Ghi block phiếu chỉ chứa cam kết (A02 / PD-06a): không mang pred/conf/image_sha256/tên file."""

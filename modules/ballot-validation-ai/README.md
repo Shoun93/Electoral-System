@@ -73,6 +73,7 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 | Cấu hình | Yêu cầu |
 |---|---|
 | Biến môi trường `BALLOT_SALT_KEY` | Khóa Fernet do người vận hành cấp. Không có khóa dự phòng. Không ghi khóa vào file, log hoặc repo |
+| `data.origin` trong `configs/config.yaml` | Đúng giá trị `SYNTHETIC_RESEARCH_ONLY`. Thiếu hoặc khác thì dừng. Dòng này **chưa có** trong file cấu hình: thêm nó cần PM cho phép |
 | Biến môi trường `BALLOT_SECRETS_DIR` | Thư mục ngoài git work tree, quyền 0700; được tạo nếu chưa có |
 | `results_dir`, `data.processed_npz` trong `configs/config.yaml` | Ngoài git work tree. Mặc định: `electoral-local/`, cạnh thư mục repo |
 
@@ -80,18 +81,42 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
   được thì bị từ chối. Người vận hành tự chạy `chmod 700`. Khi chuyển file cũ vào đây, chạy thêm `chmod 600` cho file.
 - Trên Linux và macOS, `main.py` tạo file với quyền 0600, artifact đã khóa là 0400, thư mục là 0700. Windows không
   áp dụng các quyền này. `predict.py` cũng tạo ảnh trong `annotated/` và file `--csv` với quyền 0600.
-- `predict.py` từ chối `--csv` và `annotated/` nằm trong git work tree. Ảnh đánh dấu cũ được giữ, ảnh mới thêm `_2`,
-  `_3` vào tên. Đích `--csv` đã tồn tại thì bị từ chối trước khi nạp mô hình, file cũ được giữ nguyên.
-  Thư mục `annotated/` do bản cũ tạo cần `chmod 700`.
+- `predict.py` từ chối `--csv` và `annotated/` nằm trong git work tree. Đích `--csv` đã tồn tại thì bị từ chối trước khi
+  nạp mô hình, file cũ được giữ nguyên. Thư mục `annotated/` do bản cũ tạo cần `chmod 700`.
 - File tạm của `main.py` nằm trong thư mục của run và bị xóa khi run kết thúc.
-- File salt và opening store không bao giờ bị ghi đè và không có trong `manifest.json`. `BALLOT_SECRETS_DIR` phải nằm
-  trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
+- Kho mở cam kết (`<run_id>/ballot_salts_SECRET_LOCAL_ONLY.enc`) và bản ghi khóa của nó (`keys/<run_id>.dek.json`) không
+  bao giờ bị ghi đè. `manifest.json` chỉ ghi SHA-256 của kho. Sao lưu hai file này ở hai nơi khác nhau.
+  `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
+- Nhật ký mở kho, đổi khóa và hủy nằm trong `BALLOT_SECRETS_DIR/custodian_log/`.
 - Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
 - Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.
 - Thời hạn lưu, sao lưu và cách hủy các file này chưa được quy định `[Legal confirmation needed]` (PD-32).
   Trước khi có quyết định: chỉ dùng dữ liệu giả lập, không sao chép ra nơi khác, không tự xóa.
 
-## 6. Ngoài phạm vi Phase 1
+## 6. Quyền riêng tư của kết quả (A02)
+
+Mọi kết quả mang nhãn "đánh giá kỹ thuật trên dữ liệu giả lập".
+
+- Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
+  số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.
+- `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
+- Chỉ chia sẻ kết quả qua bước xuất. Lệnh tạo thư mục mới, chỉ có `fabric_batch.json` và `export_manifest.json`:
+
+```bash
+python src/privacy.py <results_dir>/runs/<run_id> <thư_mục_mới>
+```
+
+Giới hạn:
+
+- Thứ tự ngẫu nhiên **không** chứng minh bí mật lá phiếu.
+- Người giữ ảnh gốc hoặc ảnh đánh dấu, thành viên private data (Org2, Org3) và người vận hành nằm ngoài phạm vi bảo vệ.
+- Thành viên kênh thấy cặp pseudoID và commitment, thứ tự giao dịch và số phiếu của lô. Chưa có lớp gửi giao dịch, nên
+  quy tắc gửi theo thứ tự commitment chưa kiểm được từ đầu đến cuối.
+- `cache/*.npz` và `dataset.npz` giữ thứ tự đầu vào; chỉ quyền truy cập bảo vệ chúng. Mô hình có thể lộ dữ liệu huấn luyện.
+- Chưa xuất file chỉ số nào: cần ngưỡng ô nhỏ của PD-32 `[Legal confirmation needed]`.
+- Mở một phiếu chỉ áp dụng cho dữ liệu giả lập. Căn cứ pháp lý cho phiếu thật chưa có `[Legal confirmation needed]`.
+
+## 7. Ngoài phạm vi Phase 1
 
 Triển khai Fabric, PBFT/SmartBFT, backend, web app, dữ liệu scan thật, MLOps đầy đủ
 và Independent Test governance không được tuyên bố hoàn thành bởi các thay đổi

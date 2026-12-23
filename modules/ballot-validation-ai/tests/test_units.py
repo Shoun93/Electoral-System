@@ -16,6 +16,7 @@ from c45 import C45Classifier, pessimistic_errors            # noqa: E402
 from hashchain import HashChain                                # noqa: E402
 from monitor import psi                                        # noqa: E402
 from merkle import root as merkle_root                         # noqa: E402
+import opening_store as opstore                                # noqa: E402
 import secrets_store as sec                                    # noqa: E402
 from commitment import commit_hash                              # noqa: E402
 from preprocess import check_group_disjoint, split_train_val  # noqa: E402
@@ -47,21 +48,21 @@ class TestHashChain(unittest.TestCase):
     def test_valid_chain_verifies(self):
         c = HashChain(difficulty=2)
         for i in range(5):
-            c.add_ballot(f"b{i}", "valid", 0.9, image_sha256="ab" * 32)
+            c.add_ballot_commitment(f"{i:064x}")
         self.assertTrue(c.verify())
 
     def test_tamper_is_detected(self):
         c = HashChain(difficulty=2)
         for i in range(5):
-            c.add_ballot(f"b{i}", "valid", 0.9)
-        c.tamper(3, "pred", "invalid")
+            c.add_ballot_commitment(f"{i:064x}")
+        c.tamper(3, "commit", "f" * 64)
         ok, bad = c.validate()
         self.assertFalse(ok)
         self.assertEqual(bad, 3)
 
     def test_save_load_roundtrip(self):
         c = HashChain(difficulty=2)
-        c.add_ballot("x", "blank", 0.5)
+        c.add_ballot_commitment("a" * 64)
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "chain.json")
             c.save(p)
@@ -143,20 +144,30 @@ def _fixture(n_groups=60, n_test_groups=10):
 
 class TestSecretsStore(unittest.TestCase):
     """A01 (A-AC-01). Mọi khóa đều sinh ngẫu nhiên trong test."""
-    SALTS = {f"pid-{i}": "ab" * 16 for i in range(3)}
+    ENTRIES = [{"pseudo_id": f"{i:032x}", "salt": "ab" * 32, "pred": "valid", "conf": "0.9000",
+                "image_sha256": "cd" * 32} for i in range(3)]
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
-        self.path = os.path.join(self.dir, "salts.enc")
+        self.path, self.key_record = opstore.store_paths(self.dir, "run-1")
         env = mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": Fernet.generate_key().decode()})
         env.start()
         self.addCleanup(env.stop)
 
+    def write(self, secrets_dir=None):
+        return opstore.write_store(self.ENTRIES, "run-1", secrets_dir or self.dir)
+
+    def read(self):
+        return sorted(opstore.read_store(self.path, self.key_record, "run-1"), key=lambda e: e["pseudo_id"])
+
+    def files(self):
+        return sorted(os.path.join(root, n) for root, _, names in os.walk(self.dir) for n in names)
+
     def assert_refused(self, error=sec.SecretKeyError):
         with self.assertRaises(error) as caught:
-            sec.encrypt_salts(self.SALTS, self.path)
+            self.write()
         self.assertEqual(os.listdir(self.dir), [])
         return "".join(traceback.format_exception(caught.exception))
 
@@ -183,54 +194,45 @@ class TestSecretsStore(unittest.TestCase):
         self.assertIsNone(caught.exception.__context__)
 
     def test_t_fc_05_fallback_key_file_is_ignored(self):
-        sec.encrypt_salts(self.SALTS, self.path)
+        self.write()
         fallback = self.path + ".key_PROPOSED_FALLBACK_NOT_KMS"
         with open(fallback, "w") as f:
             f.write(os.environ.pop("BALLOT_SALT_KEY"))
         with mock.patch("builtins.open", side_effect=open) as spy, self.assertRaises(sec.SecretKeyError):
-            sec.decrypt_salts(self.path)
+            self.read()
         self.assertNotIn(fallback, [str(c.args[0]) for c in spy.call_args_list])
 
     def test_t_fc_07_exclusive_create_and_mode(self):
         old = os.umask(0)                                    # quyền phải đúng dù umask lỏng
         try:
-            sec.encrypt_salts(self.SALTS, self.path)
+            self.write()
         finally:
             os.umask(old)
         if os.name == "posix":
-            self.assertEqual({os.stat(os.path.join(self.dir, n)).st_mode & 0o777 for n in os.listdir(self.dir)},
-                             {0o600})
+            self.assertEqual({os.stat(path).st_mode & 0o777 for path in self.files()}, {0o600})
         with open(self.path, "rb") as f:
             before = f.read()
-        names = sorted(os.listdir(self.dir))
+        names = self.files()
         with self.assertRaises(FileExistsError):
-            sec.encrypt_salts({"pid-x": "cd" * 16}, self.path)
+            self.write()
         with open(self.path, "rb") as f:
             self.assertEqual(f.read(), before)
-        self.assertEqual(sorted(os.listdir(self.dir)), names)     # không sót file tạm
+        self.assertEqual(self.files(), names)                     # không sót file tạm
 
     def test_t_fc_10_path_inside_git_work_tree_refused(self):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
         os.makedirs(os.path.join(repo, "sub"))
         os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
-        inside = {"trực tiếp": os.path.join(repo, "s.enc"), "symlink": os.path.join(link, "s.enc"),
-                  "..": os.path.join(self.dir, "x", "..", "repo", "s.enc"),
-                  "tương đối": os.path.relpath(os.path.join(repo, "s.enc"))}
+        inside = {"trực tiếp": repo, "symlink": link, "..": os.path.join(self.dir, "x", "..", "repo"),
+                  "tương đối": os.path.relpath(repo)}
         for name, path in inside.items():
             with self.subTest(name), self.assertRaises(sec.SecretPathError):
-                sec.encrypt_salts(self.SALTS, path)
+                self.write(path)
         self.assertEqual(sorted(os.listdir(repo)), [".git", "sub"])
         self.assertEqual(os.listdir(os.path.join(repo, "sub")), [])
-        sec.encrypt_salts(self.SALTS, self.path)
-        self.assertEqual(sec.decrypt_salts(self.path), self.SALTS)
-
-    def test_env_key_path_used_when_set(self):
-        meta = sec.encrypt_salts(self.SALTS, self.path)
-        self.assertTrue(meta["used_env_key"])
-        with open(self.path, "rb") as fh:
-            self.assertNotIn(("ab" * 16).encode(), fh.read())
-        self.assertEqual(sec.decrypt_salts(self.path), self.SALTS)
+        self.write()
+        self.assertEqual(self.read(), self.ENTRIES)
 
     @unittest.skipUnless(os.name == "posix", "quyền POSIX")
     def test_existing_loose_directory_is_refused_not_changed(self):
@@ -368,12 +370,12 @@ class TestRegressions(unittest.TestCase):
 
     def test_chain_rejects_bad_index_difficulty_and_empty(self):
         c = HashChain(difficulty=2)
-        c.add_ballot("x", "valid", 0.9)
+        c.add_ballot_commitment("a" * 64)
         c.blocks[1].index = 7
         c.blocks[1].hash = c.blocks[1].mine()
         self.assertEqual(c.validate(), (False, 1))
         c = HashChain(difficulty=2)
-        b = c.add_ballot("x", "valid", 0.9)
+        b = c.add_ballot_commitment("a" * 64)
         b.difficulty = 0
         self.assertEqual(c.validate(), (False, 1))
         c.blocks = []

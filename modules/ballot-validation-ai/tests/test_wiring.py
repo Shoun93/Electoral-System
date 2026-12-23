@@ -60,7 +60,7 @@ class PipelineCase(unittest.TestCase):
                 "groups": np.array([f"g{i // 5}" for i in range(n)]),
                 "split": np.array(["train"] * 30 + ["test"] * 10)}
         self.cfg = {"results_dir": self.results,
-                    "data": dict(main.CFG["data"], raw_dir=raw, labels_csv=os.path.join(d, "all.csv"),
+                    "data": dict(main.CFG["data"], origin="SYNTHETIC_RESEARCH_ONLY", raw_dir=raw, labels_csv=os.path.join(d, "all.csv"),
                                  processed_npz=os.path.join(d, "processed", "dataset.npz")),
                     "decision": dict(main.CFG["decision"], acceptance_policy_approved=True,
                                      oof_selection_authorized=True, nested_oof_selection_implemented=True,
@@ -103,6 +103,22 @@ class PipelineCase(unittest.TestCase):
         return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
                 "..": os.path.join(self.dir, "x", "..", "repo", name),
                 "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
+
+    def write_processed(self):
+        """Dựng file .npz thật bằng build_processed() với một ảnh tổng hợp. Trả về mock.DEFAULT."""
+        box = [10, 10, 40, 40]
+        src = os.path.join(self.dir, "src")
+        os.mkdir(src)
+        cv2.imwrite(os.path.join(src, "0.png"), np.full((850, 1200), 255, np.uint8))
+        with open(os.path.join(src, "boxes.json"), "w") as f:
+            json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
+        with open(os.path.join(src, "all.csv"), "w") as f:
+            f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
+        data = dict(main.CFG["data"], raw_dir=src, labels_csv=os.path.join(src, "all.csv"),
+                    boxes_json=os.path.join(src, "boxes.json"))
+        with mock.patch.dict(preprocess.CFG, {"data": data}):
+            preprocess.build_processed()
+        return mock.DEFAULT
 
     @contextlib.contextmanager
     def pipeline(self, env=None, **cfg):
@@ -198,6 +214,13 @@ class TestPreflight(PipelineCase):
                 self.assert_refused_first(sec.SecretPathError)
                 os.unlink(os.path.join(self.results, name))
 
+    def test_undeclared_or_real_data_refused_first(self):
+        for origin in (None, "", "REAL_ELECTION"):
+            with self.subTest(repr(origin)):
+                self.assert_refused_first(main.privacy.PrivacyPolicyError, data=dict(self.cfg["data"], origin=origin))
+        data = {k: v for k, v in self.cfg["data"].items() if k != "origin"}
+        self.assert_refused_first(main.privacy.PrivacyPolicyError, data=data)
+
     def test_policy_gate_stays_first(self):
         with mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):
             main.main()
@@ -207,22 +230,7 @@ class TestPreflight(PipelineCase):
 @POSIX
 class TestLocalSecretControls(PipelineCase):
     def test_t_ls_02_t_ls_06_t_ls_08_modes(self):
-        def write_processed():
-            """Dựng file .npz thật bằng build_processed() với một ảnh tổng hợp."""
-            box = [10, 10, 40, 40]
-            src = os.path.join(self.dir, "src")
-            os.mkdir(src)
-            with open(os.path.join(src, "boxes.json"), "w") as f:
-                json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-            with open(os.path.join(src, "all.csv"), "w") as f:
-                f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
-            data = dict(main.CFG["data"], labels_csv=os.path.join(src, "all.csv"),
-                        boxes_json=os.path.join(src, "boxes.json"))
-            with mock.patch.dict(preprocess.CFG, {"data": data}):
-                preprocess.build_processed()
-            return mock.DEFAULT
-
-        self.load_dataset.side_effect = write_processed
+        self.load_dataset.side_effect = self.write_processed
         umask = os.umask(0o022)
         try:
             with self.pipeline():
@@ -270,9 +278,7 @@ class TestLocalSecretControls(PipelineCase):
             self.assertEqual(set(os.listdir(shm)) - before, set())
 
 
-class TestPredictOutputs(PipelineCase):
-    """T-LS-07: file --csv và thư mục annotated của predict.py."""
-
+class PredictCase(PipelineCase):
     def setUp(self):
         super().setUp()
         self.csv = os.path.join(self.dir, "out.csv")
@@ -292,6 +298,10 @@ class TestPredictOutputs(PipelineCase):
             predict.main()
         return out.getvalue()
 
+
+class TestPredictOutputs(PredictCase):
+    """T-LS-07: file --csv và thư mục annotated của predict.py."""
+
     def assert_refused(self, *argv, **kwargs):
         before = tree(self.dir)
         with self.assertRaises(SystemExit) as caught:
@@ -306,24 +316,24 @@ class TestPredictOutputs(PipelineCase):
             with self.subTest(label, target="--csv"):
                 self.assert_refused(image, "--csv", path)
             with self.subTest(label, target="annotated"):
-                self.assert_refused(image, results=path)
+                self.assert_refused(image, "--annotate", results=path)
         os.makedirs(self.results, 0o700)
         os.chmod(os.path.join(self.dir, "repo"), 0o700)              # để chỉ kiểm tra git work tree từ chối
         os.symlink(os.path.join(self.dir, "repo"), self.annotated)
         with self.subTest("annotated là symlink vào repo"):
-            self.assert_refused(image)
+            self.assert_refused(image, "--annotate")
             with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
                 predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
                                                      predict_proba=lambda H: np.eye(5)[[0]]),
                                     ([MarkCNN()], [StrayNet()]),
-                                    {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {})
+                                    {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
             self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX
     def test_t_ls_07_outside_targets_are_private(self):
         old = os.umask(0)
         try:
-            self.run_cli(self.raw, "--csv", self.csv)
+            self.run_cli(self.raw, "--csv", self.csv, "--annotate")
         finally:
             os.umask(old)
         self.assertEqual(mode(self.csv), 0o600)
@@ -336,21 +346,20 @@ class TestPredictOutputs(PipelineCase):
     def test_t_ls_07_loose_annotated_directory_refused(self):
         os.makedirs(self.annotated, 0o700)
         os.chmod(self.annotated, 0o755)
-        self.assert_refused(os.path.join(self.raw, "0.png"))
+        self.assert_refused(os.path.join(self.raw, "0.png"), "--annotate")
 
     def test_t_ls_07_existing_annotated_file_not_overwritten(self):
         os.makedirs(self.annotated, 0o700)
-        first, outside = os.path.join(self.annotated, "0_ketqua.png"), os.path.join(self.dir, "outside")
+        first, outside = os.path.join(self.annotated, "aa.png"), os.path.join(self.dir, "outside")
         with open(first, "wb") as f:
             f.write(b"old")
-        os.symlink(outside, os.path.join(self.annotated, "0_ketqua_2.png"))
-        printed = self.run_cli(os.path.join(self.raw, "0.png"))
+        os.symlink(outside, os.path.join(self.annotated, "bb.png"))
+        for name in ("aa", "bb"):                                    # tên ngẫu nhiên trùng file có sẵn
+            with mock.patch.object(predict.secrets, "token_hex", return_value=name), self.assertRaises(FileExistsError):
+                self.run_cli(os.path.join(self.raw, "0.png"), "--annotate")
         with open(first, "rb") as f:
             self.assertEqual(f.read(), b"old")
         self.assertFalse(os.path.exists(outside))                    # không ghi xuyên qua symlink có sẵn
-        third = os.path.join(self.annotated, "0_ketqua_3.png")
-        self.assertIsNotNone(cv2.imread(third))
-        self.assertIn(third, printed)
 
     @POSIX
     def test_t_ls_07_csv_never_replaces_other_files(self):
