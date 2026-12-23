@@ -556,7 +556,8 @@ class TestCustody(StoreCase):
         a, b = REQUEST["verifiers"]
         signed = event["signatures"]
         for name, signatures in (("không chữ ký", {}), ("một chữ ký", {a: signed[a]}), ("một khóa hai lần", {a: signed[a], b: signed[a]}),
-                                 ("chữ ký sai", {a: signed[a], b: dict(signed[b], signature="00" * 64)})):
+                                 ("viết hoa để giả hai khóa", {a: signed[a], b: {k: v.upper() for k, v in signed[a].items()}}),
+                                 ("không phải dict", None), ("thiếu trường", {a: {}, b: {}}), ("chữ ký sai", {a: signed[a], b: dict(signed[b], signature="00" * 64)})):
             opstore.log_event(self.log_dir, dict(event, signatures=signatures))
             with self.subTest(name), self.refused("NO_SIGNED_REWRAP"):
                 self.retire(new)
@@ -710,6 +711,36 @@ class TestCustody(StoreCase):
         self.assertEqual([p for p in left if not os.path.exists(p)], [])
         self.erase([self.backup, self.new_record])
         self.assertFalse([p for p in left if os.path.exists(p)])
+
+    def test_copies_in_their_default_place_must_be_declared(self):
+        new = self.hand_over()
+        by_copy = self.store(record_path=self.backup, data_path=self.data_backup)
+        with self.refused("UNDECLARED_COPY"):
+            self.retire(new, [], store=by_copy)
+        for keys, data in (([], [self.data_path]), ([self.record_path], [])):
+            with self.refused("UNDECLARED_COPY"):
+                self.erase([self.new_record, *keys], data, store=by_copy)
+        self.assert_nothing_deleted()
+        self.erase([self.new_record, self.record_path], [self.data_path], store=by_copy)
+        self.assertFalse([p for p in (self.record_path, self.backup, self.data_path, self.data_backup) if os.path.exists(p)])
+
+    def test_resumed_erase_with_another_record_path(self):
+        third = os.path.join(self.dir, "third.dek.json")
+        shutil.copy(self.record_path, third)
+        self.interrupted(self.erase, after=1)
+        with self.refused("ALL_COPIES_OF_THE_FIRST_CALL_REQUIRED"):
+            self.erase([], store=self.store(record_path=third))
+        self.erase([self.backup, self.record_path], store=self.store(record_path=third))
+        self.assertFalse([p for p in (third, self.record_path, self.backup, self.data_path) if os.path.exists(p)])
+
+    def test_custodian_folder_without_the_operator_keys(self):
+        new = self.hand_over()
+        self.retire(new)
+        secrets = os.path.join(self.dir, "custodian-secrets")
+        os.mkdir(secrets, 0o700)
+        store = opstore.OpeningStore(self.run_dir, secrets, data_path=self.data_backup, record_path=self.new_record)
+        self.erase([], [self.data_path], store=store)
+        self.assertFalse(os.path.exists(self.new_record) or os.path.exists(self.data_path))
 
     def test_resumed_erase_sees_a_record_made_in_between(self):
         self.interrupted(self.erase, after=0)

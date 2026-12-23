@@ -228,15 +228,16 @@ def read_log(log_dir):
 
 def _signed_by_two(event):
     """Biên bản đổi khóa có hai chữ ký hợp lệ của hai khóa khác nhau."""
-    statement = {k: v for k, v in event.items() if k != "signatures"}
-    signatures = event["signatures"].values()
+    statement = _canonical({k: v for k, v in event.items() if k != "signatures"})
+    keys = set()
     try:
-        for s in signatures:
-            Ed25519PublicKey.from_public_bytes(bytes.fromhex(s["public_key"])).verify(
-                bytes.fromhex(s["signature"]), _canonical(statement))
-    except (InvalidSignature, ValueError):
+        for s in event["signatures"].values():
+            key = bytes.fromhex(s["public_key"])
+            Ed25519PublicKey.from_public_bytes(key).verify(bytes.fromhex(s["signature"]), statement)
+            keys.add(key)
+    except (InvalidSignature, ValueError, KeyError, TypeError, AttributeError):
         return False
-    return len({s["public_key"] for s in signatures}) == 2
+    return len(keys) == 2
 
 
 def _path_id(path):
@@ -259,7 +260,7 @@ class OpeningStore:
         default_data, default_record = store_paths(secrets_dir, self.run_id)
         self.data_path = sec.assert_outside_git_worktree(data_path or default_data)
         self.record_path = sec.assert_outside_git_worktree(record_path or default_record)
-        self.keys_dir = os.path.dirname(default_record)
+        self.default_data, self.keys_dir = default_data, os.path.dirname(default_record)
         self.log_dir = os.path.join(secrets_dir, "custodian_log")
         self.unwrap = unwrap
 
@@ -393,11 +394,17 @@ class OpeningStore:
                 gone |= set(e["sha256"])
         return live - gone
 
-    def _interrupted(self, action):
-        """Lần hủy bản ghi khóa đang dùng đã bắt đầu mà chưa xong, hoặc None."""
-        found, record = None, _path_id(self.record_path)
+    def _default_files(self):
+        """{đường dẫn: SHA-256} của các file nằm ở chỗ mặc định, dù kho này được mở bằng bản sao ở chỗ khác."""
+        keys = os.listdir(self.keys_dir) if os.path.isdir(self.keys_dir) else []
+        paths = [self.default_data, *(os.path.join(self.keys_dir, name) for name in keys)]
+        return {os.path.realpath(p): file_sha256(p) for p in paths if os.path.isfile(p)}
+
+    def _interrupted(self, action, target=None):
+        """Lần hủy đã bắt đầu mà chưa xong, hoặc None. target: chỉ xét những lần có đường dẫn này."""
+        found = None
         for e in self._events():
-            if e.get("event") in (action, action + "_STARTED") and record in e["targets"]:
+            if e.get("event") in (action, action + "_STARTED") and (target is None or _path_id(target) in e["targets"]):
                 found = None if e["event"] == action else e
         return found
 
@@ -413,6 +420,8 @@ class OpeningStore:
                     self._refuse("COPY_NOT_FOUND")
             elif not os.path.isfile(path) or file_sha256(path) not in digests:
                 self._refuse("NOT_A_COPY")
+        if any(digest in digests and path not in paths for path, digest in self._default_files().items()):
+            self._refuse("UNDECLARED_COPY")
         fields = dict(fields, run_id=self.run_id, sha256=sorted(digests), targets=sorted(targets))
         self._log(event=action + "_STARTED", **fields)
         for path in paths:
@@ -433,7 +442,7 @@ class OpeningStore:
         if not verified:
             self._log(event="INCIDENT", code="NEW_KEY_RECORD_NOT_VERIFIED", run_id=self.run_id)
             raise OpeningRefused("NEW_KEY_RECORD_NOT_VERIFIED")
-        interrupted = self._interrupted("KEY_RECORD_DESTROYED")
+        interrupted = self._interrupted("KEY_RECORD_DESTROYED", self.record_path)
         if interrupted:
             old = set(interrupted["sha256"])
         elif os.path.isfile(self.record_path):
@@ -463,8 +472,7 @@ class OpeningStore:
         if not declared <= known:
             self._refuse("NOT_A_KNOWN_KEY_RECORD")
         present = {file_sha256(p) for p in keys if os.path.isfile(p)}
-        beside = [os.path.join(self.keys_dir, n) for n in os.listdir(self.keys_dir)]
-        if declared & (present | {file_sha256(p) for p in beside if os.path.isfile(p)}):
+        if declared & (present | set(self._default_files().values())):
             self._refuse("KEY_RECORD_STILL_EXISTS")
         before = set(interrupted["sha256"]) if interrupted else set()
         live = known - declared
