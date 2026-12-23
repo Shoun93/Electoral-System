@@ -212,6 +212,9 @@ class TestReadAndWrite(StoreCase):
         self.assertNotEqual(os.path.dirname(self.data_path), os.path.dirname(self.record_path))
         repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(repo, ".git"))
+        for change in ("data_path", "record_path"):
+            with self.subTest(change), self.assertRaises(sec.SecretPathError):
+                self.store(**{change: os.path.join(repo, "x")})
         for name in ("keys", "run-2"):                                # thư mục con là symlink vào repo
             secrets = os.path.join(self.dir, "secrets-" + name)
             os.mkdir(secrets, 0o700)
@@ -546,6 +549,24 @@ class TestCustody(StoreCase):
         self.assert_nothing_deleted()
         self.assert_unchanged()
 
+    def test_retire_checks_both_signatures(self):
+        new = self.hand_over()
+        event = self.log()[0]
+        shutil.rmtree(self.log_dir)
+        a, b = REQUEST["verifiers"]
+        signed = event["signatures"]
+        for name, signatures in (("không chữ ký", {}), ("một chữ ký", {a: signed[a]}), ("một khóa hai lần", {a: signed[a], b: signed[a]}),
+                                 ("chữ ký sai", {a: signed[a], b: dict(signed[b], signature="00" * 64)})):
+            opstore.log_event(self.log_dir, dict(event, signatures=signatures))
+            with self.subTest(name), self.refused("NO_SIGNED_REWRAP"):
+                self.retire(new)
+        opstore.log_event(self.log_dir, dict(event, case_ref="CASE-" + "ff" * 16))      # nội dung bị đổi sau khi ký
+        with self.refused("NO_SIGNED_REWRAP"):
+            self.retire(new)
+        self.assert_nothing_deleted()
+        opstore.log_event(self.log_dir, event)
+        self.retire(new)
+
     def test_retire_refuses_another_store_with_the_same_run_id(self):
         self.hand_over()
         other = make_entries(3)
@@ -610,8 +631,20 @@ class TestCustody(StoreCase):
         os.unlink(self.new_record)
         with self.refused("ANOTHER_KEY_RECORD_EXISTS"):
             self.erase()
+        for wrong in ("Nguyen Van A 079012345678", "0" * 64, None):
+            with self.subTest(wrong), self.refused("NOT_A_KNOWN_KEY_RECORD"):
+                self.erase(declared_destroyed=[lost, wrong])
+        self.assertNotIn("Nguyen", json.dumps(self.log()))
         self.erase(declared_destroyed=[lost])
         self.assertEqual(self.log()[-1]["declared_destroyed"], [lost])
+
+    def test_a_record_that_still_exists_cannot_be_declared_destroyed(self):
+        in_keys = os.path.join(os.path.dirname(self.record_path), "run-1-new.dek.json")
+        self.rewrap(opstore.fernet_wrap(Fernet.generate_key()), path=in_keys)
+        for digest in (file_sha256(in_keys), file_sha256(self.record_path)):
+            with self.refused("KEY_RECORD_STILL_EXISTS"):
+                self.erase(declared_destroyed=[digest])
+        self.assert_nothing_deleted()
 
     def test_failed_write_of_the_new_record_is_logged(self):
         with mock.patch.object(sec, "_atomic_write_restricted", side_effect=self.fail_on(self.new_record)), \
@@ -619,6 +652,19 @@ class TestCustody(StoreCase):
             self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
         self.assertEqual([e["event"] for e in self.log()], ["KEY_REWRAPPED", "KEY_RECORD_NOT_WRITTEN"])
         self.erase()                                                  # bản ghi chưa từng tồn tại không chặn việc hủy
+
+    def test_interruption_after_the_new_record_is_in_place(self):
+        real = sec._atomic_write_restricted
+
+        def write(path, data):
+            real(path, data)
+            if path == self.new_record:
+                raise KeyboardInterrupt
+        with mock.patch.object(sec, "_atomic_write_restricted", write), self.assertRaises(KeyboardInterrupt):
+            self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
+        self.assertTrue(os.path.exists(self.new_record))
+        with self.refused("ANOTHER_KEY_RECORD_EXISTS"):
+            self.erase()
 
     @staticmethod
     def fail_on(target):
@@ -650,14 +696,45 @@ class TestCustody(StoreCase):
         self.assertEqual(self.log()[-1]["event"], "RUN_ERASED_STARTED")
         self.erase()
         self.assertFalse([p for p in (self.data_path, self.record_path, self.backup, self.data_backup) if os.path.exists(p)])
-        self.assertEqual([e["event"] for e in self.log()], ["RUN_ERASED_STARTED", "RUN_ERASED"])
+        self.assertEqual([e["event"] for e in self.log()], ["RUN_ERASED_STARTED"] * 2 + ["RUN_ERASED"])
+
+    def test_resumed_erase_cannot_drop_a_copy(self):
+        self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
+        self.interrupted(lambda: self.erase([self.backup, self.new_record]), after=1)
+        left = [p for p in (self.new_record, self.backup, self.record_path, self.data_backup) if os.path.exists(p)]
+        for keys, data in (([], []), ([self.backup + "x", self.new_record], None), ([self.backup, self.new_record], [])):
+            with self.subTest(keys=len(keys), data=data), self.refused("ALL_COPIES_OF_THE_FIRST_CALL_REQUIRED"):
+                self.erase(keys, data)
+        with self.refused("COPY_NOT_FOUND"):                          # bản sao khai thêm mà gõ sai
+            self.erase([self.backup, self.new_record, self.backup + "x"])
+        self.assertEqual([p for p in left if not os.path.exists(p)], [])
+        self.erase([self.backup, self.new_record])
+        self.assertFalse([p for p in left if os.path.exists(p)])
+
+    def test_resumed_erase_sees_a_record_made_in_between(self):
+        self.interrupted(self.erase, after=0)
+        self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
+        with self.refused("ANOTHER_KEY_RECORD_EXISTS"):
+            self.erase()
+        self.assert_nothing_deleted()
+        self.erase([self.backup, self.new_record])
+        self.assertFalse(os.path.exists(self.new_record))
+
+    def test_resumed_retire_cannot_drop_a_copy(self):
+        new = self.hand_over()
+        self.interrupted(lambda: self.retire(new), after=1)
+        with self.refused("ALL_COPIES_OF_THE_FIRST_CALL_REQUIRED"):
+            self.retire(new, [])
+        self.assertEqual(self.log()[-1]["code"], "ALL_COPIES_OF_THE_FIRST_CALL_REQUIRED")
+        self.retire(new)
+        self.assertFalse(os.path.exists(self.record_path) or os.path.exists(self.backup))
 
     def test_interrupted_retire_can_be_finished(self):
         new = self.hand_over()
         self.interrupted(lambda: self.retire(new), after=1)
         self.retire(new)
         self.assertFalse(os.path.exists(self.record_path) or os.path.exists(self.backup))
-        self.assertEqual([e["event"] for e in self.log()][-2:], ["KEY_RECORD_DESTROYED_STARTED", "KEY_RECORD_DESTROYED"])
+        self.assertEqual([e["event"] for e in self.log()][-3:], ["KEY_RECORD_DESTROYED_STARTED"] * 2 + ["KEY_RECORD_DESTROYED"])
         self.assertTrue(new.verify(self.commits, **REQUEST)["ok"])
 
     def test_nothing_is_deleted_when_the_log_cannot_be_written(self):

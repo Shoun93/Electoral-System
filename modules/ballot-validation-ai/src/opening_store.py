@@ -13,6 +13,8 @@ Giới hạn:
   - read_store() là hàm nội bộ: gọi thẳng thì không qua nhật ký và quy tắc hai người.
   - Nhật ký nối chuỗi băm phát hiện sửa hoặc xóa ở giữa; không phát hiện xóa đuôi hay viết lại toàn bộ.
   - Xóa file không bảo đảm dữ liệu biến mất khỏi ổ đĩa hoặc khỏi bản sao mà người gọi không khai.
+  - Nhật ký thuộc về một BALLOT_SECRETS_DIR. Bản ghi khóa tạo ra khi dùng thư mục khác, hoặc còn nằm ở nơi khác mà hai
+    người khai là đã hủy, thì erase() không biết. Hai chữ ký chứng minh biên bản không bị sửa, không chứng minh danh tính.
   - Máy tắt đột ngột có thể để lại *.tmp.* trong BALLOT_SECRETS_DIR, hoặc kho của một run chưa có manifest.json.
     Các file đó phải kiểm và hủy bằng tay.
 """
@@ -25,9 +27,11 @@ import json
 import os
 import re
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 import commitment as cm
@@ -222,6 +226,24 @@ def read_log(log_dir):
     return entries
 
 
+def _signed_by_two(event):
+    """Biên bản đổi khóa có hai chữ ký hợp lệ của hai khóa khác nhau."""
+    statement = {k: v for k, v in event.items() if k != "signatures"}
+    signatures = event["signatures"].values()
+    try:
+        for s in signatures:
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(s["public_key"])).verify(
+                bytes.fromhex(s["signature"]), _canonical(statement))
+    except (InvalidSignature, ValueError):
+        return False
+    return len({s["public_key"] for s in signatures}) == 2
+
+
+def _path_id(path):
+    """Nhật ký cần nhận ra đường dẫn cũ, không cần chứa nó."""
+    return hashlib.sha256(os.fsencode(path)).hexdigest()
+
+
 def _difference(left, right):
     left, right = collections.Counter(left), collections.Counter(right)
     return sorted(((left - right) + (right - left)).elements())
@@ -237,6 +259,7 @@ class OpeningStore:
         default_data, default_record = store_paths(secrets_dir, self.run_id)
         self.data_path = sec.assert_outside_git_worktree(data_path or default_data)
         self.record_path = sec.assert_outside_git_worktree(record_path or default_record)
+        self.keys_dir = os.path.dirname(default_record)
         self.log_dir = os.path.join(secrets_dir, "custodian_log")
         self.unwrap = unwrap
 
@@ -353,7 +376,8 @@ class OpeningStore:
         try:
             sec._atomic_write_restricted(new_record_path, record)
         except BaseException:
-            self._log(event="KEY_RECORD_NOT_WRITTEN", run_id=self.run_id, sha256=[digest])
+            if not os.path.lexists(new_record_path):
+                self._log(event="KEY_RECORD_NOT_WRITTEN", run_id=self.run_id, sha256=[digest])
             raise
 
     def _events(self):
@@ -370,23 +394,27 @@ class OpeningStore:
         return live - gone
 
     def _interrupted(self, action):
-        """Lần hủy đã bắt đầu mà chưa xong, hoặc None."""
-        for e in reversed(self._events()):
-            if e.get("event") in (action, action + "_STARTED"):
-                return None if e["event"] == action else e
-        return None
+        """Lần hủy bản ghi khóa đang dùng đã bắt đầu mà chưa xong, hoặc None."""
+        found, record = None, _path_id(self.record_path)
+        for e in self._events():
+            if e.get("event") in (action, action + "_STARTED") and record in e["targets"]:
+                found = None if e["event"] == action else e
+        return found
 
     def _destroy(self, action, paths, digests, interrupted, **fields):
-        """Ghi ý định, xóa, ghi hoàn tất. Gọi lại sau khi bị ngắt thì xóa nốt phần còn lại."""
-        for path in paths:
+        """Ghi ý định, xóa, ghi hoàn tất. Gọi lại sau khi bị ngắt thì xóa nốt, và phải khai đủ như lần đầu."""
+        targets = {_path_id(p): p for p in paths}
+        before = set(interrupted["targets"]) if interrupted else set()
+        if not before <= set(targets):
+            self._refuse("ALL_COPIES_OF_THE_FIRST_CALL_REQUIRED")
+        for target, path in targets.items():
             if not os.path.lexists(path):
-                if not interrupted:                      # có thể là gõ sai: một bản sao vẫn còn đâu đó
+                if target not in before:                 # có thể là gõ sai: một bản sao vẫn còn đâu đó
                     self._refuse("COPY_NOT_FOUND")
             elif not os.path.isfile(path) or file_sha256(path) not in digests:
                 self._refuse("NOT_A_COPY")
-        fields = dict(fields, run_id=self.run_id, sha256=sorted(digests), copies=len(paths))
-        if not interrupted:
-            self._log(event=action + "_STARTED", **fields)
+        fields = dict(fields, run_id=self.run_id, sha256=sorted(digests), targets=sorted(targets))
+        self._log(event=action + "_STARTED", **fields)
         for path in paths:
             if os.path.lexists(path):
                 os.unlink(path)
@@ -414,7 +442,7 @@ class OpeningStore:
             self._refuse("COPY_NOT_FOUND")
         new = file_sha256(new_store.record_path)
         if not any(e.get("event") == "KEY_REWRAPPED" and {e["old_key_record_sha256"]} == old
-                   and e["new_key_record_sha256"] == new for e in self._events()):
+                   and e["new_key_record_sha256"] == new and _signed_by_two(e) for e in self._events()):
             self._refuse("NO_SIGNED_REWRAP")
         self._destroy("KEY_RECORD_DESTROYED", sorted({self.record_path, *map(os.path.realpath, copies)}), old,
                       interrupted, **request)
@@ -424,20 +452,25 @@ class OpeningStore:
 
         key_copies phải có mọi bản ghi khóa còn sống, kể cả bản do rewrap() tạo ra.
         retention_until: thời điểm hết hạn lưu. None nghĩa là chưa có quy định (PD-32) nên bị từ chối.
-        declared_destroyed: SHA-256 của bản ghi khóa mà hai người xác nhận không còn tồn tại; được ghi vào nhật ký."""
+        declared_destroyed: SHA-256 của bản ghi khóa có trong nhật ký mà hai người xác nhận không còn tồn tại."""
         request = self._authorise(reason_code, case_ref, verifiers)
         if retention_until is None or _now() < retention_until:
             self._refuse("RETENTION_NOT_ENDED")
         keys = sorted({self.record_path, *map(os.path.realpath, key_copies)})
         data = sorted({self.data_path, *map(os.path.realpath, data_copies)})
         interrupted = self._interrupted("RUN_ERASED")
-        if interrupted:
-            digests = set(interrupted["sha256"])
-        else:
-            live = self._live_key_records() - set(declared_destroyed)
-            if not live <= {file_sha256(p) for p in keys if os.path.isfile(p)}:
-                self._refuse("ANOTHER_KEY_RECORD_EXISTS")
-            digests = live | {self.manifest["opening_store_sha256"]}
+        known, declared = self._live_key_records(), set(declared_destroyed)
+        if not declared <= known:
+            self._refuse("NOT_A_KNOWN_KEY_RECORD")
+        present = {file_sha256(p) for p in keys if os.path.isfile(p)}
+        beside = [os.path.join(self.keys_dir, n) for n in os.listdir(self.keys_dir)]
+        if declared & (present | {file_sha256(p) for p in beside if os.path.isfile(p)}):
+            self._refuse("KEY_RECORD_STILL_EXISTS")
+        before = set(interrupted["sha256"]) if interrupted else set()
+        live = known - declared
+        if not live <= present | before:
+            self._refuse("ANOTHER_KEY_RECORD_EXISTS")
         # Khóa trước: dừng giữa chừng thì bản mã cũng không mở được.
-        self._destroy("RUN_ERASED", [*keys, *(p for p in data if p not in keys)], digests, interrupted,
-                      declared_destroyed=sorted(declared_destroyed), **request)
+        self._destroy("RUN_ERASED", [*keys, *(p for p in data if p not in keys)],
+                      live | before | {self.manifest["opening_store_sha256"]}, interrupted,
+                      declared_destroyed=sorted(declared), **request)

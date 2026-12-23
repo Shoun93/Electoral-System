@@ -235,6 +235,13 @@ class TestRunOutputs(FakeRunCase):
         self.assertFalse([v for v in records if v in chain])
         self.assertEqual(fields(json.loads(chain)) & {"pred", "conf", "image_sha256", "pseudo_id"}, set())
 
+    def test_failed_privacy_audit_stops_the_run_before_any_ballot_file(self):
+        with mock.patch.object(privacy, "audit_run_privacy", side_effect=privacy.UnlinkabilityViolationError), \
+                self.assertRaises(privacy.UnlinkabilityViolationError):
+            self.run_main()
+        names = [os.path.basename(p) for top in (self.results, self.secrets) for p in tree(top)[1]]
+        self.assertFalse({"fabric_batch.json", "hashchain.json", "manifest.json", opstore.DATA_NAME} & set(names))
+
     def test_t_xa_16_t_os_12_every_ref_opens_from_the_store(self):
         self.run_main()
         reopened = [cm.commit_hash(bytes.fromhex(e["salt"]), e["pseudo_id"], e["pred"], float(e["conf"]),
