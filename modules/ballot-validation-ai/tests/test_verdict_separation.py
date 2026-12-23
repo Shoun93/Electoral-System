@@ -63,7 +63,8 @@ class TempDirCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
         self.results = os.path.join(self.dir, "results")
-        patch = mock.patch.dict(predict.CFG, {"results_dir": self.results})
+        patch = mock.patch.dict(predict.CFG, {"results_dir": self.results,
+                                              "data": dict(predict.CFG["data"], origin="SYNTHETIC_RESEARCH_ONLY")})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -80,7 +81,7 @@ class TestVerdictSeparation(TempDirCase):
         with mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
                 mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([stray])), \
                 mock.patch.object(cv2, "putText", wraps=cv2.putText) as put:
-            r = predict.predict_one(path or self.img, FakeC45(label), (None, None), TH, {})
+            r = predict.predict_one(path or self.img, FakeC45(label), (None, None), TH, {}, save_annotated=True)
         return r, " ".join(str(c.args[1]) for c in put.call_args_list)
 
     def assert_no_verdict(self, text):
@@ -205,7 +206,7 @@ class TestVerdictSeparation(TempDirCase):
                 with self.subTest(label=label, conflict=conflict), \
                         mock.patch.object(cv2, "putText") as put:
                     predict.annotate(gray, predict.default_layout(), np.zeros(5), label,
-                                     os.path.join(self.dir, "a", "x.png"), conflict)
+                                     os.path.join(self.dir, "a", f"{label}-{conflict}.png"), conflict)
                     self.assert_no_verdict(" ".join(str(c.args[1]) for c in put.call_args_list))
 
     def test_t_lbl_09_colour_does_not_encode_a_verdict(self):
@@ -214,7 +215,7 @@ class TestVerdictSeparation(TempDirCase):
         for label in LABELS:
             with mock.patch.object(cv2, "putText") as put:
                 predict.annotate(gray, predict.default_layout(), np.zeros(5), label,
-                                 os.path.join(self.dir, "a", "x.png"))
+                                 os.path.join(self.dir, "a", f"{label}.png"))
                 colours.add(put.call_args_list[-1].args[5])
         self.assertEqual(len(colours), 1)
 

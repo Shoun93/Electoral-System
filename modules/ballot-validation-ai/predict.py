@@ -8,17 +8,21 @@ Chạy trong modules/ballot-validation-ai/ (cần một run hoàn tất của ma
     python predict.py                  # chế độ nhập: gõ (hoặc kéo-thả) đường dẫn ảnh, Enter; để trống để thoát
     python predict.py anh.png          # một ảnh
     python predict.py thu_muc/ --csv ../../../electoral-local/ket_qua.csv
+    python predict.py anh.png --annotate                                  # thêm ảnh đánh dấu
 
-Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt, và lưu ảnh đã đánh dấu vào <results_dir>/annotated/.
-Đích ghi nằm trong git work tree thì bị từ chối. File tạo ra có quyền 0600; ảnh đánh dấu cũ không bị ghi đè.
+Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt. Chữ in ra và file CSV không có tên file ảnh; ảnh trong
+thư mục được xử lý theo thứ tự ngẫu nhiên (A-AC-02). Muốn biết kết quả của một ảnh thì chạy riêng ảnh đó.
+Chỉ khi có --annotate mới lưu ảnh đã đánh dấu vào <results_dir>/annotated/, với tên ngẫu nhiên. Ảnh này chứa vùng thông tin
+cá nhân của phiếu giả lập nên là dữ liệu mật (LOCAL_SECRET).
+Đích ghi nằm trong git work tree thì bị từ chối. File tạo ra có quyền 0600 và không ghi đè file có sẵn.
 Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô ở vị trí mẫu).
 """
 import argparse
 import csv
 import io
-import itertools
 import json
 import os
+import secrets
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +39,7 @@ from feature_c45 import extract_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
 from stray_cnn import StrayNet, maxpool_input, predict_ensemble
 import manifest as mf
+import privacy
 import secrets_store as sec
 from legal_label import assign_legal_label
 from decision import confidences, is_pending
@@ -176,9 +181,7 @@ def _create_private(path, data):
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
-    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và nhãn kỹ thuật (chữ không dấu vì cv2).
-
-    Trả về đường dẫn đã ghi: nếu out_path đã có thì thêm _2, _3... vào tên."""
+    """Vẽ ô có dấu (xanh), ô trống (xám), vùng ngoài ô (cam) và nhãn kỹ thuật (chữ không dấu vì cv2)."""
     vis = cv2.cvtColor(img_gray, cv2.COLOR_GRAY2BGR)
     for i, b in enumerate(layout["boxes"]):
         on = p_marks[i] > 0.5
@@ -193,22 +196,18 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
     cv2.putText(vis, f"NHAN KY THUAT: {label}" + (" - CAN XAC MINH" if conflict else ""), (20, IMG_H - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.1, (160, 80, 0), 3)
     sec.ensure_private_dir(os.path.dirname(out_path))
-    data = cv2.imencode(".png", vis)[1].tobytes()
-    stem, ext = os.path.splitext(out_path)
-    for n in itertools.count(2):
-        try:
-            _create_private(out_path, data)
-            return out_path
-        except FileExistsError:
-            out_path = f"{stem}_{n}{ext}"
+    _create_private(out_path, cv2.imencode(".png", vis)[1].tobytes())
 
 
-def predict_one(path, c45, cnn, th, layouts):
-    img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
+    try:                                     # không dùng cv2.imread: khi lỗi nó in đường dẫn ra stderr
+        data = np.fromfile(path, np.uint8)
+    except OSError:
+        data = np.empty(0, np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
     if img is None:
-        return {"file": os.path.basename(path), "error": "không đọc được ảnh", "technical_label": None,
-                "status": "PENDING_REVIEW", "business_status": BUSINESS_STATUS,
-                "legal_label": assign_legal_label(None).legal_label}
+        return {"error": "không đọc được ảnh", "technical_label": None, "status": "PENDING_REVIEW",
+                "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(None).legal_label}
     if img.shape != (IMG_H, IMG_W):
         img = cv2.resize(img, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA)
     layout = layouts.get(os.path.basename(path), default_layout())
@@ -230,28 +229,33 @@ def predict_one(path, c45, cnn, th, layouts):
     # Quy tắc 1–3 ô chỉ được chuyển phiếu sang chờ duyệt, không kết luận gì. [Legal confirmation needed]
     conflict = label == "valid" and not 1 <= len(marked) <= 3
     pend = pend or conflict
-    name = os.path.splitext(os.path.basename(path))[0]
-    out_img = annotate(img, layout, p_marks[0], label, os.path.join(annotated_dir(), name + "_ketqua.png"), conflict)
-    return {"file": os.path.basename(path), "technical_label": label, "description": DESCRIPTION[label],
+    annotated = ""
+    if save_annotated:
+        annotated = secrets.token_hex(8) + ".png"            # không bao giờ dùng tên ảnh gốc
+        annotate(img, layout, p_marks[0], label, os.path.join(annotated_dir(), annotated), conflict)
+    return {"technical_label": label, "description": DESCRIPTION[label],
             "reason": (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
                        "[Legal confirmation needed]"
                        if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7]))),
             "confidence": round(float(proba[0, k]), 4),
             "status": "PENDING_REVIEW" if pend else "AUTO_CLASSIFIED",
             "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(label).legal_label,
-            "marked_boxes": marked, "annotated": out_img}
+            "marked_boxes": marked, "annotated": annotated,
+            "evaluation_label": privacy.EVALUATION_LABEL}
 
 
 def show(r):
     if "reason" not in r:
-        print(f"[{r['file']}] LỖI: {r['error']}")
+        print(f"\nLỖI: {r['error']}")
         return
-    print(f"\n=== {r['file']} ===")
+    print()
     print(f"  Nhãn kỹ thuật: {r['technical_label']} ({r['description']})")
     print(f"  Lý do        : {r['reason']}")
     print(f"  Tin cậy      : {r['confidence']}  |  định tuyến: {r['status']}")
     print(f"  Nghiệp vụ    : {r['business_status']}  |  pháp lý: {r['legal_label']}")
-    print(f"  Ảnh đánh dấu : {r['annotated']}")
+    print(f"  Phạm vi      : {r['evaluation_label']}")
+    if r["annotated"]:
+        print(f"  Ảnh đánh dấu : {r['annotated']}")
 
 
 def main():
@@ -259,11 +263,14 @@ def main():
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
     ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree; file đã tồn tại thì bị từ chối")
+    ap.add_argument("--annotate", action="store_true", help="lưu ảnh đã đánh dấu vào <results_dir>/annotated/")
     a = ap.parse_args()
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
-        annotated_dir()
+        privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
+        if a.annotate:
+            annotated_dir()
         csv_path = csv_target(a.csv) if a.csv is not None else None
-    except sec.SecretPathError as e:
+    except (sec.SecretPathError, privacy.PrivacyPolicyError) as e:
         sys.exit(str(e))
 
     layouts = {}
@@ -281,24 +288,25 @@ def main():
             if not os.path.isfile(p):
                 print("Không tìm thấy file.")
                 continue
-            show(predict_one(p, c45, cnn, th, layouts))
+            show(predict_one(p, c45, cnn, th, layouts, a.annotate))
         return
 
     if os.path.isdir(a.input):
-        paths = sorted(os.path.join(a.input, f) for f in os.listdir(a.input) if f.lower().endswith(EXTS))
+        paths = privacy.shuffled(os.path.join(a.input, f) for f in os.listdir(a.input) if f.lower().endswith(EXTS))
     else:
         paths = [a.input]
     if not paths:
         sys.exit(f"Không có ảnh {', '.join(EXTS)} trong {a.input}")
-    results = [predict_one(p, c45, cnn, th, layouts) for p in paths]
+    # Xáo lần nữa: thời điểm đọc của file nguồn vẫn lộ thứ tự xử lý.
+    results = privacy.shuffled(predict_one(p, c45, cnn, th, layouts, a.annotate) for p in paths)
     for r in results:
         show(r)
     if csv_path:
         ok = [r for r in results if "reason" in r]
         text = io.StringIO(newline="")
-        w = csv.DictWriter(text, fieldnames=["file", "technical_label", "description", "reason", "confidence",
-                                             "status", "business_status", "legal_label", "marked_boxes",
-                                             "annotated"])
+        w = csv.DictWriter(text, fieldnames=["technical_label", "description", "reason", "confidence", "status",
+                                             "business_status", "legal_label", "marked_boxes", "annotated",
+                                             "evaluation_label"])
         w.writeheader()
         w.writerows(ok)
         try:

@@ -84,7 +84,8 @@ def _dump(obj):
     return json.dumps(obj, ensure_ascii=False, indent=1, default=lambda o: o.item())
 
 def _preflight():
-    """A01: kiểm tra khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
+    """A01, A02: kiểm tra nguồn dữ liệu, khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
+    privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
     sec.require_env_key()
     results_dir = sec.assert_outside_git_worktree(abspath(CFG["results_dir"]))
     processed = sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
@@ -135,7 +136,7 @@ def main():
         run_id = mf.new_run_id()
         run_dir = mf.create_run_dir(results_dir, run_id)
         with _private_tmp(run_dir), mf.tee_log(os.path.join(run_dir, "log.txt")):
-            print(f"[run] {run_id} → {run_dir}")
+            print(f"[run] {run_id} → {run_dir}\n[run] {privacy.EVALUATION_LABEL}")
             _run(run_id, run_dir, results_dir)
 
 def _run(run_id, run_dir, results_dir):
@@ -156,7 +157,8 @@ def _run(run_id, run_dir, results_dir):
     X, F, C, M, y = data["X"], data["F"], data["C"], data["M"], data["y"]
     files, groups = data["files"], data["groups"]
     print(f"train={len(tr)} val={len(va)} observed_test={len(te)} | leakage={idx['meta']['leakage_check']}")
-    metrics = {"validation_split": idx["meta"], "test_partition_role": "OBSERVED_TEST_DESCRIPTIVE_ONLY"}
+    metrics = {"evaluation_label": privacy.EVALUATION_LABEL, "validation_split": idx["meta"],
+               "test_partition_role": "OBSERVED_TEST_DESCRIPTIVE_ONLY"}
     expected_rows = {"tr": len(tr), "va": len(va), "te": len(te)}
 
     for name, model in train_baselines(F[tr], y[tr]).items():
@@ -245,65 +247,49 @@ def _run(run_id, run_dir, results_dir):
     print(f"[Observed Test — descriptive only] {sel}")
 
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
+    # A02: không cột tên file; mỗi file theo bản ghi có một thứ tự ngẫu nhiên riêng.
     mf.write_exclusive(os.path.join(run_dir, "predictions.csv"), _csv_text(
-        ["file", "true", "pred", "confidence", "status", "partition_role"],
-        [[files[i], labels[y[i]], labels[pred_h[k]], round(float(p_h[k].max()), 4), status_te[k], "OBSERVED_TEST"]
-         for k, i in enumerate(te)]))
+        ["true", "pred", "confidence", "status", "partition_role", "evaluation_label"], privacy.shuffled(
+            [labels[y[i]], labels[pred_h[k]], round(float(p_h[k].max()), 4), status_te[k], "OBSERVED_TEST",
+             privacy.EVALUATION_LABEL]
+            for k, i in enumerate(te))))
     mf.write_exclusive(os.path.join(run_dir, "oof_predictions.csv"), _csv_text(
-        ["file", "true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag"],
-        [[files[i], labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
-          round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k])] for k, i in enumerate(tr)]))
-
-    # PD-05(a): chỉ xử lý dữ liệu tổng hợp (SYNTHETIC_RESEARCH_ONLY) cho đến khi có xác nhận pháp lý.
-    privacy.check_synthetic_only_policy(CFG.get("data", {}).get("origin", privacy.SYNTHETIC_ORIGIN))
+        ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag", "evaluation_label"], privacy.shuffled(
+            [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
+             round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k]), privacy.EVALUATION_LABEL]
+            for k, i in enumerate(tr))))
 
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
-    chain.add_record({"type": "model_anchor",
+    chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
                       **{f"{n}_sha256": sha256_file(os.path.join(models_dir, f))
                          for n, f in (("hybrid_c45", "hybrid_c45.joblib"), ("mark_cnn", "mark_cnn.pt"),
                                       ("stray_cnn", "stray_cnn.pt"))},
                       "manifest_sha256": sha256_file(labels_path)})
     image_sha = [sha256_file(os.path.join(raw_dir, str(files[i]))) for i in te]
     pred_label = ["PENDING_REVIEW" if pend_te[k] else labels[pred_h[k]] for k in range(len(te))]
-    # WP-01 / A02 / I01a: pseudoID thay cho tên file; không tạo ánh xạ filename<->pseudo_id;
-    # sắp xếp theo thứ tự cam kết chuẩn I01a để cắt đứt tương quan vị trí hàng với predictions.csv.
-    raw_records = []
+    # WP-01, A02: pseudoID thay cho tên file; không tạo ánh xạ tên file <-> pseudo_id.
+    entries, commits = [], []
     for k in range(len(te)):
-        pid = cm.new_pseudo_id()
-        salt = cm.new_salt()
-        conf_val = round(float(p_h[k].max()), 4)
-        c_hex = cm.commit_hash(salt, pid, pred_label[k], conf_val, image_sha[k])
-        raw_records.append({
-            "commit": c_hex, "pseudo_id": pid, "pred": pred_label[k],
-            "conf": conf_val, "image_sha256": image_sha[k], "salt": salt,
-        })
-    ordered_records = privacy.unlinkable_ballot_records(raw_records)
-    commits = [r["commit"] for r in ordered_records]
-    # I01a: tạo fabric_batch.json theo quy tắc thứ tự chuẩn; expected_root_local_only chỉ đối chiếu cục bộ.
-    batch = fi.build_fabric_batch(commits)
-    # A02 / PD-06(a): hashchain.json chỉ lưu cam kết (không bản rõ pred/conf/image_sha256/tên file).
-    for c_hex in batch["refs"]:
+        pid, salt, conf = cm.new_pseudo_id(), cm.new_salt(), cm.format_conf(round(float(p_h[k].max()), 4))
+        commits.append(cm.commit_hash(salt, pid, pred_label[k], conf, image_sha[k]))
+        entries.append({"pseudo_id": pid, "salt": salt.hex(), "pred": pred_label[k], "conf": conf,
+                        "image_sha256": image_sha[k]})
+    batch = fi.build_fabric_batch(commits)       # I01a: refs, gốc Merkle và batch_id theo thứ tự cam kết
+    for c_hex in privacy.shuffled(commits):      # thứ tự riêng, khác fabric_batch.json và khác đầu vào
         chain.add_ballot_commitment(commit=c_hex, batch_id=batch["batch_id"])
     # Kiểm toán quyền riêng tư trước khi ghi artifact công khai.
     privacy.audit_run_privacy(batch, [b.to_dict() for b in chain.blocks],
                               known_filenames=[str(files[i]) for i in te])
+    # Kho mở cam kết nằm ngoài run_dir và ngoài git work tree; manifest chỉ ghi SHA-256 của bản mã.
+    store_sha256 = opstore.write_store(entries, run_id, sec.resolve_secrets_dir())
     mf.write_exclusive(os.path.join(run_dir, "fabric_batch.json"), _dump(batch))
-    # A01 (PD-04a): mã hóa salt và kho mở cam kết (opening store) fail-closed bằng BALLOT_SALT_KEY,
-    # lưu NGOÀI git work tree (BALLOT_SECRETS_DIR) — KHÔNG đưa vào manifest.artifacts.
-    secrets_dir = sec.resolve_secrets_dir()
-    run_secrets_dir = os.path.join(secrets_dir, run_id)
-    salts_path = os.path.join(run_secrets_dir, "ballot_salts_SECRET_LOCAL_ONLY.enc")
-    salt_meta = sec.encrypt_salts({r["pseudo_id"]: r["salt_hex"] for r in ordered_records},
-                                  salts_path, run_id=run_id)
-    opening_path = os.path.join(run_secrets_dir, "commitment_opening_store.enc")
-    opstore.CommitmentOpeningStore.create(opening_path, ordered_records, run_id=run_id)
-    print(f"[secrets] A01/A02 ok | key_id={salt_meta['key_id']} | secrets_dir={run_secrets_dir}")
     chain_path = os.path.join(run_dir, "hashchain.json")
     chain.save(chain_path)
     print(f"[blockchain] {len(chain.blocks)} block | valid={chain.verify()} → {chain_path}")
 
     log_path = os.path.join(results_dir, "metrics_log.json")
-    log_run({"run_id": run_id, "c45_manual_acc": metrics["c45_manual"]["accuracy"],
+    log_run({"run_id": run_id, "evaluation_label": privacy.EVALUATION_LABEL,
+             "c45_manual_acc": metrics["c45_manual"]["accuracy"],
              "cnn_full_acc": metrics["cnn_full_image"]["accuracy"],
              "hybrid_acc_observed_test": metrics["hybrid_cnn_c45_observed_test"]["accuracy"],
              "coverage_observed_test": sel["coverage"]}, log_path)
@@ -322,10 +308,13 @@ def _run(run_id, run_dir, results_dir):
         "config_sha256": mf.config_sha256(), "source_key": source_key, "seed": seed,
         "library_versions": mf.lib_versions(LIBS), "locked": True,
         "test_observed": {"registry_entries_before_run": len(registry_before), "independent": False},
+        "data_origin": CFG["data"]["origin"], "evaluation_label": privacy.EVALUATION_LABEL,
+        "opening_store_sha256": store_sha256,
         "artifacts": {name: mf.file_sha256(path) for name, path in paths.items()},
     })
     mf.write_latest(results_dir, run_id)
-    print("PIPELINE HOÀN TẤT. Observed Test chỉ có giá trị mô tả; không phải Independent Test.")
+    print("PIPELINE HOÀN TẤT. Observed Test chỉ có giá trị mô tả; không phải Independent Test. "
+          f"Nhãn kết quả: {privacy.EVALUATION_LABEL}.")
 
 if __name__ == "__main__":
     main()
