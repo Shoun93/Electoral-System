@@ -58,7 +58,8 @@ Related wording corrections:
   - PM decision received 2026-12-22 23:22 +07:00 (`--csv`, A01 scope) and the merge of PR #19 to #22: recorded in all six documents. No finding was closed. Independent delta review Agent O: FAIL, because A-AC-07 was reported PASS. Its 4 findings were corrected; delta check: PASS.
   - PM instruction received 2026-12-23 00:07 +07:00 (start of B03-FC) and the merge of PR #23 and #24: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS; its 6 low findings were corrected.
   - PM decision received 2026-12-23 00:34 +07:00 (texts of B03-FC, acceptance after the merge, B04-FC preparation, branch protection): recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected. Those corrections were not reviewed again.
-  - PM decisions received 2026-12-23 02:27 and 13:06 +07:00 (start of B04-FC and I01b, acceptance of B05, B01 and B03-FC at unit level, no branch protection) and the merge of PR #25 to #27: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
+  - PM decisions received 2026-12-23 02:27 and 13:06 +07:00 (start of B04-FC and I01b, acceptance of B05, B01 and B03-FC at unit level, no branch protection) and the merge of PR #25 to #27: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Delta review 10 found all eight corrections in place.
+  - PM decisions received 2026-12-23 13:22, 13:26 and 13:27 +07:00 (PR #29, acceptance of B04-FC and I01b at unit level, one GitHub account, PD-05 option (a) without legal confirmation) and the merge of PR #28 to #31: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 11): PASS WITH CONDITIONS; its 5 findings were corrected.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -99,11 +100,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-e74a01a5df72de93ad500e6f07d3e5ab9557bcf8a78fd93813d0d5319b51a571  EVIDENCE_INDEX.md
-24e307c93589da5316909db294adeb6cd384af772a50093ab9dd63af5340ac8a  FINAL_OPEN_DECISION_REGISTER.md
-6d24609e446a386ffd3c5533d1a20157bb16e60ef0180e7f03d32009e960197d  FINAL_PM_HANDOFF.md
-1681f831b1566c0acf922f0f9918febe145b224ba7d2609149837db7d4ce9f58  G1_G2_FINAL_REASSESSMENT.md
-83ad842de20a64832c7c890df29818ebdbda82237a3e316c497408df8c60c401  PM_DECISION_BRIEFS.md
+90a42c4891d4894b94d80e1b80435f84207d5006b41bcfd525040f50ab5da39f  EVIDENCE_INDEX.md
+200317c58f5d37d4dcf72f333961dd878272eb081cf7339cab488da82111eed1  FINAL_OPEN_DECISION_REGISTER.md
+185b3ef92ffbc426a710b583540fe0f5cf437dc55c807b622a659d06bed808a7  FINAL_PM_HANDOFF.md
+58850859b459cf4d1f3bd6a3b06ba326ffdb81fd347867cdcf40573ff44cc9e2  G1_G2_FINAL_REASSESSMENT.md
+cfcd70551971a3b5bb9e365946d20212407771275ec01219c638f52437b5791b  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
