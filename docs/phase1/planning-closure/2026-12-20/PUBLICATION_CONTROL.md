@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and B03-FC on 2026-12-23 at 00:07; no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and on 2026-12-23 B03-FC at 00:07, B04-FC at 02:27 and I01b at 13:06; no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM keeps that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -14,8 +14,8 @@ Independent Review Agent E found that seven statements described the PD-30(b) re
 - `G1_G2_FINAL_REASSESSMENT.md`: G1 row 5 and G2 row 9.
 
 The corrected statements say:
-- **B-026 is reachable at source level** on `main` (read at `9be8404` and again at `d5a2bee`). `CommitBatch`, `AttestEmptySet` and `ProposeSupersedeExpectedSet` are enabled, and no `DISABLED_PENDING` or equivalent guard exists.
-- **PD-30(b) / B03-FC is not an existing security control on `main`.** B03-FC is started and implemented in PR #25: not merged, not accepted.
+- **B-026 was reachable at source level** on `main` until PR #25 (read at `9be8404` and `d5a2bee`): the three functions were enabled and no guard existed. Since PR #25 they return `DISABLED_PENDING_B03_Q04` (read at `718e4bd`). B-026 stays OPEN until B03.
+- **PD-30(b) / B03-FC is a chaincode-level control on `main` since PR #25,** accepted at unit level only. It is not a deployment-level control.
 - Source-level reachability does not by itself establish practical exploitability on a deployed Fabric network.
 
 Related wording corrections:
@@ -58,6 +58,7 @@ Related wording corrections:
   - PM decision received 2026-12-22 23:22 +07:00 (`--csv`, A01 scope) and the merge of PR #19 to #22: recorded in all six documents. No finding was closed. Independent delta review Agent O: FAIL, because A-AC-07 was reported PASS. Its 4 findings were corrected; delta check: PASS.
   - PM instruction received 2026-12-23 00:07 +07:00 (start of B03-FC) and the merge of PR #23 and #24: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS; its 6 low findings were corrected.
   - PM decision received 2026-12-23 00:34 +07:00 (texts of B03-FC, acceptance after the merge, B04-FC preparation, branch protection): recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected. Those corrections were not reviewed again.
+  - PM decisions received 2026-12-23 02:27 and 13:06 +07:00 (start of B04-FC and I01b, acceptance of B05, B01 and B03-FC at unit level, no branch protection) and the merge of PR #25 to #27: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Those corrections were not reviewed again.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -98,11 +99,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-2f4ed3f9ac3ee1134bb636e273ff627a34be4ea4114b03d8ab6675d6795ba32f  EVIDENCE_INDEX.md
-d06e6ec652afb0c37a877c545868d6137f12eb60fd4879b9b3c26a23f30aaaad  FINAL_OPEN_DECISION_REGISTER.md
-3ab532ea49b86a4f5390d6432f1f53d692c95b50834cd05e4d69b8bbcb2f0578  FINAL_PM_HANDOFF.md
-1a556c6bc379092ac1d5c3888079e5e4ad871198f71a0fb0262b759dacded2eb  G1_G2_FINAL_REASSESSMENT.md
-c218dc58f83be222eaa8ca0251725641f551a01e54314ef9433e87c90ac921d1  PM_DECISION_BRIEFS.md
+e74a01a5df72de93ad500e6f07d3e5ab9557bcf8a78fd93813d0d5319b51a571  EVIDENCE_INDEX.md
+24e307c93589da5316909db294adeb6cd384af772a50093ab9dd63af5340ac8a  FINAL_OPEN_DECISION_REGISTER.md
+6d24609e446a386ffd3c5533d1a20157bb16e60ef0180e7f03d32009e960197d  FINAL_PM_HANDOFF.md
+1681f831b1566c0acf922f0f9918febe145b224ba7d2609149837db7d4ce9f58  G1_G2_FINAL_REASSESSMENT.md
+83ad842de20a64832c7c890df29818ebdbda82237a3e316c497408df8c60c401  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
