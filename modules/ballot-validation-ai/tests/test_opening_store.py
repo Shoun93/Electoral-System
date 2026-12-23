@@ -383,6 +383,7 @@ class TestLog(StoreCase):
     def test_log_inside_a_git_work_tree_is_refused(self):
         repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(repo, ".git"))
+        os.chmod(repo, 0o700)                                         # để chỉ phép kiểm git work tree từ chối
         os.symlink(repo, self.log_dir)
         with self.assertRaises(sec.SecretPathError):
             self.store().open_ballot(self.commits[0], **REQUEST)
@@ -643,7 +644,9 @@ class TestCustody(StoreCase):
             action()
 
     def test_interrupted_erase_can_be_finished(self):
-        self.interrupted(self.erase, after=1)
+        self.interrupted(self.erase, after=2)                         # hai bản ghi khóa bị hủy trước dữ liệu
+        self.assertFalse(os.path.exists(self.record_path) or os.path.exists(self.backup))
+        self.assertTrue(os.path.exists(self.data_path) and os.path.exists(self.data_backup))
         self.assertEqual(self.log()[-1]["event"], "RUN_ERASED_STARTED")
         self.erase()
         self.assertFalse([p for p in (self.data_path, self.record_path, self.backup, self.data_backup) if os.path.exists(p)])
