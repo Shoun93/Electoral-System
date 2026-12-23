@@ -147,13 +147,20 @@ class FakeRunCase(PipelineCase):
 
 class TestRunOutputs(FakeRunCase):
     def test_t_sec_02_t_priv_02_t_priv_08_independent_orders(self):
-        rng = random.Random(20261223)
-        with mock.patch("os.urandom", side_effect=rng.randbytes) as salts, \
-                mock.patch("random._urandom", side_effect=rng.randbytes) as orders:
-            self.run_main()
-            self.assertGreaterEqual(salts.call_count, 2 * N_TEST)
-            self.assertGreaterEqual(orders.call_count, N_TEST)
-        files = self.positions()
+        runs = []
+        for _ in range(2):
+            rng = random.Random(20261223)
+            with mock.patch("os.urandom", side_effect=rng.randbytes) as salts, \
+                    mock.patch("random._urandom", side_effect=rng.randbytes) as orders:
+                self.run_main()
+                self.assertGreaterEqual(salts.call_count, 2 * N_TEST)
+                self.assertGreaterEqual(orders.call_count, N_TEST)
+            runs.append((self.positions(), [r["conf_c45"] for r in read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))]))
+            for folder in (self.results, self.secrets):                 # lần hai có cùng run_id
+                os.rename(folder, f"{folder}-{len(runs)}")
+        self.assertEqual(runs[0], runs[1])                              # cùng hạt giống của test thì cùng kết quả
+        self.run_dir = self.run_dir.replace(self.results, self.results + "-2", 1)
+        files = runs[1][0]
         self.assertEqual({len(p) for p in files.values()}, {N_TEST})
         train_rows = read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))
         self.assertGreaterEqual(len(train_rows), 200)
@@ -169,6 +176,17 @@ class TestRunOutputs(FakeRunCase):
                 rho = np.corrcoef(np.argsort(left), np.argsort(right))[0, 1]
                 self.assertLessEqual(abs(rho), 0.35)
         self.assertEqual(self.batch["refs"], sorted(self.commits))
+
+    def test_t_xa_13_run_output_is_the_same_for_other_boxes(self):
+        texts, marks = [], self.stubs["oof_mark_probs"]
+        for order in ([.81, .04, .77, .05, .06], [.04, .81, .05, .77, .06]):
+            self.stubs["predict_marks_ensemble"] = lambda m, C: np.tile(order, (len(C), 1))
+            self.stubs["oof_mark_probs"] = lambda C, M, **k: (np.tile(order, (len(C), 1)), marks(C, M, **k)[1])
+            self.run_main()
+            with open(os.path.join(self.run_dir, "log.txt"), encoding="utf-8") as f:
+                texts.append((self.printed + f.read()).replace(self.run_id, "RUN"))
+            os.rename(self.results, f"{self.results}-{len(texts)}")
+        self.assertEqual(*texts)
 
     def test_t_xa_11_order_does_not_come_from_the_seed(self):
         seen = []
@@ -283,6 +301,9 @@ class TestExport(FakeRunCase):
             self.assertEqual(entry["image_sha256"], predict.mf.file_sha256(image))
             for value in (entry["image_sha256"], entry["pseudo_id"], entry["salt"], entry["conf"]):
                 self.assertNotIn(value, text)
+        for name in self.names:                                         # gồm cả ảnh train
+            for value in (name, os.path.splitext(name)[0], predict.mf.file_sha256(os.path.join(self.raw, name))):
+                self.assertNotIn(value.lower(), text)
         schema = read_json(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "docs", "contracts",
                            "fabric_batch.schema.json")
         self.assertIn("RecordBallot submissions follow commitment order, never input order", schema["description"])
@@ -412,6 +433,43 @@ class TestPredictPrivacy(PredictCase):
         self.assertNotIn(self.raw, text + printed)
         self.assertEqual({r["evaluation_label"] for r in rows}, {privacy.EVALUATION_LABEL})
         self.assertIn(privacy.EVALUATION_LABEL, printed)
+
+    def test_t_xa_13_marked_boxes_are_not_printed(self):
+        """Ô được đánh dấu là nội dung phiếu: chỉ nằm trong CSV và ảnh đánh dấu (LOCAL_SECRET), không ra màn hình."""
+        printed = self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+        self.assertIn("Phát hiện dấu trong 1 ô.", printed)
+        for leak in ("đại biểu", "[0]", "0.9"):
+            self.assertNotIn(leak, printed)
+        self.assertEqual([r["marked_boxes"] for r in read_rows(self.csv)], ["[0]"])
+        with mock.patch("builtins.input", side_effect=[os.path.join(self.raw, "0.png"), ""]):
+            self.assertNotIn("đại biểu", self.run_cli())
+        for label in main.CFG["labels"]:
+            self.assertNotIn("đại biểu", predict.explain(label, [0, 1, 2, 3], 1.0, 1.0))
+
+    def console(self, marks, label, *argv, typed=()):
+        """Mọi chữ predict.main() in ra (stdout và stderr), bỏ tên ngẫu nhiên của ảnh đánh dấu."""
+        c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[label]])
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        out = io.StringIO()
+        with mock.patch.dict(predict.CFG, {"results_dir": self.results}), \
+                mock.patch.multiple(predict, load_models=lambda: (c45, (None, None), th),
+                                    predict_marks_ensemble=lambda *a: np.array([marks]),
+                                    predict_ensemble=lambda *a: np.zeros(1)), \
+                mock.patch("sys.argv", ["predict.py", *argv]), mock.patch("builtins.input", side_effect=[*typed, ""]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            predict.main()
+        return re.sub(r"[0-9a-f]{16}\.png", "ANH", out.getvalue())
+
+    def test_t_xa_13_console_is_the_same_for_other_boxes(self):
+        image = os.path.join(self.raw, "0.png")
+        for name, argv, typed in (("file", [image], ()), ("folder", [self.raw], ()), ("annotate", [image, "--annotate"], ()),
+                                  ("interactive", [], (image,))):
+            for label in range(5):
+                for left, right in (([.91, .02, .83, .04, .05], [.02, .91, .04, .83, .05]),
+                                    ([.91, .82, .83, .84, .05], [.05, .82, .83, .84, .91])):
+                    with self.subTest(name, label=label):
+                        self.assertEqual(self.console(left, label, *argv, typed=typed),
+                                         self.console(right, label, *argv, typed=typed))
 
     def test_folder_is_processed_in_random_order(self):
         """Nếu không, thời điểm tạo ảnh đánh dấu và thứ tự dòng CSV đều lộ thứ tự tên file."""
