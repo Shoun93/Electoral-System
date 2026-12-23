@@ -106,6 +106,9 @@ phiếu thật.
 - `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
 - Màn hình của `predict.py` có nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu, không nêu ô nào. Với 0 hoặc 5 ô
   có dấu thì con số đã cho biết hết. Ô nào có dấu chỉ xem được trong file `--csv` và ảnh `--annotate`. Không chuyển màn hình vào file dùng chung.
+  **Giới hạn (quyết định PM 2026-12-23 22:14):** khi chạy cả thư mục, các dòng này có thể nằm lại trong nhật ký terminal. Chỉ
+  chấp nhận cho đánh giá kỹ thuật trên dữ liệu giả lập. Trước khi chạy trên bất kỳ dữ liệu thật nào, bắt buộc xem xét lại và
+  đổi sang chỉ in tổng số, chi tiết chỉ xuất qua `--csv`; việc này không thay cho xác nhận pháp lý của PD-05.
 - Chỉ chia sẻ kết quả qua bước xuất. Lệnh tạo thư mục mới, chỉ có `fabric_batch.json` và `export_manifest.json`:
 
 ```bash

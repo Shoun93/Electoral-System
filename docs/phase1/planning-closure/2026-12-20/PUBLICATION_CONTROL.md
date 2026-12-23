@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and on 2026-12-23 B03-FC at 00:07, B04-FC at 02:27, I01b at 13:06 and A02 at 13:36 (synthetic data only); no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM kept that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00). The corrected I01a, A01 and A02 were accepted later, each within its stated limits.
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and on 2026-12-23 B03-FC at 00:07, B04-FC at 02:27, I01b at 13:06, A02 at 13:36 and I02 at 20:42 (both synthetic data only); no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM kept that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00). The corrected I01a, A01 and A02 were accepted later, each within its stated limits (A02: see the correction in the fifteenth update).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -60,7 +60,8 @@ Related wording corrections:
   - PM decision received 2026-12-23 00:34 +07:00 (texts of B03-FC, acceptance after the merge, B04-FC preparation, branch protection): recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 5 findings were corrected. Those corrections were not reviewed again.
   - PM decisions received 2026-12-23 02:27 and 13:06 +07:00 (start of B04-FC and I01b, acceptance of B05, B01 and B03-FC at unit level, no branch protection) and the merge of PR #25 to #27: recorded in all six documents. No finding was closed. Independent delta review Agent O: PASS WITH CONDITIONS; its 8 findings were corrected. Delta review 10 found all eight corrections in place.
   - PM decisions received 2026-12-23 13:22, 13:26 and 13:27 +07:00 (PR #29, acceptance of B04-FC and I01b at unit level, one GitHub account, PD-05 option (a) without legal confirmation) and the merge of PR #28 to #31: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 11): PASS WITH CONDITIONS; its 5 findings were corrected. Delta review 12 found no further findings.
-  - PM decisions received 2026-12-23 13:36 and 19:39 +07:00 (start and acceptance of A02, acceptance of A01, both with fake models and synthetic data; PD-09 option B; `data.origin`; no training) and the merge of PR #32 and #33: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 13): PASS WITH CONDITIONS; its 9 findings were corrected.
+  - PM decisions received 2026-12-23 13:36 and 19:39 +07:00 (start and acceptance of A02, acceptance of A01, both with fake models and synthetic data; PD-09 option B; `data.origin`; no training) and the merge of PR #32 and #33: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 13): PASS WITH CONDITIONS; its 9 findings were corrected. The final check found two small text errors, corrected.
+  - PM decisions received 2026-12-23 20:42 and 22:14 +07:00 (start of I02 on synthetic data; console of `predict.py`), the correction of the A02 status for T-XA-13, and the merge of PR #34 to #38: recorded in all six documents and in the module README. No finding was closed. Independent delta review Agent O (review 14): FAIL, because A-AC-02 was shown as passed; its 9 findings were corrected.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -101,11 +102,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-5d02e5b51692249af4c6083aff49a1353b2095b7fec9e669e3c83a56654d5d86  EVIDENCE_INDEX.md
-0393aa7bfd920a1bbd2adcf609102767dc334297b78e22c9644fb8acaee80e96  FINAL_OPEN_DECISION_REGISTER.md
-bc56f8ef007b15a00726a22c16110e9e1483100edc6d8ae0f8541be2434b017b  FINAL_PM_HANDOFF.md
-22eae8af8b91d96551afb6131435f3bd82216624ad6a75f51eb5f6a55df58d8d  G1_G2_FINAL_REASSESSMENT.md
-d944e0b323c3f71f91569ebad5b05547fa3b77f0f4faba91f83275b53bd70a97  PM_DECISION_BRIEFS.md
+c908a8c2b19ea63795ca854d6b2897cdcd48e67aff83c326fd0cd74e882e7051  EVIDENCE_INDEX.md
+606e3bdd19a209ae57b533b9140ac3fc9deb9fb64b621524ff3e297061c5f497  FINAL_OPEN_DECISION_REGISTER.md
+aaf5d87da67bb58ff4405f2a23d937130afb6b307ce67c31a8ba355fc210754a  FINAL_PM_HANDOFF.md
+a893219fc2bf2fcb0ebcf982c4a942f0821fb22520c811b8646bed6f034270ea  G1_G2_FINAL_REASSESSMENT.md
+86d9fb8090e3dee6fa7b54fb55c080bab6b70c488c5a413b09c77281c99886f5  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
