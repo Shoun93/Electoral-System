@@ -214,6 +214,9 @@ class TestPreflight(PipelineCase):
                 self.assert_refused_first(sec.SecretPathError)
                 os.unlink(os.path.join(self.results, name))
 
+    def test_shipped_config_declares_synthetic_data(self):
+        self.assertEqual(main.CFG["data"]["origin"], "SYNTHETIC_RESEARCH_ONLY")
+
     def test_undeclared_or_real_data_refused_first(self):
         for origin in (None, "", "REAL_ELECTION"):
             with self.subTest(repr(origin)):

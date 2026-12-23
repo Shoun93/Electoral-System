@@ -73,7 +73,7 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 | Cấu hình | Yêu cầu |
 |---|---|
 | Biến môi trường `BALLOT_SALT_KEY` | Khóa Fernet do người vận hành cấp. Không có khóa dự phòng. Không ghi khóa vào file, log hoặc repo |
-| `data.origin` trong `configs/config.yaml` | Đúng giá trị `SYNTHETIC_RESEARCH_ONLY`. Thiếu hoặc khác thì dừng. Dòng này **chưa có** trong file cấu hình: thêm nó cần PM cho phép |
+| `data.origin` trong `configs/config.yaml` | Đúng giá trị `SYNTHETIC_RESEARCH_ONLY`. Thiếu hoặc khác thì dừng. Đây chỉ là lời khai, chương trình không tự kiểm được: cấm dùng ảnh phiếu thật |
 | Biến môi trường `BALLOT_SECRETS_DIR` | Thư mục ngoài git work tree, quyền 0700; được tạo nếu chưa có |
 | `results_dir`, `data.processed_npz` trong `configs/config.yaml` | Ngoài git work tree. Mặc định: `electoral-local/`, cạnh thư mục repo |
 
