@@ -208,11 +208,11 @@ def log_event(log_dir, entry):
 def read_log(log_dir):
     """Danh sách entry. OpeningStoreError nếu có sự kiện bị sửa hoặc bị xóa ở giữa."""
     entries, prev = [], "0" * 64
-    for seq, name in enumerate(_log_names(log_dir) if os.path.isdir(log_dir) else []):
+    for name in _log_names(log_dir) if os.path.isdir(log_dir) else []:
         with open(os.path.join(log_dir, name), "rb") as f:
             data = f.read()
         event = _json(data, f"nhật ký {name} không phải JSON")
-        if name != f"{seq:08d}.json" or event.get("prev_sha256") != prev:
+        if event.get("prev_sha256") != prev:
             raise OpeningStoreError(f"nhật ký bị đứt chuỗi tại {name}")
         entries.append(event["entry"])
         prev = hashlib.sha256(data).hexdigest()
