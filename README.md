@@ -2,7 +2,7 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
 > **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo và nested group-aware OOF được xử lý.
 
@@ -105,7 +105,7 @@ python main.py
 
 Hiện tại lệnh này **dừng có chủ đích** với `PolicyNotApprovedError`. Điều kiện mở khóa: [`docs/audit/phase1_status.md`](docs/audit/phase1_status.md). `predict.py` cần một run hoàn tất nên cũng chưa dùng được.
 
-Khi được mở khóa, mỗi lần chạy ghi vào `results/runs/<run_id>/` (không ghi đè):
+Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh thư mục kho và ngoài Git (không ghi đè). Các đường dẫn `results/` dưới đây tính từ `electoral-local/`:
 
 | File | Nội dung |
 |---|---|
@@ -216,7 +216,7 @@ python -m unittest discover -s tests -v     # kiểm thử đơn vị
 python main.py                              # đang khóa fail-closed; không tự sinh dữ liệu
 ```
 
-Đầu ra: `results/runs/<run_id>/` (bước 5). `results/`, `models/` và `data/` không được commit (xem `.gitignore`).
+Đầu ra: `electoral-local/results/runs/<run_id>/` (bước 5). `results/`, `models/` và `data/` không được commit (xem `.gitignore`).
 
 ### Dữ liệu
 
@@ -292,7 +292,7 @@ Tóm tắt thiết kế:
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). Quy trình CCaaS dùng `network.sh deployCCAAS` |
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
-| Phân tích STRIDE | ✅ `docs/stride.md`. Còn 2 kịch bản chưa kiểm thử (sửa private data, DoS) |
+| Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT (SmartBFT) | ❌ Chưa làm |
 | Kịch bản nút độc hại, DoS, đo TPS và độ trễ | ❌ Chưa làm |
 
@@ -316,7 +316,7 @@ FABRIC_SAMPLES=$HOME/fabric-samples modules/blockchain-ledger/network/deploy.sh
 
 `deploy.sh` giả định cấu trúc `organizations/` của fabric-samples v3.1.5. Không commit thư mục `organizations/`, khóa hay MSP.
 
-Theo ghi chép cũ (HISTORICAL/UNVERIFIED), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Quy trình này chưa có trong repo.
+Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Quy trình này chưa có trong repo.
 
 ## 3. Chạy bằng Docker
 
@@ -334,7 +334,7 @@ docker run --rm -v "$PWD/results:/app/modules/ballot-validation-ai/results" \
 - **Dữ liệu giả lập**, dễ tách hơn dữ liệu thật nhiều. Nhãn sinh bằng quy tắc vẽ, không do người gán nhãn.
 - **Blockchain cục bộ** (`src/hashchain.py`) là chuỗi khối một node, chỉ để kiểm thử tính toàn vẹn logic.
 - **Raft** không chịu được nút độc hại. Chỉ PBFT mới có khả năng đó, và PBFT chưa làm.
-- **Sổ cái công khai** chỉ có cam kết và pseudoID ngẫu nhiên. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
+- **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, định danh chứng thư của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
 - Chưa có web demo, chưa đo TPS, độ trễ, khả năng chịu lỗi.
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
