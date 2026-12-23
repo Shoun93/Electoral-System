@@ -15,7 +15,7 @@ from unittest import mock
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
-from test_privacy import FakeRunCase, values
+from test_privacy import FakeRunCase
 from test_wiring import POSIX
 
 import commitment as cm
@@ -117,7 +117,8 @@ class TestFakeRun(FakeRunCase):
         for e in self.entries:
             for value in (e["pseudo_id"], e["salt"], e["image_sha256"], e["conf"]):
                 self.assertNotIn(value, text)
-        self.assertFalse({e["pred"] for e in self.entries} & set(map(str, values(report))))
+        for pred in {e["pred"] for e in self.entries}:                  # cả khóa, cả giữa một câu
+            self.assertNotIn(pred, json.dumps(report))
         stored = self.read_store()
         self.assertEqual({frozenset(e) for e in stored}, {frozenset(("pseudo_id", "salt", "pred", "conf", "image_sha256"))})
         self.assertNotEqual(stored, self.entries)
@@ -317,7 +318,8 @@ class TestSingleOpening(StoreCase):
         self.assertEqual({k: v for k, v in logged.items() if k != "time"},
                          {"reason_code": REQUEST["reason_code"], "case_ref": REQUEST["case_ref"], "commit": self.commits[7],
                           "verifier": REQUEST["verifiers"]})
-        self.assertIn("time", logged)
+        age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(logged["time"])
+        self.assertLess(abs(age), datetime.timedelta(minutes=5))
         self.assert_no_secrets(json.dumps(logged))
 
     def test_t_os_14_refusals_never_repeat_the_input(self):

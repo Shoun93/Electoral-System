@@ -177,16 +177,16 @@ class TestRunOutputs(FakeRunCase):
                 self.assertLessEqual(abs(rho), 0.35)
         self.assertEqual(self.batch["refs"], sorted(self.commits))
 
-    def test_t_xa_13_no_marked_boxes_in_the_run_output(self):
-        marks = [0.8123, 0.0456, 0.7789, 0.0457, 0.0458]
-        self.stubs["predict_marks_ensemble"] = lambda m, C: np.tile(marks, (len(C), 1))
-        self.run_main()
-        text = self.printed
-        for path in [os.path.join(self.run_dir, "log.txt"), *tree(self.export())[1]]:
-            with open(path, encoding="utf-8") as f:
-                text += f.read()
-        for leak in ("đại biểu", "[0, 2]", "0.8123", "0.81 ", "0.7789", "0.78 "):
-            self.assertNotIn(leak, text)
+    def test_t_xa_13_run_output_is_the_same_for_other_boxes(self):
+        texts, marks = [], self.stubs["oof_mark_probs"]
+        for order in ([.81, .04, .77, .05, .06], [.04, .81, .05, .77, .06]):
+            self.stubs["predict_marks_ensemble"] = lambda m, C: np.tile(order, (len(C), 1))
+            self.stubs["oof_mark_probs"] = lambda C, M, **k: (np.tile(order, (len(C), 1)), marks(C, M, **k)[1])
+            self.run_main()
+            with open(os.path.join(self.run_dir, "log.txt"), encoding="utf-8") as f:
+                texts.append((self.printed + f.read()).replace(self.run_id, "RUN"))
+            os.rename(self.results, f"{self.results}-{len(texts)}")
+        self.assertEqual(*texts)
 
     def test_t_xa_11_order_does_not_come_from_the_seed(self):
         seen = []
@@ -445,6 +445,31 @@ class TestPredictPrivacy(PredictCase):
             self.assertNotIn("đại biểu", self.run_cli())
         for label in main.CFG["labels"]:
             self.assertNotIn("đại biểu", predict.explain(label, [0, 1, 2, 3], 1.0, 1.0))
+
+    def console(self, marks, label, *argv, typed=()):
+        """Mọi chữ predict.main() in ra (stdout và stderr), bỏ tên ngẫu nhiên của ảnh đánh dấu."""
+        c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[label]])
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        out = io.StringIO()
+        with mock.patch.dict(predict.CFG, {"results_dir": self.results}), \
+                mock.patch.multiple(predict, load_models=lambda: (c45, (None, None), th),
+                                    predict_marks_ensemble=lambda *a: np.array([marks]),
+                                    predict_ensemble=lambda *a: np.zeros(1)), \
+                mock.patch("sys.argv", ["predict.py", *argv]), mock.patch("builtins.input", side_effect=[*typed, ""]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            predict.main()
+        return re.sub(r"[0-9a-f]{16}\.png", "ANH", out.getvalue())
+
+    def test_t_xa_13_console_is_the_same_for_other_boxes(self):
+        image = os.path.join(self.raw, "0.png")
+        for name, argv, typed in (("file", [image], ()), ("folder", [self.raw], ()), ("annotate", [image, "--annotate"], ()),
+                                  ("interactive", [], (image,))):
+            for label in range(5):
+                for left, right in (([.91, .02, .83, .04, .05], [.02, .91, .04, .83, .05]),
+                                    ([.91, .82, .83, .84, .05], [.05, .82, .83, .84, .91])):
+                    with self.subTest(name, label=label):
+                        self.assertEqual(self.console(left, label, *argv, typed=typed),
+                                         self.console(right, label, *argv, typed=typed))
 
     def test_folder_is_processed_in_random_order(self):
         """Nếu không, thời điểm tạo ảnh đánh dấu và thứ tự dòng CSV đều lộ thứ tự tên file."""

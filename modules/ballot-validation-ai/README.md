@@ -104,6 +104,8 @@ phiếu thật.
 - Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
   số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.
 - `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
+- Màn hình của `predict.py` có nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu, không nêu ô nào. Với 0 hoặc 5 ô
+  có dấu thì con số đã cho biết hết. Danh sách ô chỉ có trong file `--csv`. Không chuyển màn hình vào file dùng chung.
 - Chỉ chia sẻ kết quả qua bước xuất. Lệnh tạo thư mục mới, chỉ có `fabric_batch.json` và `export_manifest.json`:
 
 ```bash
