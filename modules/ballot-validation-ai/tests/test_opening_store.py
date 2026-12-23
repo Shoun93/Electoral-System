@@ -1,5 +1,7 @@
 """A02 (A-AC-27): kho mở cam kết. Mọi khóa sinh ngẫu nhiên trong test, dữ liệu giả lập, sổ cái là danh sách giả."""
+import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
@@ -54,9 +56,10 @@ class StoreCase(unittest.TestCase):
         self.data_path, self.record_path = opstore.store_paths(self.secrets, "run-1")
         self.log_dir = os.path.join(self.secrets, "custodian_log")
 
-    def make_run(self, run_id, entries, commits, *, chain_commits=None, manifest=None, batch=None, tamper=None):
+    def make_run(self, run_id, entries, commits, *, chain_commits=None, manifest=None, batch=None, tamper=None,
+                 folder=None, secrets=None):
         """Thư mục run nhất quán, trừ những gì tham số cố ý làm sai."""
-        run_dir = os.path.join(self.dir, run_id)
+        run_dir = os.path.join(self.dir, folder or run_id)
         os.mkdir(run_dir)
         batch = dict(fi.build_fabric_batch(commits), **(batch or {}))
         chain = HashChain(difficulty=1)
@@ -69,7 +72,7 @@ class StoreCase(unittest.TestCase):
         with open(os.path.join(run_dir, "fabric_batch.json"), "w") as f:
             json.dump(batch, f)
         data = {"run_id": run_id, "data_origin": privacy.SYNTHETIC_ORIGIN,
-                "opening_store_sha256": opstore.write_store(entries, run_id, self.secrets),
+                "opening_store_sha256": opstore.write_store(entries, run_id, secrets or self.secrets),
                 "artifacts": {"hashchain.json": file_sha256(os.path.join(run_dir, "hashchain.json"))}}
         data.update(manifest or {})
         with open(os.path.join(run_dir, "manifest.json"), "w") as f:
@@ -96,8 +99,11 @@ class TestFakeRun(FakeRunCase):
 
     def test_t_os_01_t_os_02_t_os_03_t_os_07(self):
         self.run_main()
-        with mock.patch.dict(os.environ, self.env):
+        self.assertIn("PENDING_REVIEW", {e["pred"] for e in self.entries})
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             report = opstore.OpeningStore(self.run_dir, self.secrets).verify(self.commits, **REQUEST)
+        self.assertEqual(printed.getvalue(), "")
         self.assertTrue(report["ok"])
         self.assertEqual(report["counts"], {"entries": 200, "batch_refs": 200, "chain": 200})
         self.assertEqual({c["mismatches"] for c in report["checks"].values()}, {0})
@@ -180,6 +186,13 @@ class TestReadAndWrite(StoreCase):
                 opstore.write_store(self.entries, run_id, self.secrets)
         self.assertEqual(sorted(os.listdir(self.secrets)), ["keys", "run-1"])
         self.assertEqual(os.listdir(os.path.join(self.secrets, "keys")), ["run-1.dek.json"])
+
+    def test_key_record_holds_no_key(self):
+        with open(self.record_path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn(os.environ["BALLOT_SALT_KEY"], text)
+        dek = opstore._read_dek(self.record_path, "run-1", opstore.fernet_unwrap(sec.require_env_key()))
+        self.assertNotIn(dek.decode(), text)
 
     @POSIX
     def test_t_os_08_t_os_15_written_once_private_outside_git(self):
@@ -278,7 +291,11 @@ class TestVerification(StoreCase):
         with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": Fernet.generate_key().decode()}), \
                 self.assertRaises(sec.SecretKeyError):
             self.verify()
-        done, failed = self.log()
+        os.unlink(os.path.join(self.run_dir, "hashchain.json"))        # kho đã được giải mã rồi mới lỗi
+        with self.assertRaises(FileNotFoundError):
+            self.verify()
+        done, failed, late = self.log()
+        self.assertEqual((late["event"], late["code"]), ("REFUSED", "STORE_NOT_READABLE"))
         self.assertEqual({k: done[k] for k in ("event", "run_id", "ok", "verifier")},
                          {"event": "BULK_VERIFICATION", "run_id": "run-1", "ok": True, "verifier": REQUEST["verifiers"]})
         self.assertEqual((failed["event"], failed["code"]), ("REFUSED", "STORE_NOT_READABLE"))
@@ -355,6 +372,22 @@ class TestLog(StoreCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(self.log()), 32)
 
+    def test_other_files_in_the_folder_do_not_block_the_log(self):
+        self.store().open_ballot(self.commits[0], **REQUEST)
+        for name in ("ghi chu.json", "00000001.json.tmp.ab"):
+            with open(os.path.join(self.log_dir, name), "w") as f:
+                f.write("x")
+        self.store().open_ballot(self.commits[1], **REQUEST)
+        self.assertEqual(len(self.log()), 2)
+
+    def test_log_inside_a_git_work_tree_is_refused(self):
+        repo = os.path.join(self.dir, "repo")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.symlink(repo, self.log_dir)
+        with self.assertRaises(sec.SecretPathError):
+            self.store().open_ballot(self.commits[0], **REQUEST)
+        self.assertEqual(os.listdir(repo), [".git"])
+
     def test_changes_and_gaps_are_detected(self):
         for commit in self.commits[:3]:
             self.store().open_ballot(commit, **REQUEST)
@@ -376,23 +409,45 @@ class TestLog(StoreCase):
 
 
 class TestCustody(StoreCase):
+    WHY = {k: REQUEST[k] for k in ("reason_code", "case_ref")}
+
     def setUp(self):
         super().setUp()
         self.new_record = os.path.join(self.dir, "custodian", "run-1.dek.json")
         self.signers = {who: ed25519.Ed25519PrivateKey.generate() for who in REQUEST["verifiers"]}
         self.backup = os.path.join(self.dir, "backup.dek.json")
+        self.data_backup = os.path.join(self.dir, "backup.enc")
         shutil.copy(self.record_path, self.backup)
+        shutil.copy(self.data_path, self.data_backup)
         self.before = {p: file_sha256(p) for p in (self.data_path, os.path.join(self.run_dir, "manifest.json"),
                                                    os.path.join(self.run_dir, "hashchain.json"))}
+
+    def rewrap(self, wrap, path=None, signers=None, run_dir=None, **change):
+        self.store(run_dir).rewrap(wrap, path or self.new_record, signers or self.signers, **{**self.WHY, **change})
 
     def hand_over(self):
         """Bàn giao cho bên giữ khóa. Trả về kho mở bằng khóa riêng của họ."""
         custodian = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.store().rewrap(opstore.public_wrap(custodian.public_key()), self.new_record, self.signers)
+        self.rewrap(opstore.public_wrap(custodian.public_key()))
         return self.store(record_path=self.new_record, unwrap=opstore.private_unwrap(custodian))
+
+    def retire(self, new, copies=None, ledger=None, store=None, **change):
+        (store or self.store()).retire_key_record(new, [self.backup] if copies is None else copies,
+                                                  self.commits if ledger is None else ledger, **{**REQUEST, **change})
+
+    def erase(self, keys=None, data=None, store=None, **change):
+        (store or self.store()).erase([self.backup] if keys is None else keys, [self.data_backup] if data is None else data,
+                                      **{**REQUEST, "retention_until": PAST, **change})
+
+    def refused(self, code):
+        return self.assertRaisesRegex(opstore.OpeningRefused, f"^{code}$")
 
     def assert_unchanged(self):
         self.assertEqual({p: file_sha256(p) for p in self.before}, self.before)
+
+    def assert_nothing_deleted(self):
+        for path in (self.record_path, self.backup, self.data_path, self.data_backup):
+            self.assertTrue(os.path.exists(path), path)
 
     def test_t_os_13_handover(self):
         new = self.hand_over()
@@ -401,7 +456,7 @@ class TestCustody(StoreCase):
         with mock.patch.dict(os.environ):
             del os.environ["BALLOT_SALT_KEY"]                         # bên giữ khóa không cần khóa của người vận hành
             self.assertTrue(new.verify(self.commits, **REQUEST)["ok"])
-        self.store().retire_key_record(new, [self.backup], self.commits)
+        self.retire(new)
         self.assertFalse(os.path.exists(self.record_path) or os.path.exists(self.backup))
         self.assertTrue(new.verify(self.commits, **REQUEST)["ok"])
         with self.assertRaises(sec.SecretKeyError):
@@ -419,19 +474,46 @@ class TestCustody(StoreCase):
 
     def test_key_rotation(self):
         new_key = Fernet.generate_key()
-        self.store().rewrap(opstore.fernet_wrap(new_key), self.new_record, self.signers)
-        new = self.store(record_path=self.new_record, unwrap=opstore.fernet_unwrap(new_key))
-        self.store().retire_key_record(new, [self.backup], self.commits)
+        self.rewrap(opstore.fernet_wrap(new_key))
+        self.retire(self.store(record_path=self.new_record, unwrap=opstore.fernet_unwrap(new_key)))
         with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": new_key.decode()}):
             self.assertTrue(self.verify(record_path=self.new_record)["ok"])
         self.assert_unchanged()
 
-    def test_rewrap_needs_two_people_with_two_keys(self):
+    def test_rewrap_refusals_write_nothing(self):
         a, b = REQUEST["verifiers"]
-        for signers in ({a: self.signers[a]}, {a: self.signers[a], b: self.signers[a]}, {a: self.signers[a], "Nguyen": self.signers[b]}):
-            with self.subTest(sorted(signers)), self.assertRaisesRegex(opstore.OpeningRefused, "TWO_VERIFIERS_REQUIRED"):
-                self.store().rewrap(opstore.fernet_wrap(Fernet.generate_key()), self.new_record, signers)
-        self.assertFalse(os.path.exists(self.new_record))
+        wrap = opstore.fernet_wrap(Fernet.generate_key())
+        cases = [("TWO_VERIFIERS_REQUIRED", dict(signers=s)) for s in (
+            {a: self.signers[a]}, {a: self.signers[a], b: self.signers[a]}, {a: self.signers[a], "Nguyen": self.signers[b]})]
+        cases += [("REASON_CODE_NOT_ALLOWED", dict(reason_code="x")), ("CASE_REF_NOT_VALID", dict(case_ref="x"))]
+        cases += [("KEY_RECORD_LOCATION", dict(path=os.path.join(d, "k.dek.json"))) for d in (
+            self.run_dir, os.path.join(self.run_dir, "sub"), os.path.dirname(self.data_path))]
+        for code, change in cases:
+            with self.subTest(code, change=sorted(change)), self.refused(code):
+                self.rewrap(wrap, **change)
+        repo = os.path.join(self.dir, "repo")
+        os.makedirs(os.path.join(repo, ".git"))
+        with self.assertRaises(sec.SecretPathError):
+            self.rewrap(wrap, path=os.path.join(repo, "k.dek.json"))
+        with self.assertRaises(FileExistsError):
+            self.rewrap(wrap, path=self.backup)
+        with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": Fernet.generate_key().decode()}), \
+                self.assertRaises(sec.SecretKeyError):
+            self.rewrap(wrap)
+        self.assertEqual(self.log()[-1]["code"], "STORE_NOT_READABLE")
+        with mock.patch.object(opstore, "log_event", side_effect=OSError), self.assertRaises(OSError):
+            self.rewrap(wrap)                                         # không ghi được nhật ký thì không có khóa mới
+        self.assertFalse([e for e in self.log() if e["event"] == "KEY_REWRAPPED"])
+        self.assertFalse(os.path.exists(self.new_record) or os.path.exists(os.path.join(repo, "k.dek.json")))
+
+    def test_custody_actions_need_synthetic_data(self):
+        real = self.make_run("run-real", self.entries, self.commits, manifest={"data_origin": "REAL_ELECTION"})
+        with self.refused("NOT_SYNTHETIC_DATA"):
+            self.rewrap(opstore.fernet_wrap(Fernet.generate_key()), run_dir=real)
+        with self.refused("NOT_SYNTHETIC_DATA"):
+            self.retire(self.store(real), store=self.store(real))
+        with self.refused("NOT_SYNTHETIC_DATA"):
+            self.erase([], [], store=self.store(real))
 
     def test_t_os_16_old_record_kept_when_the_new_one_fails(self):
         new = self.hand_over()
@@ -440,48 +522,148 @@ class TestCustody(StoreCase):
         with open(self.new_record, "w") as f:
             json.dump(dict(record, wrapped_dek=record["wrapped_dek"][::-1]), f)
         for name, ledger in (("bản ghi hỏng", self.commits), ("đối chiếu sai", self.commits[1:])):
-            with self.subTest(name), self.assertRaisesRegex(opstore.OpeningRefused, "NEW_KEY_RECORD_NOT_VERIFIED"):
-                self.store().retire_key_record(new, [self.backup], ledger)
+            with self.subTest(name), self.refused("NEW_KEY_RECORD_NOT_VERIFIED"):
+                self.retire(new, ledger=ledger)
             self.assertEqual((self.log()[-1]["event"], self.log()[-1]["run_id"]), ("INCIDENT", "run-1"))
             with open(self.new_record, "w") as f:                     # lần sau: bản ghi đúng, sổ cái thiếu một phiếu
                 json.dump(record, f)
-        self.assertTrue(os.path.exists(self.record_path) and os.path.exists(self.backup))
+        self.assert_nothing_deleted()
         self.assertTrue(self.verify()["ok"])
 
-    def test_retire_deletes_only_copies_of_the_old_record(self):
+    def test_retire_refusals_delete_nothing(self):
         new = self.hand_over()
         for path in (self.data_path, self.new_record, os.path.join(self.run_dir, "manifest.json")):
-            with self.subTest(os.path.basename(path)), self.assertRaisesRegex(opstore.OpeningRefused, "NOT_A_COPY"):
-                self.store().retire_key_record(new, [self.backup, path], self.commits)
-        with self.subTest("chính bản ghi cũ"), self.assertRaisesRegex(opstore.OpeningRefused, "NOT_A_COPY"):
-            self.store().retire_key_record(self.store(), [self.backup], self.commits)
-        self.assertTrue(all(map(os.path.exists, (self.record_path, self.backup, self.new_record))))
+            with self.subTest(os.path.basename(path)), self.refused("NOT_A_COPY"):
+                self.retire(new, [self.backup, path])
+        with self.refused("COPY_NOT_FOUND"):                          # đường dẫn gõ sai là một bản sao chưa bị hủy
+            self.retire(new, [self.backup, self.backup + "x"])
+        with self.refused("NO_SIGNED_REWRAP"):
+            self.retire(self.store())
+        for change, code in ((dict(verifiers=["OP-0000000a"]), "TWO_VERIFIERS_REQUIRED"), (dict(reason_code="x"), "REASON_CODE_NOT_ALLOWED")):
+            with self.refused(code):
+                self.retire(new, **change)
+        self.assert_nothing_deleted()
         self.assert_unchanged()
+
+    def test_retire_refuses_another_store_with_the_same_run_id(self):
+        self.hand_over()
+        other = make_entries(3)
+        secrets = os.path.join(self.dir, "secrets-other")
+        os.mkdir(secrets, 0o700)
+        run_dir = self.make_run("run-1", other, [commit_of(e) for e in other], folder="other", secrets=secrets)
+        with self.refused("NOT_THE_SAME_RUN"):
+            self.retire(opstore.OpeningStore(run_dir, secrets), ledger=[commit_of(e) for e in other])
+        self.assert_nothing_deleted()
 
     def test_t_os_10_erase_one_run(self):
         entries2 = make_entries()
         commits2 = [commit_of(e) for e in entries2]
         run2 = self.make_run("run-2", entries2, commits2)
-        data_backup = os.path.join(self.dir, "backup.enc")
-        shutil.copy(self.data_path, data_backup)
         future = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
         for until in (None, future):
-            with self.subTest(str(until)), self.assertRaisesRegex(opstore.OpeningRefused, "RETENTION_NOT_ENDED"):
-                self.store().erase([self.backup], [data_backup], retention_until=until, verifiers=REQUEST["verifiers"])
-        for keys, data in (([self.backup, data_backup], []), ([], [opstore.store_paths(self.secrets, "run-2")[0]])):
-            with self.assertRaisesRegex(opstore.OpeningRefused, "NOT_A_COPY"):
-                self.store().erase(keys, data, retention_until=PAST, verifiers=REQUEST["verifiers"])
+            with self.subTest(str(until)), self.refused("RETENTION_NOT_ENDED"):
+                self.erase(retention_until=until)
+        for keys, data in (([self.backup, os.path.join(self.run_dir, "manifest.json")], []), ([], [opstore.store_paths(self.secrets, "run-2")[0]])):
+            with self.refused("NOT_A_COPY"):
+                self.erase(keys, data)
+        with self.refused("COPY_NOT_FOUND"):
+            self.erase([self.backup + "x"])
+        with self.refused("TWO_VERIFIERS_REQUIRED"):
+            self.erase(verifiers=["OP-0000000a"] * 2)
         self.assertTrue(self.verify()["ok"])
+        self.assert_nothing_deleted()
         manifest, chain = (os.path.join(self.run_dir, n) for n in ("manifest.json", "hashchain.json"))
-        self.store().erase([self.backup], [data_backup], retention_until=PAST, verifiers=REQUEST["verifiers"])
-        self.assertFalse([p for p in (self.data_path, self.record_path, self.backup, data_backup) if os.path.exists(p)])
+        self.erase()
+        self.assertFalse([p for p in (self.data_path, self.record_path, self.backup, self.data_backup) if os.path.exists(p)])
         self.assertEqual({p: file_sha256(p) for p in (manifest, chain)}, {p: self.before[p] for p in (manifest, chain)})
-        erased = self.log()[-1]
-        self.assertEqual((erased["event"], erased["run_id"], erased["opening_store_sha256"]),
-                         ("RUN_ERASED", "run-1", self.before[self.data_path]))
+        started, erased = self.log()[-2:]
+        self.assertEqual((started["event"], erased["event"], erased["run_id"]), ("RUN_ERASED_STARTED", "RUN_ERASED", "run-1"))
+        self.assertIn(self.before[self.data_path], erased["sha256"])
         with self.assertRaises(sec.SecretKeyError):
             self.verify()
+        with self.refused("COPY_NOT_FOUND"):                          # đã hủy xong thì không "hủy" lần nữa
+            self.erase()
         self.assertTrue(self.verify(run2, commits2)["ok"])
+
+    def test_erase_refused_while_another_key_record_is_alive(self):
+        new_key = Fernet.generate_key()
+        self.rewrap(opstore.fernet_wrap(new_key))
+        with self.refused("ANOTHER_KEY_RECORD_EXISTS"):
+            self.erase()
+        self.assert_nothing_deleted()
+        new = self.store(record_path=self.new_record, unwrap=opstore.fernet_unwrap(new_key))
+        with self.refused("ANOTHER_KEY_RECORD_EXISTS"):               # nhìn từ bản ghi mới, bản ghi cũ còn sống
+            self.erase([], store=new)
+        self.erase([self.backup, self.new_record])                    # khai đủ mọi bản ghi khóa thì hủy được
+        self.assertFalse(os.path.exists(self.new_record) or os.path.exists(self.record_path))
+
+    def test_erase_after_the_old_record_was_retired(self):
+        new = self.hand_over()
+        self.retire(new)
+        self.erase([], store=new)
+        self.assertFalse(os.path.exists(self.new_record) or os.path.exists(self.data_path))
+
+    def test_erase_can_declare_a_record_that_no_longer_exists(self):
+        self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
+        lost = file_sha256(self.new_record)
+        os.unlink(self.new_record)
+        with self.refused("ANOTHER_KEY_RECORD_EXISTS"):
+            self.erase()
+        self.erase(declared_destroyed=[lost])
+        self.assertEqual(self.log()[-1]["declared_destroyed"], [lost])
+
+    def test_failed_write_of_the_new_record_is_logged(self):
+        with mock.patch.object(sec, "_atomic_write_restricted", side_effect=self.fail_on(self.new_record)), \
+                self.assertRaises(OSError):
+            self.rewrap(opstore.fernet_wrap(Fernet.generate_key()))
+        self.assertEqual([e["event"] for e in self.log()], ["KEY_REWRAPPED", "KEY_RECORD_NOT_WRITTEN"])
+        self.erase()                                                  # bản ghi chưa từng tồn tại không chặn việc hủy
+
+    @staticmethod
+    def fail_on(target):
+        real = sec._atomic_write_restricted
+
+        def write(path, data):
+            if path == target:
+                raise OSError("đĩa đầy")
+            real(path, data)
+        return write
+
+    def interrupted(self, action, after):
+        """Chạy action nhưng dừng đột ngột sau `after` lần xóa."""
+        real, count = os.unlink, [0]
+
+        def unlink(path, *a, **k):
+            if str(path).endswith((".enc", ".dek.json")):
+                if count[0] == after:
+                    raise KeyboardInterrupt
+                count[0] += 1
+            real(path, *a, **k)
+        with mock.patch.object(opstore.os, "unlink", unlink), self.assertRaises(KeyboardInterrupt):
+            action()
+
+    def test_interrupted_erase_can_be_finished(self):
+        self.interrupted(self.erase, after=1)
+        self.assertEqual(self.log()[-1]["event"], "RUN_ERASED_STARTED")
+        self.erase()
+        self.assertFalse([p for p in (self.data_path, self.record_path, self.backup, self.data_backup) if os.path.exists(p)])
+        self.assertEqual([e["event"] for e in self.log()], ["RUN_ERASED_STARTED", "RUN_ERASED"])
+
+    def test_interrupted_retire_can_be_finished(self):
+        new = self.hand_over()
+        self.interrupted(lambda: self.retire(new), after=1)
+        self.retire(new)
+        self.assertFalse(os.path.exists(self.record_path) or os.path.exists(self.backup))
+        self.assertEqual([e["event"] for e in self.log()][-2:], ["KEY_RECORD_DESTROYED_STARTED", "KEY_RECORD_DESTROYED"])
+        self.assertTrue(new.verify(self.commits, **REQUEST)["ok"])
+
+    def test_nothing_is_deleted_when_the_log_cannot_be_written(self):
+        new = self.hand_over()
+        with mock.patch.object(opstore, "log_event", side_effect=OSError):
+            for action in (lambda: self.retire(new), lambda: self.erase([self.backup, self.new_record])):
+                with self.assertRaises(OSError):
+                    action()
+        self.assert_nothing_deleted()
 
 
 if __name__ == "__main__":

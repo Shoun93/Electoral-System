@@ -249,16 +249,18 @@ def _run(run_id, run_dir, results_dir):
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
     # A02: không cột tên file; mỗi file theo bản ghi có một thứ tự ngẫu nhiên riêng.
     mf.write_exclusive(os.path.join(run_dir, "predictions.csv"), _csv_text(
-        ["true", "pred", "confidence", "status", "partition_role"], privacy.shuffled(
-            [labels[y[i]], labels[pred_h[k]], round(float(p_h[k].max()), 4), status_te[k], "OBSERVED_TEST"]
+        ["true", "pred", "confidence", "status", "partition_role", "evaluation_label"], privacy.shuffled(
+            [labels[y[i]], labels[pred_h[k]], round(float(p_h[k].max()), 4), status_te[k], "OBSERVED_TEST",
+             privacy.EVALUATION_LABEL]
             for k, i in enumerate(te))))
     mf.write_exclusive(os.path.join(run_dir, "oof_predictions.csv"), _csv_text(
-        ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag"], privacy.shuffled(
+        ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag", "evaluation_label"], privacy.shuffled(
             [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
-             round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k])] for k, i in enumerate(tr))))
+             round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k]), privacy.EVALUATION_LABEL]
+            for k, i in enumerate(tr))))
 
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
-    chain.add_record({"type": "model_anchor",
+    chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
                       **{f"{n}_sha256": sha256_file(os.path.join(models_dir, f))
                          for n, f in (("hybrid_c45", "hybrid_c45.joblib"), ("mark_cnn", "mark_cnn.pt"),
                                       ("stray_cnn", "stray_cnn.pt"))},

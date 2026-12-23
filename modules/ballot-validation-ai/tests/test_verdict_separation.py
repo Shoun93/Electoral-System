@@ -63,7 +63,8 @@ class TempDirCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
         self.results = os.path.join(self.dir, "results")
-        patch = mock.patch.dict(predict.CFG, {"results_dir": self.results})
+        patch = mock.patch.dict(predict.CFG, {"results_dir": self.results,
+                                              "data": dict(predict.CFG["data"], origin="SYNTHETIC_RESEARCH_ONLY")})
         patch.start()
         self.addCleanup(patch.stop)
 

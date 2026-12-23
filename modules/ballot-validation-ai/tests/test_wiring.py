@@ -284,12 +284,13 @@ class PredictCase(PipelineCase):
         self.csv = os.path.join(self.dir, "out.csv")
         self.annotated = os.path.join(self.results, "annotated")
 
-    def run_cli(self, *argv, results=None):
+    def run_cli(self, *argv, results=None, origin="SYNTHETIC_RESEARCH_ONLY"):
         """predict.main() với mô hình giả. Trả về (mock của load_models, chữ in ra)."""
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
         th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
         out = io.StringIO()
-        with mock.patch.dict(predict.CFG, {"results_dir": results or self.results}), \
+        with mock.patch.dict(predict.CFG, {"results_dir": results or self.results,
+                                           "data": dict(predict.CFG["data"], origin=origin)}), \
                 mock.patch.multiple(predict, load_models=mock.Mock(return_value=(c45, (None, None), th)),
                                     predict_marks_ensemble=lambda *a: np.array([[0.9, 0, 0, 0, 0]]),
                                     predict_ensemble=lambda *a: np.zeros(1)), \

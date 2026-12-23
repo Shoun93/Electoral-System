@@ -95,7 +95,11 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 
 ## 6. Quyền riêng tư của kết quả (A02)
 
-Mọi kết quả mang nhãn "đánh giá kỹ thuật trên dữ liệu giả lập".
+Kết quả mang nhãn "đánh giá kỹ thuật trên dữ liệu giả lập". Riêng `fabric_batch.json` không có, vì hợp đồng dữ liệu cấm
+trường ngoài danh sách; nhãn của nó nằm trong `manifest.json` và `export_manifest.json`.
+
+`predict.py` cũng cần `data.origin: SYNTHETIC_RESEARCH_ONLY` (mục 5). Đây là lời khai: chương trình không tự nhận ra ảnh
+phiếu thật.
 
 - Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
   số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.

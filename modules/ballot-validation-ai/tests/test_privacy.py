@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import random
+import re
 import shutil
 import tempfile
 import unittest
@@ -35,8 +36,8 @@ class FakeModel:
 
     def predict_proba(self, H):
         proba = np.zeros((len(H), 5))
-        rows, label = np.arange(len(H)), H[:, 1].astype(int)
-        proba[rows, label], proba[rows, (label + 1) % 5] = H[:, 0], 1 - H[:, 0]
+        proba += (1 - H[:, :1]) / 4
+        proba[np.arange(len(H)), H[:, 1].astype(int)] = H[:, 0]
         return proba
 
     def predict(self, H):
@@ -85,7 +86,7 @@ class FakeRunCase(PipelineCase):
         order = np.array(order)
         n = len(order)
         self.names = np.array([f"PHIEU_RIENG_{i:04d}.png" for i in range(n)])[order]
-        self.conf = (0.5001 + order * 0.0009)
+        self.conf = 0.9001 - order * 0.001                            # dưới 0.5 thì phiếu chờ duyệt
         label = order % 5
         for name in self.names:
             with open(os.path.join(self.raw, name), "wb") as f:
@@ -176,7 +177,9 @@ class TestRunOutputs(FakeRunCase):
             np.random.seed(0)
             self.run_main()
             seen.append(self.positions())
-        for name in ("predictions.csv", "hashchain.json", "opening store"):
+            seen[-1]["oof"] = [r["conf_c45"] for r in read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))]
+        self.assertEqual(sorted(seen[0]["oof"]), sorted(seen[1]["oof"]))
+        for name in ("predictions.csv", "hashchain.json", "opening store", "oof"):
             self.assertNotEqual(seen[0][name], seen[1][name], name)
 
     def test_t_xa_03_t_xa_10_batch_does_not_depend_on_input_order(self):
@@ -209,8 +212,12 @@ class TestRunOutputs(FakeRunCase):
         texts = {"stdout": self.printed, "opening store": json.dumps(self.read_store())}
         for top in (self.results, self.secrets, export):
             for path in tree(top)[1]:
-                if not path.endswith((".npz", ".pt")):                 # cache và mô hình: nhị phân, giới hạn đã nêu
-                    with open(path, encoding="utf-8") as f:
+                if path.endswith(".npz"):
+                    with np.load(path) as arrays:
+                        texts[path] = " ".join([*arrays.files, *(str(v) for a in arrays.values() if a.dtype.kind in "US"
+                                                                 for v in np.ravel(a))])
+                else:
+                    with open(path, encoding="utf-8", errors="replace") as f:     # .pt: tên nằm nguyên trong pickle
                         texts[path] = f.read()
         for path, text in texts.items():
             with self.subTest(os.path.basename(path)):
@@ -219,6 +226,7 @@ class TestRunOutputs(FakeRunCase):
                     self.assertEqual(fields(json.loads(text)) & FORBIDDEN_FIELDS, set())
                 if path.endswith(".csv"):
                     self.assertEqual(set(next(csv.reader(io.StringIO(text)))) & (FORBIDDEN_FIELDS | {"pseudo_id"}), set())
+                    self.assertEqual({r["evaluation_label"] for r in read_rows(path)}, {privacy.EVALUATION_LABEL})
         records = [e[k] for e in self.entries for k in ("pseudo_id", "salt", "image_sha256")]
         for path in ("stdout", os.path.join(self.run_dir, "log.txt")):
             self.assertFalse([v for v in records + self.commits + [e["conf"] for e in self.entries] if v in texts[path]])
@@ -248,6 +256,7 @@ class TestRunOutputs(FakeRunCase):
         for obj in (read_json(self.run_dir, "metrics.json"), read_json(self.run_dir, "manifest.json"),
                     read_json(self.results, "metrics_log.json")[-1], read_json(self.export(), "export_manifest.json")):
             self.assertEqual(obj["evaluation_label"], label)
+        self.assertEqual(read_json(self.run_dir, "hashchain.json")[1]["data"]["evaluation_label"], label)
 
 
 class TestExport(FakeRunCase):
@@ -404,6 +413,10 @@ class TestPredictPrivacy(PredictCase):
             with mock.patch.object(predict, "predict_one", return_value={"error": "x"}) as one:
                 self.run_cli(self.raw)
             orders.append([c.args[0] for c in one.call_args_list])
+            with mock.patch.object(predict, "predict_one", side_effect=[{"error": str(i)} for i in range(40)]):
+                shown = [line.split()[-1] for line in self.run_cli(self.raw).splitlines() if "LỖI" in line]
+            self.assertEqual(sorted(shown, key=int), [str(i) for i in range(40)])
+            self.assertNotEqual(shown, sorted(shown, key=int))         # thứ tự in khác cả thứ tự đọc file
         self.assertEqual(sorted(orders[0]), sorted(orders[1]))
         self.assertNotEqual(orders[0], sorted(orders[0]))
         self.assertNotEqual(orders[0], orders[1])
@@ -412,7 +425,32 @@ class TestPredictPrivacy(PredictCase):
         bad = os.path.join(self.raw, "TEN_RIENG.png")
         with open(bad, "w") as f:
             f.write("x")
-        self.assertNotIn("TEN_RIENG", self.run_cli(bad))
+        broken = os.path.join(self.raw, "TEN_RIENG_2.png")
+        os.symlink(os.path.join(self.dir, "TEN_RIENG_3.png"), broken)
+        with tempfile.TemporaryFile() as err:                         # OpenCV in thẳng ra fd 2
+            saved = os.dup(2)
+            os.dup2(err.fileno(), 2)
+            try:
+                printed = self.run_cli(bad) + self.run_cli(broken)
+            finally:
+                os.dup2(saved, 2)
+                os.close(saved)
+            err.seek(0)
+            self.assertNotIn("TEN_RIENG", printed + err.read().decode())
+        self.assertEqual(printed.count("LỖI: không đọc được ảnh"), 2)
+
+    def test_t_priv_07_no_option_creates_a_file_map(self):
+        out = io.StringIO()
+        with mock.patch("sys.argv", ["predict.py", "-h"]), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            predict.main()
+        self.assertEqual(set(re.findall(r"--[a-z]+", out.getvalue())), {"--help", "--layout", "--csv", "--annotate"})
+
+    def test_undeclared_or_real_data_refused(self):
+        for origin in (None, "REAL_ELECTION"):
+            with self.subTest(origin), self.assertRaises(SystemExit):
+                self.run_cli(self.raw, "--csv", self.csv, origin=origin)
+            self.load_models.assert_not_called()
+            self.assertFalse(os.path.exists(self.csv))
 
     def test_t_xa_15_no_annotated_image_unless_requested(self):
         for target in (os.path.join(self.raw, "0.png"), self.raw):

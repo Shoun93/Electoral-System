@@ -10,11 +10,15 @@ Giới hạn:
   - Chỉ cho dữ liệu giả lập. Căn cứ pháp lý để mở phiếu thật chưa có [Legal confirmation needed].
   - Quy tắc hai người dựa trên mã người vận hành tự khai, không chứng minh có hai người khác nhau. Riêng biên bản
     đổi khóa có hai chữ ký.
+  - read_store() là hàm nội bộ: gọi thẳng thì không qua nhật ký và quy tắc hai người.
   - Nhật ký nối chuỗi băm phát hiện sửa hoặc xóa ở giữa; không phát hiện xóa đuôi hay viết lại toàn bộ.
   - Xóa file không bảo đảm dữ liệu biến mất khỏi ổ đĩa hoặc khỏi bản sao mà người gọi không khai.
+  - Máy tắt đột ngột có thể để lại *.tmp.* trong BALLOT_SECRETS_DIR, hoặc kho của một run chưa có manifest.json.
+    Các file đó phải kiểm và hủy bằng tay.
 """
 import base64
 import collections
+import contextlib
 import datetime
 import hashlib
 import json
@@ -40,7 +44,7 @@ REASON_CODES = frozenset({"SYNTHETIC_AUDIT_VERIFICATION", "SYNTHETIC_REPRODUCIBI
                           "SYNTHETIC_DISPUTE_SIMULATION"})
 CONF_RE = re.compile(r"0\.\d{4}|1\.0000", re.ASCII)
 RUN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
-# Mã ngẫu nhiên do sổ hồ sơ cấp: 32 hex nên không chứa được tên người hay số giấy tờ.
+# Mã ngẫu nhiên do sổ hồ sơ cấp. Định dạng chặn tên và chữ tự do, không chặn được người cố ý nhét số giấy tờ vào.
 CASE_REF_RE = re.compile(r"CASE-[0-9a-f]{32}")
 VERIFIER_RE = re.compile(r"OP-[0-9a-f]{8}")
 OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
@@ -130,11 +134,10 @@ def _check_payload(payload, run_id):
     return entries
 
 
-def _write_key_record(path, run_id, dek, wrap):
+def _key_record(run_id, dek, wrap):
     kek_id, wrapped = wrap(dek)
-    record = {"schema_version": SCHEMA_VERSION, "run_id": run_id, "kek_id": kek_id,
-              "wrapped_dek": base64.b64encode(wrapped).decode("ascii")}
-    sec._atomic_write_restricted(path, _canonical(record))
+    return _canonical({"schema_version": SCHEMA_VERSION, "run_id": run_id, "kek_id": kek_id,
+                       "wrapped_dek": base64.b64encode(wrapped).decode("ascii")})
 
 
 def write_store(entries, run_id, secrets_dir):
@@ -149,7 +152,7 @@ def write_store(entries, run_id, secrets_dir):
     token = Fernet(dek).encrypt(_canonical(payload))
     if os.path.lexists(data_path):                       # trước khi tạo bản ghi khóa, để không sót khóa thừa
         raise FileExistsError(data_path)
-    _write_key_record(record_path, run_id, dek, wrap)
+    sec._atomic_write_restricted(record_path, _key_record(run_id, dek, wrap))
     sec._atomic_write_restricted(data_path, token)
     return hashlib.sha256(token).hexdigest()
 
@@ -188,7 +191,7 @@ def read_store(data_path, record_path, run_id, unwrap=None):
 # --- Nhật ký: mỗi sự kiện một file, tạo độc quyền nên hai tiến trình không ghi đè nhau -----------------------------
 
 def _log_names(log_dir):
-    return sorted(n for n in os.listdir(log_dir) if n.endswith(".json"))
+    return sorted(n for n in os.listdir(log_dir) if re.fullmatch(r"[0-9]{8}\.json", n))
 
 
 def log_event(log_dir, entry):
@@ -259,13 +262,18 @@ class OpeningStore:
             self._refuse("CASE_REF_NOT_VALID")
         return {"reason_code": reason_code, "case_ref": case_ref, "verifier": self._two_people(verifiers)}
 
-    def _entries(self):
-        """{commitment tính lại: entry}. Lần đọc thất bại cũng được ghi nhật ký."""
+    @contextlib.contextmanager
+    def _reading(self):
+        """Mọi lần đọc khóa hoặc kho mà thất bại đều được ghi nhật ký."""
         try:
-            entries = read_store(self.data_path, self.record_path, self.run_id, self.unwrap)
-        except (sec.SecretHandlingError, OpeningStoreError, OSError):
+            yield
+        except Exception:
             self._log(event="REFUSED", code="STORE_NOT_READABLE")
             raise
+
+    def _entries(self):
+        """{commitment tính lại: entry}."""
+        entries = read_store(self.data_path, self.record_path, self.run_id, self.unwrap)
         return {cm.commit_hash(bytes.fromhex(e["salt"]), e["pseudo_id"], e["pred"], float(e["conf"]),
                                e["image_sha256"]): e for e in entries}
 
@@ -299,14 +307,16 @@ class OpeningStore:
         ledger_commits: các commitment có trên sổ cái. Dùng bản xuất cục bộ thì chỉ chứng minh hồ sơ của người vận
         hành nhất quán với nhau."""
         request = self._authorise(reason_code, case_ref, verifiers)
-        report = self._check(ledger_commits)
+        with self._reading():
+            report = self._check(ledger_commits)
         self._log(event="BULK_VERIFICATION", run_id=self.run_id, ok=report["ok"], **request)
         return report
 
     def open_ballot(self, commit, *, reason_code, case_ref, verifiers):
         """Mở một phiếu theo commitment: chỉ trả pred và conf, sau khi đã ghi nhật ký."""
         request = self._authorise(reason_code, case_ref, verifiers)
-        entries = self._entries()
+        with self._reading():
+            entries = self._entries()
         if file_sha256(self.data_path) != self.manifest.get("opening_store_sha256"):
             self._refuse("STORE_DIGEST")
         entry = entries.get(commit) if isinstance(commit, str) else None
@@ -315,55 +325,119 @@ class OpeningStore:
         self._log(commit=commit, **request)
         return {"commit": commit, "pred": entry["pred"], "conf": entry["conf"]}
 
-    def rewrap(self, wrap, new_record_path, signers):
-        """Đổi khóa bọc: ghi bản ghi khóa mới và biên bản hai chữ ký. File dữ liệu và manifest không đổi.
+    def rewrap(self, wrap, new_record_path, signers, *, reason_code, case_ref):
+        """Đổi khóa bọc: ghi biên bản hai chữ ký rồi mới ghi bản ghi khóa mới. File dữ liệu và manifest không đổi.
 
         signers: {mã người vận hành: khóa riêng Ed25519}, đúng hai người với hai khóa khác nhau."""
-        self._two_people(list(signers))
+        request = self._authorise(reason_code, case_ref, list(signers))
         public = {who: key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
                   for who, key in signers.items()}
         if len(set(public.values())) != 2:
             self._refuse("TWO_VERIFIERS_REQUIRED")
         new_record_path = sec.assert_outside_git_worktree(new_record_path)
-        dek = _read_dek(self.record_path, self.run_id, self.unwrap or fernet_unwrap(sec.require_env_key()))
-        _write_key_record(new_record_path, self.run_id, dek, wrap)
+        run_dir = os.path.realpath(self.run_dir)
+        if os.path.commonpath([run_dir, new_record_path]) == run_dir \
+                or os.path.dirname(new_record_path) == os.path.dirname(self.data_path):
+            self._refuse("KEY_RECORD_LOCATION")
+        if os.path.lexists(new_record_path):
+            raise FileExistsError(new_record_path)
+        with self._reading():
+            dek = _read_dek(self.record_path, self.run_id, self.unwrap or fernet_unwrap(sec.require_env_key()))
+        record = _key_record(self.run_id, dek, wrap)
+        digest = hashlib.sha256(record).hexdigest()
         statement = {"event": "KEY_REWRAPPED", "run_id": self.run_id, "time": _now().isoformat(),
-                     "old_key_record_sha256": file_sha256(self.record_path),
-                     "new_key_record_sha256": file_sha256(new_record_path)}
+                     "old_key_record_sha256": file_sha256(self.record_path), "new_key_record_sha256": digest, **request}
         log_event(self.log_dir, dict(statement, signatures={
             who: {"public_key": public[who], "signature": key.sign(_canonical(statement)).hex()}
             for who, key in signers.items()}))
-
-    def retire_key_record(self, new_store, copies, ledger_commits):
-        """Hủy mọi bản sao của bản ghi khóa cũ, chỉ sau khi new_store (bản ghi khóa mới) qua toàn bộ đối chiếu."""
-        old = file_sha256(self.record_path)
         try:
-            verified = new_store.run_id == self.run_id and new_store._check(ledger_commits)["ok"]
-        except (sec.SecretHandlingError, OpeningStoreError, OSError):
+            sec._atomic_write_restricted(new_record_path, record)
+        except BaseException:
+            self._log(event="KEY_RECORD_NOT_WRITTEN", run_id=self.run_id, sha256=[digest])
+            raise
+
+    def _events(self):
+        return [e for e in read_log(self.log_dir) if e.get("run_id") == self.run_id]
+
+    def _live_key_records(self):
+        """SHA-256 của mọi bản ghi khóa mở được run này: bản đang dùng và các bản trong nhật ký, trừ bản đã hủy."""
+        live, gone = {file_sha256(self.record_path)} if os.path.isfile(self.record_path) else set(), set()
+        for e in self._events():
+            if e.get("event") == "KEY_REWRAPPED":
+                live |= {e["old_key_record_sha256"], e["new_key_record_sha256"]}
+            elif e.get("event") in ("KEY_RECORD_DESTROYED", "KEY_RECORD_NOT_WRITTEN"):
+                gone |= set(e["sha256"])
+        return live - gone
+
+    def _interrupted(self, action):
+        """Lần hủy đã bắt đầu mà chưa xong, hoặc None."""
+        for e in reversed(self._events()):
+            if e.get("event") in (action, action + "_STARTED"):
+                return None if e["event"] == action else e
+        return None
+
+    def _destroy(self, action, paths, digests, interrupted, **fields):
+        """Ghi ý định, xóa, ghi hoàn tất. Gọi lại sau khi bị ngắt thì xóa nốt phần còn lại."""
+        for path in paths:
+            if not os.path.lexists(path):
+                if not interrupted:                      # có thể là gõ sai: một bản sao vẫn còn đâu đó
+                    self._refuse("COPY_NOT_FOUND")
+            elif not os.path.isfile(path) or file_sha256(path) not in digests:
+                self._refuse("NOT_A_COPY")
+        fields = dict(fields, run_id=self.run_id, sha256=sorted(digests), copies=len(paths))
+        if not interrupted:
+            self._log(event=action + "_STARTED", **fields)
+        for path in paths:
+            if os.path.lexists(path):
+                os.unlink(path)
+        self._log(event=action, **fields)
+
+    def retire_key_record(self, new_store, copies, ledger_commits, *, reason_code, case_ref, verifiers):
+        """Hủy mọi bản sao của bản ghi khóa đang dùng, chỉ sau khi new_store (bản ghi khóa mới của chính run này, có
+        biên bản đổi khóa) qua toàn bộ đối chiếu."""
+        request = self._authorise(reason_code, case_ref, verifiers)
+        if new_store.manifest != self.manifest:
+            self._refuse("NOT_THE_SAME_RUN")
+        try:
+            verified = new_store._check(ledger_commits)["ok"]
+        except Exception:
             verified = False
         if not verified:
             self._log(event="INCIDENT", code="NEW_KEY_RECORD_NOT_VERIFIED", run_id=self.run_id)
             raise OpeningRefused("NEW_KEY_RECORD_NOT_VERIFIED")
-        copies = {os.path.realpath(p) for p in copies} | {self.record_path}
-        if os.path.realpath(new_store.record_path) in copies or any(file_sha256(p) != old for p in copies):
-            self._refuse("NOT_A_COPY_OF_THE_OLD_KEY_RECORD")
-        for path in copies:
-            os.unlink(path)
-        self._log(event="KEY_RECORD_DESTROYED", run_id=self.run_id, key_record_sha256=old, copies=len(copies))
+        interrupted = self._interrupted("KEY_RECORD_DESTROYED")
+        if interrupted:
+            old = set(interrupted["sha256"])
+        elif os.path.isfile(self.record_path):
+            old = {file_sha256(self.record_path)}
+        else:
+            self._refuse("COPY_NOT_FOUND")
+        new = file_sha256(new_store.record_path)
+        if not any(e.get("event") == "KEY_REWRAPPED" and {e["old_key_record_sha256"]} == old
+                   and e["new_key_record_sha256"] == new for e in self._events()):
+            self._refuse("NO_SIGNED_REWRAP")
+        self._destroy("KEY_RECORD_DESTROYED", sorted({self.record_path, *map(os.path.realpath, copies)}), old,
+                      interrupted, **request)
 
-    def erase(self, key_copies, data_copies, *, retention_until, verifiers):
+    def erase(self, key_copies, data_copies, *, retention_until, reason_code, case_ref, verifiers, declared_destroyed=()):
         """Hủy khóa của một run rồi xóa file dữ liệu; hash chain và manifest giữ nguyên.
 
-        retention_until: thời điểm hết hạn lưu. None nghĩa là chưa có quy định (PD-32) nên bị từ chối."""
-        verifiers = self._two_people(verifiers)
+        key_copies phải có mọi bản ghi khóa còn sống, kể cả bản do rewrap() tạo ra.
+        retention_until: thời điểm hết hạn lưu. None nghĩa là chưa có quy định (PD-32) nên bị từ chối.
+        declared_destroyed: SHA-256 của bản ghi khóa mà hai người xác nhận không còn tồn tại; được ghi vào nhật ký."""
+        request = self._authorise(reason_code, case_ref, verifiers)
         if retention_until is None or _now() < retention_until:
             self._refuse("RETENTION_NOT_ENDED")
-        keys = {os.path.realpath(p) for p in key_copies} | {self.record_path}
-        data = {os.path.realpath(p) for p in data_copies} | {self.data_path}
-        key_digest, data_digest = file_sha256(self.record_path), self.manifest["opening_store_sha256"]
-        if any(file_sha256(p) != key_digest for p in keys) or any(file_sha256(p) != data_digest for p in data):
-            self._refuse("NOT_A_COPY_OF_THIS_STORE")
-        for path in [*keys, *data]:                      # khóa trước: dừng giữa chừng thì bản mã cũng không mở được
-            os.unlink(path)
-        self._log(event="RUN_ERASED", run_id=self.run_id, key_record_sha256=key_digest,
-                  opening_store_sha256=data_digest, copies=len(keys) + len(data), verifier=verifiers)
+        keys = sorted({self.record_path, *map(os.path.realpath, key_copies)})
+        data = sorted({self.data_path, *map(os.path.realpath, data_copies)})
+        interrupted = self._interrupted("RUN_ERASED")
+        if interrupted:
+            digests = set(interrupted["sha256"])
+        else:
+            live = self._live_key_records() - set(declared_destroyed)
+            if not live <= {file_sha256(p) for p in keys if os.path.isfile(p)}:
+                self._refuse("ANOTHER_KEY_RECORD_EXISTS")
+            digests = live | {self.manifest["opening_store_sha256"]}
+        # Khóa trước: dừng giữa chừng thì bản mã cũng không mở được.
+        self._destroy("RUN_ERASED", [*keys, *(p for p in data if p not in keys)], digests, interrupted,
+                      declared_destroyed=sorted(declared_destroyed), **request)

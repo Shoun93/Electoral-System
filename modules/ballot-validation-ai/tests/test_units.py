@@ -219,6 +219,15 @@ class TestSecretsStore(unittest.TestCase):
             self.assertEqual(f.read(), before)
         self.assertEqual(self.files(), names)                     # không sót file tạm
 
+    def test_t_fc_07_existing_file_is_never_replaced(self):
+        path = os.path.join(self.dir, "one")
+        sec._atomic_write_restricted(path, b"first")
+        with self.assertRaises(FileExistsError):
+            sec._atomic_write_restricted(path, b"second")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"first")
+        self.assertEqual(os.listdir(self.dir), ["one"])
+
     def test_t_fc_10_path_inside_git_work_tree_refused(self):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))

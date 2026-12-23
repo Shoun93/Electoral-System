@@ -200,7 +200,11 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
 
 
 def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
-    img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    try:                                     # không dùng cv2.imread: khi lỗi nó in đường dẫn ra stderr
+        data = np.fromfile(path, np.uint8)
+    except OSError:
+        data = np.empty(0, np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
     if img is None:
         return {"error": "không đọc được ảnh", "technical_label": None, "status": "PENDING_REVIEW",
                 "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(None).legal_label}
@@ -262,10 +266,11 @@ def main():
     ap.add_argument("--annotate", action="store_true", help="lưu ảnh đã đánh dấu vào <results_dir>/annotated/")
     a = ap.parse_args()
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
+        privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
         if a.annotate:
             annotated_dir()
         csv_path = csv_target(a.csv) if a.csv is not None else None
-    except sec.SecretPathError as e:
+    except (sec.SecretPathError, privacy.PrivacyPolicyError) as e:
         sys.exit(str(e))
 
     layouts = {}
@@ -292,7 +297,8 @@ def main():
         paths = [a.input]
     if not paths:
         sys.exit(f"Không có ảnh {', '.join(EXTS)} trong {a.input}")
-    results = [predict_one(p, c45, cnn, th, layouts, a.annotate) for p in paths]
+    # Xáo lần nữa: thời điểm đọc của file nguồn vẫn lộ thứ tự xử lý.
+    results = privacy.shuffled(predict_one(p, c45, cnn, th, layouts, a.annotate) for p in paths)
     for r in results:
         show(r)
     if csv_path:
