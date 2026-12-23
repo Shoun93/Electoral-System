@@ -87,7 +87,8 @@ class StoreCase(unittest.TestCase):
         return self.store(run_dir, **kwargs).verify(self.commits if ledger is None else ledger, **REQUEST)
 
     def assert_no_secrets(self, text):
-        text = re.sub(r'"time": "[^"]*"', "", text)                    # giây 20.64 trùng chuỗi conf "0.6400"
+        # Giây 20.6400 trùng chuỗi conf "0.6400": bỏ dấu thời gian, và chỉ dấu thời gian đúng định dạng.
+        text = re.sub(r'"time": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+00:00"', "", text)
         for e in self.entries:
             for value in (e["pseudo_id"], e["salt"], e["image_sha256"], e["conf"]):
                 self.assertNotIn(value, text)
