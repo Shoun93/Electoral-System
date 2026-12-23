@@ -134,7 +134,7 @@ def load_thresholds(path):
 
 
 def explain(label, marked, left_ink, extra_ink):
-    """Lý do bằng tiếng Việt. In ra màn hình nên không nêu ô nào có dấu (T-XA-13); danh sách ô chỉ có trong CSV."""
+    """Lý do bằng tiếng Việt. In ra màn hình nên không nêu ô nào có dấu (T-XA-13)."""
     if label in ("valid", "multi_mark"):
         return f"Phát hiện dấu trong {len(marked)} ô."
     if label == "blank":
