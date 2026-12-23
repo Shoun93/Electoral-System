@@ -15,7 +15,7 @@ from unittest import mock
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
-from test_privacy import FakeRunCase
+from test_privacy import FakeRunCase, values
 from test_wiring import POSIX
 
 import commitment as cm
@@ -117,6 +117,7 @@ class TestFakeRun(FakeRunCase):
         for e in self.entries:
             for value in (e["pseudo_id"], e["salt"], e["image_sha256"], e["conf"]):
                 self.assertNotIn(value, text)
+        self.assertFalse({e["pred"] for e in self.entries} & set(map(str, values(report))))
         stored = self.read_store()
         self.assertEqual({frozenset(e) for e in stored}, {frozenset(("pseudo_id", "salt", "pred", "conf", "image_sha256"))})
         self.assertNotEqual(stored, self.entries)
@@ -313,7 +314,10 @@ class TestSingleOpening(StoreCase):
         opened = self.store().open_ballot(self.commits[7], **REQUEST)
         self.assertEqual(opened, {"commit": self.commits[7], "pred": entry["pred"], "conf": entry["conf"]})
         (logged,) = self.log()
-        self.assertEqual(set(logged), {"reason_code", "case_ref", "commit", "time", "verifier"})
+        self.assertEqual({k: v for k, v in logged.items() if k != "time"},
+                         {"reason_code": REQUEST["reason_code"], "case_ref": REQUEST["case_ref"], "commit": self.commits[7],
+                          "verifier": REQUEST["verifiers"]})
+        self.assertIn("time", logged)
         self.assert_no_secrets(json.dumps(logged))
 
     def test_t_os_14_refusals_never_repeat_the_input(self):
@@ -585,6 +589,7 @@ class TestCustody(StoreCase):
         entries2 = make_entries()
         commits2 = [commit_of(e) for e in entries2]
         run2 = self.make_run("run-2", entries2, commits2)
+        before2 = {p: file_sha256(p) for p in (os.path.join(run2, n) for n in os.listdir(run2))}
         future = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
         for until in (None, future):
             with self.subTest(str(until)), self.refused("RETENTION_NOT_ENDED"):
@@ -610,6 +615,7 @@ class TestCustody(StoreCase):
         with self.refused("COPY_NOT_FOUND"):                          # đã hủy xong thì không "hủy" lần nữa
             self.erase()
         self.assertTrue(self.verify(run2, commits2)["ok"])
+        self.assertEqual({p: file_sha256(p) for p in before2}, before2)
 
     def test_erase_refused_while_another_key_record_is_alive(self):
         new_key = Fernet.generate_key()

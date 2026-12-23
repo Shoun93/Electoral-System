@@ -134,11 +134,9 @@ def load_thresholds(path):
 
 
 def explain(label, marked, left_ink, extra_ink):
-    """Lý do cụ thể bằng tiếng Việt."""
-    n = len(marked)
-    names = ", ".join(f"đại biểu {i + 1}" for i in marked)
+    """Lý do bằng tiếng Việt. In ra màn hình nên không nêu ô nào có dấu (T-XA-13); danh sách ô chỉ có trong CSV."""
     if label in ("valid", "multi_mark"):
-        return f"Phát hiện dấu trong {n} ô ({names})."
+        return f"Phát hiện dấu trong {len(marked)} ô."
     if label == "blank":
         return "Không phát hiện dấu nào trong 5 ô."
     if label == "erased":
