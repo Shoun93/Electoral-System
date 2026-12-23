@@ -16,7 +16,8 @@ import (
 
 // I01b: phía Go của hợp đồng fabric_batch.json (docs/contracts/fabric_batch.schema.json, A-AC-19, T-CON-01, T-CON-02).
 // Chưa có chương trình nào đọc file này lúc chạy thật, nên checkBatch chỉ là bộ kiểm trong test. Phần kiểm trên
-// chaincode dùng stub giả. Producer hiện tại (main.py) chưa ghi schema_version: việc đó thuộc A02.
+// chaincode dùng stub giả. Theo mã nguồn, main.py gọi build_fabric_batch nên có ghi schema_version 1 và sắp refs;
+// artifact của một lần chạy pipeline thật chưa được kiểm (thuộc A02).
 
 // pythonBatch là kết quả nguyên văn của fabric_integration.build_fabric_batch với ba commitment SHA-256("0"), ("1"), ("2").
 const pythonBatch = `{
@@ -175,6 +176,9 @@ func TestCON01CON02InvalidBatchesRejected(t *testing.T) {
 	edit := func(name string, value interface{}) string {
 		var m map[string]interface{}
 		must(t, json.Unmarshal([]byte(pythonBatch), &m))
+		if name != "expected_root_local_only" {
+			delete(m, "expected_root_local_only") // để ca lỗi không bị bắt nhờ gốc cũ
+		}
 		if value == nil {
 			delete(m, name)
 		} else {
@@ -191,6 +195,7 @@ func TestCON01CON02InvalidBatchesRejected(t *testing.T) {
 	cases := map[string]string{
 		"không phải JSON": "{", "danh sách": "[]", "gốc khác": edit("expected_root_local_only", a),
 		"gốc chữ hoa": edit("expected_root_local_only", strings.ToUpper(*good.Root)),
+		"gốc null":    strings.Replace(pythonBatch, `"`+*good.Root+`"`, "null", 1),
 		"refs rỗng":   edit("refs", []string{}), "refs là chuỗi": edit("refs", a),
 		"sai thứ tự": edit("refs", []string{b, a, c}), "ref trùng": edit("refs", []string{a, a, b}),
 		"count thiếu": edit("count", 2), "count thừa": edit("count", 4), "count là chuỗi": edit("count", "3"),
