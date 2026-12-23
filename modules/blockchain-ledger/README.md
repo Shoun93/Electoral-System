@@ -32,6 +32,16 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
   minh có hai người khác nhau.
 - Bản này cần kênh mới (chaincode sequence 1).
 
+## Quyền đọc nhật ký kiểm toán: Q-06 NOT_IMPLEMENTED
+
+- **Q-06 NOT_IMPLEMENTED.** Chưa có nhật ký kiểm toán giới hạn người đọc. Chaincode không có hàm đọc lịch sử, đọc theo
+  dải khóa hay truy vấn tự do. `GetBallotCommit` chỉ trả `commit` và MSP đã ghi; `VerifyBallot` chỉ trả đúng/sai, và chỉ
+  cho Org2/`counting_officer` và Org3/`supervisor`.
+- **Giới hạn ở mức sổ cái (PD-31, PM đã chấp nhận).** `recorderId` và `lockedBy` nằm nguyên văn trong public state của
+  `expectedset:<setID>`. Mọi thành viên kênh, kể cả Org1, đọc được chúng và chứng thư người gửi giao dịch từ block và
+  state của peer mình. Chaincode không chặn được việc này. Suy từ tài liệu Fabric, chưa kiểm trên mạng thật (NOT RUN).
+- Sẽ xử lý ở B04.
+
 ## Thiết kế
 
 - **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh).
