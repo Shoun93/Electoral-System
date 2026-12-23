@@ -4,6 +4,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -86,6 +87,7 @@ class StoreCase(unittest.TestCase):
         return self.store(run_dir, **kwargs).verify(self.commits if ledger is None else ledger, **REQUEST)
 
     def assert_no_secrets(self, text):
+        text = re.sub(r'"time": "[^"]*"', "", text)                    # giây 20.64 trùng chuỗi conf "0.6400"
         for e in self.entries:
             for value in (e["pseudo_id"], e["salt"], e["image_sha256"], e["conf"]):
                 self.assertNotIn(value, text)
