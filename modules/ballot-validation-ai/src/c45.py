@@ -1,11 +1,16 @@
 """
-CÀI ĐẶT C4.5 (Quinlan, 1993) bằng numpy — không dùng CART/Gini.
+BIẾN THỂ của C4.5 (Quinlan, 1993) bằng numpy, KHÔNG phải C4.5 Release 8 — không dùng CART/Gini.
   * Tiêu chí chọn thuộc tính: GAIN RATIO = Gain / SplitInfo, chỉ xét thuộc tính có Gain ≥ Gain trung bình
-  * Thuộc tính liên tục: tách nhị phân theo ngưỡng giữa hai giá trị liền kề (đúng cách C4.5 xử lý số)
+  * Thuộc tính liên tục: tách nhị phân theo ngưỡng giữa hai giá trị liền kề
   * Dừng: nút thuần, đạt max_depth, hoặc một nhánh có ít hơn min_leaf mẫu
   * Cắt tỉa: PESSIMISTIC ERROR PRUNING với độ tin cậy cf (công thức U_CF của C4.5)
   * Giải thích: xuất luật IF-THEN từ mỗi lá (export_rules)
 Lưu ý: C4.5 gốc tách đa nhánh cho thuộc tính rời rạc; ở đây các đặc trưng đều liên tục nên dùng tách nhị phân.
+Khác biệt so với Release 8:
+  * Gain trung bình được tính trên mọi ngưỡng của mọi thuộc tính
+  * Ngưỡng cũng được chọn bằng gain ratio
+  * Không hiệu chỉnh log2(N-1)/|D| cho thuộc tính liên tục
+  * Cắt tỉa chỉ thay cây con bằng lá, không nâng cây con (subtree raising)
 """
 import math
 from statistics import NormalDist
