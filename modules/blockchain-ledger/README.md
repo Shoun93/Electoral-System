@@ -50,7 +50,7 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
   Chaincode kiểm tra MSP qua `requireMSP`, **và** vai trò nghiệp vụ qua `requireRole` (thuộc tính Fabric CA `role`,
   tách biệt với MSP — hai danh tính cùng MSP có thể khác vai trò). Hạ tầng cấp attribute `role` khi enroll
   **chưa có trong repo**, mới chỉ có logic kiểm tra phía chaincode.
-- **Endorsement:** `OutOf(2, ...)`, cần 2 trong 3 tổ chức. Tên MSP khớp với test-network của fabric-samples.
+- **Endorsement:** `OutOf(2, ...)`, cần 2 trong 3 tổ chức. Tên MSP khớp với test-network của fabric-samples. Với `RecordBallot`, client chỉ được xin endorsement ở peer của Org2 và Org3: yêu cầu gửi tới peer của Org1 sẽ cho peer đó thấy salt, nhãn, độ tin cậy và hash ảnh (dữ liệu transient), và chaincode không chặn được việc này. Điều này suy từ mã và tài liệu Fabric, chưa kiểm trên mạng thật (NOT RUN).
 - **Ghi một lần:** `putNew`/`putNewPrivate` không ghi đè khóa đã có, nên bản ghi đã commit không sửa được.
 - **Bí mật phiếu (WP-01):** sổ cái công khai chỉ giữ cam kết `ballotcommit:<commit>` (không có `pred`/`conf`/`imageSha256`/
   tên file). Bản ghi đầy đủ chỉ nằm trong collection private `BallotPrivate`, khóa bằng `pseudoID` ngẫu nhiên
@@ -71,7 +71,7 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
 ## Chạy (khi có môi trường Docker)
 
 ```bash
-cd modules/ballot-validation-ai && python main.py         # đang khóa; khi mở khóa tạo results/runs/<run_id>/fabric_batch.json
+cd modules/ballot-validation-ai && python main.py         # đang khóa; khi mở khóa tạo electoral-local/results/runs/<run_id>/fabric_batch.json
 cd ../blockchain-ledger/chaincode/ballot && go test ./...    # kiểm thử chaincode và Merkle
 FABRIC_SAMPLES=~/fabric-samples ../../network/deploy.sh    # cần mạng 3 tổ chức đã lên
 ```
@@ -85,10 +85,11 @@ Pipeline (Python) chạy trong container:
 ```bash
 # từ thư mục gốc repo electoral-system
 docker build -t ballot-ai .
-mkdir -p results models
-docker run --rm -v "$PWD/results:/app/modules/ballot-validation-ai/results" \
-                -v "$PWD/models:/app/modules/ballot-validation-ai/models" ballot-ai
+mkdir -p ../electoral-local
+docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
+
+Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](../ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`).
 
 Mạng Fabric dùng `test-network` của fabric-samples (cần Docker, Go và Fabric binary):
 
