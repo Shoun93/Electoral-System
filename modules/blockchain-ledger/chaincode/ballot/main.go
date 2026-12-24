@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +32,23 @@ const (
 	saltSize     = 32 // byte ngẫu nhiên do client sinh, bảo vệ commit khỏi bị dò ngược
 	pseudoIDSize = 16 // byte -> 32 ký tự hex, thay cho tên file làm định danh công khai của phiếu
 
-	setOpen       = "OPEN"
+	setProposed   = "PROPOSED"
 	setLocked     = "LOCKED"
+	setRejected   = "REJECTED"
+	setClosed     = "CLOSED"
 	setSuperseded = "SUPERSEDED"
+)
+
+// synthetic test values, not benchmarked, no production capacity (A-AC-08 còn mở).
+const (
+	maxSetRefsSyntheticTest   = 100
+	maxBatchRefsSyntheticTest = 20
+)
+
+// Dạng ID "mờ": client sinh ngẫu nhiên, để khóa công khai không mang địa điểm, nhãn hay số đếm.
+var (
+	setIDPattern   = regexp.MustCompile(`^set_[0-9a-f]{32}$`)
+	batchIDPattern = regexp.MustCompile(`^batch_[0-9a-f]{32}$`)
 )
 
 // BallotCommitRecord: PUBLIC. Chỉ chứa cam kết, không chứa pred/conf/imageSha256/ballotID gốc.
@@ -50,33 +66,35 @@ type BallotPrivateRecord struct {
 	CommitSalt  string `json:"commitSalt"` // hex, lưu riêng để tái tính commit khi xác minh
 }
 
-// ExpectedSetRecord: tập phiếu dự kiến của một lô (PM-04). Refs là danh sách commitment hex.
-// RecorderID/LockedBy là định danh client (ctx.GetClientIdentity().GetID()), DÙNG ĐỂ chặn
-// cùng một người vừa đăng ký vừa khóa (PM-04 bổ sung theo EXECUTION ORDER §5).
-// Supersedes/Reason chỉ có khi tập này sinh ra từ ProposeSupersedeExpectedSet.
+// ExpectedSetRecord: tập phiếu dự kiến (PM-04). Refs là danh sách commitment hex tăng dần, không đổi sau đăng ký.
+// Định danh client chỉ lưu dạng mã băm (identityHash). Trường nào cũng luôn có mặt; chưa đặt thì là chuỗi rỗng.
 type ExpectedSetRecord struct {
-	SetID      string   `json:"setId"`
-	Refs       []string `json:"refs"`
-	Status     string   `json:"status"` // OPEN -> LOCKED -> (SUPERSEDED, chỉ khi chưa commit)
-	Attested   bool     `json:"attestedEmpty"`
-	Recorder   string   `json:"recorder"`   // MSP của người đăng ký đầu tiên
-	RecorderID string   `json:"recorderId"` // định danh duy nhất người đăng ký đầu tiên
-	LockedBy   string   `json:"lockedBy,omitempty"`
-	Supersedes string   `json:"supersedes,omitempty"` // setID bị thay thế, nếu có
-	Reason     string   `json:"reason,omitempty"`
-	CreatedAt  string   `json:"createdAt"`
+	SetID        string   `json:"setId"`
+	Refs         []string `json:"refs"`
+	Count        int      `json:"count"`
+	Root         string   `json:"root"`
+	Status       string   `json:"status"` // PROPOSED -> LOCKED hoặc REJECTED
+	RecorderHash string   `json:"recorderHash"`
+	ApproverHash string   `json:"approverHash"`
+	ApprovalTxID string   `json:"approvalTxId"`
+	Supersedes   string   `json:"supersedes"` // để dành cho B03
+	ReasonCode   string   `json:"reasonCode"` // để dành cho B03
 }
 
-// BatchRecord: lô đã đóng. Root/Count do chaincode tự tính từ expected set đã khóa,
-// không nhận root/count từ client (PM-04).
+// BatchRecord: một phần liền nhau của một tập đã khóa, ghi một lần. Root/Count do chaincode tự tính.
 type BatchRecord struct {
-	BatchID   string `json:"batchId"`
-	SetID     string `json:"setId"`
-	Root      string `json:"root"` // rỗng nếu lô là lô rỗng đã được xác nhận (AttestEmptySet)
-	Count     int    `json:"count"`
-	Recorder  string `json:"recorder"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
+	BatchID      string   `json:"batchId"`
+	SetID        string   `json:"setId"`
+	Refs         []string `json:"refs"`
+	Count        int      `json:"count"`
+	Root         string   `json:"root"`
+	RecorderHash string   `json:"recorderHash"`
+}
+
+// SetVerification: kết quả của VerifySet.
+type SetVerification struct {
+	Status   string `json:"status"`
+	Verified bool   `json:"verified"`
 }
 
 type BallotChaincode struct {
@@ -139,7 +157,7 @@ func requireHex(name, v string, nbytes int) error {
 func requireSHA256(name, v string) error { return requireHex(name, v, sha256.Size) }
 
 // txTimestamp: giờ giao dịch do mạng Fabric gán (xác định, đồng thuận được), RFC3339 UTC.
-// Dùng cho mọi trường CreatedAt/audit — không dùng time.Now() (không xác định giữa các peer).
+// Dùng cho sự kiện audit — không dùng time.Now() (không xác định giữa các peer).
 func txTimestamp(ctx contractapi.TransactionContextInterface) (string, error) {
 	ts, err := ctx.GetStub().GetTxTimestamp()
 	if err != nil {
@@ -148,10 +166,100 @@ func txTimestamp(ctx contractapi.TransactionContextInterface) (string, error) {
 	return time.Unix(ts.Seconds, int64(ts.Nanos)).UTC().Format(time.RFC3339Nano), nil
 }
 
-// clientID: định danh duy nhất của caller (khác MSP/role) — dùng để chặn cùng một người
-// vừa đăng ký vừa khóa một expected set (PM-04).
-func clientID(ctx contractapi.TransactionContextInterface) (string, error) {
-	return ctx.GetClientIdentity().GetID()
+// identityHash: mã băm định danh của caller, dùng để chặn cùng một định danh vừa đăng ký vừa khóa (PM-04).
+// Không băm kèm MSP, nếu không hai tổ chức sẽ không bao giờ trùng. Đây là bút danh, không phải ẩn danh.
+func identityHash(ctx contractapi.TransactionContextInterface) (string, error) {
+	id, err := ctx.GetClientIdentity().GetID()
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256([]byte("ballot-identity-v1:" + id))
+	return hex.EncodeToString(h[:]), nil
+}
+
+// requireID không lặp lại giá trị sai trong lỗi: nó có thể mang địa điểm, nhãn hay dữ liệu khác.
+func requireID(name string, pattern *regexp.Regexp, v string) error {
+	if !pattern.MatchString(v) {
+		return fmt.Errorf("%s không đúng dạng %s", name, pattern)
+	}
+	return nil
+}
+
+func strictlyAscending(refs []string) bool {
+	for i := 1; i < len(refs); i++ {
+		if refs[i-1] >= refs[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// parseRefs: ít nhất một ref, mỗi ref là SHA-256 hex, tăng dần nghiêm ngặt. Lỗi không lặp lại dữ liệu nhận được.
+func parseRefs(refsJSON string) ([]string, error) {
+	var refs []string
+	if err := json.Unmarshal([]byte(refsJSON), &refs); err != nil {
+		return nil, errors.New("refs phải là danh sách JSON các chuỗi")
+	}
+	if len(refs) == 0 {
+		return nil, errors.New("số refs phải từ 1 đến giới hạn")
+	}
+	for _, r := range refs {
+		if err := requireSHA256("ref", r); err != nil {
+			return nil, err
+		}
+	}
+	if !strictlyAscending(refs) {
+		return nil, errors.New("refs phải tăng dần nghiêm ngặt, không lặp")
+	}
+	return refs, nil
+}
+
+// matchesSnapshot: refs tăng dần và đúng với count, root đã lưu.
+func matchesSnapshot(refs []string, count int, root string) bool {
+	if count != len(refs) || !strictlyAscending(refs) {
+		return false
+	}
+	got, err := merkle.Root(refs)
+	return err == nil && got == root
+}
+
+// getJSON đọc một khóa public; found = false nếu khóa không có.
+func getJSON(ctx contractapi.TransactionContextInterface, key string, v interface{}) (found bool, err error) {
+	b, err := ctx.GetStub().GetState(key)
+	if err != nil || b == nil {
+		return false, err
+	}
+	return true, json.Unmarshal(b, v)
+}
+
+func putJSON(ctx contractapi.TransactionContextInterface, key string, v interface{}) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return ctx.GetStub().PutState(key, b)
+}
+
+// loadSet: tập phải tồn tại. Người gọi kiểm tra dạng setID trước.
+func loadSet(ctx contractapi.TransactionContextInterface, setID string) (rec ExpectedSetRecord, err error) {
+	found, err := getJSON(ctx, "expectedset:"+setID, &rec)
+	if err == nil && !found {
+		err = fmt.Errorf("không có tập %s", setID)
+	}
+	return rec, err
+}
+
+// allRecorded: mọi ref đều có ballotcommit. Đọc từng khóa để Fabric đưa vào read set.
+func allRecorded(ctx contractapi.TransactionContextInterface, refs []string) (bool, error) {
+	all := true
+	for _, ref := range refs {
+		v, err := ctx.GetStub().GetState("ballotcommit:" + ref)
+		if err != nil {
+			return false, err
+		}
+		all = all && v != nil
+	}
+	return all, nil
 }
 
 // auditEvent: ghi sự kiện kiểm toán (NFR-11). action+objectKey+actor+role+reason tạo thành
@@ -370,371 +478,348 @@ func (c *BallotChaincode) VerifyBallot(ctx contractapi.TransactionContextInterfa
 	return pub != nil, nil
 }
 
-// RegisterExpectedBallots: counting officer đăng ký (có thể nhiều lần, cộng dồn) danh sách
-// commitment dự kiến thuộc một lô, trước khi lô được khóa (PM-04).
-// Mỗi ref thuộc tối đa một tập: refowner:<ref> -> setID, ghi một lần. Một ref sai làm từ chối cả yêu cầu.
+// RegisterExpectedBallots: counting officer đăng ký toàn bộ một tập trong một lần gọi; sau đó refs không đổi.
+// Mỗi ref thuộc tối đa một tập: refowner:<ref> -> setID. Một ref sai làm từ chối cả yêu cầu.
 func (c *BallotChaincode) RegisterExpectedBallots(ctx contractapi.TransactionContextInterface, setID, refsJSON string) error {
 	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
 	if err != nil {
 		return err
 	}
-	cid, err := clientID(ctx)
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return err
+	}
+	refs, err := parseRefs(refsJSON)
 	if err != nil {
 		return err
 	}
-	if setID == "" {
-		return fmt.Errorf("setID rỗng")
-	}
-	var refs []string
-	if err := json.Unmarshal([]byte(refsJSON), &refs); err != nil {
-		return err
-	}
-	if len(refs) == 0 {
-		return fmt.Errorf("refs rỗng: chưa hỗ trợ lô không có phiếu, AttestEmptySet đang tắt cho đến B03")
-	}
-	for _, r := range refs {
-		if err := requireSHA256("ref", r); err != nil {
-			return err
-		}
+	if len(refs) > maxSetRefsSyntheticTest {
+		return fmt.Errorf("số refs phải từ 1 đến %d", maxSetRefsSyntheticTest)
 	}
 	key := "expectedset:" + setID
-	b, err := ctx.GetStub().GetState(key)
+	existing, err := ctx.GetStub().GetState(key)
 	if err != nil {
 		return err
 	}
-	var rec ExpectedSetRecord
-	seen := map[string]bool{}
-	if b != nil {
-		if err := json.Unmarshal(b, &rec); err != nil {
-			return err
-		}
-		if rec.Status != setOpen {
-			return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
-		}
-		for _, r := range rec.Refs {
-			seen[r] = true
-		}
-	} else {
-		ts, err := txTimestamp(ctx)
-		if err != nil {
-			return err
-		}
-		rec = ExpectedSetRecord{SetID: setID, Status: setOpen, Recorder: msp, RecorderID: cid, CreatedAt: ts}
+	if existing != nil {
+		return fmt.Errorf("tập đã tồn tại: %s (setID không dùng lại)", setID)
 	}
 	for _, r := range refs {
-		if seen[r] {
-			return fmt.Errorf("ref %s trùng lặp trong tập %s", r, setID)
-		}
 		owner, err := ctx.GetStub().GetState("refowner:" + r)
 		if err != nil {
 			return err
 		}
 		if owner != nil {
-			return fmt.Errorf("ref %s đã thuộc một tập khác", r)
+			return errors.New("một ref đã thuộc một tập khác")
 		}
-		seen[r] = true
-		rec.Refs = append(rec.Refs, r)
+	}
+	recorder, err := identityHash(ctx)
+	if err != nil {
+		return err
+	}
+	root, err := merkle.Root(refs)
+	if err != nil {
+		return err
 	}
 	for _, r := range refs {
 		if err := putNew(ctx, "refowner:"+r, setID); err != nil {
 			return err
 		}
 	}
-	b2, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	if err := ctx.GetStub().PutState(key, b2); err != nil {
+	rec := ExpectedSetRecord{SetID: setID, Refs: refs, Count: len(refs), Root: root, Status: setProposed, RecorderHash: recorder}
+	if err := putNew(ctx, key, rec); err != nil {
 		return err
 	}
 	return auditEvent(ctx, "RegisterExpectedBallots", key, msp, roleCountingOfficer, "")
 }
 
-// LockExpectedSet: giám sát (Org3, role supervisor) khóa tập — sau khi khóa, refs bất biến.
-func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInterface, setID string) error {
+// LockExpectedSet: giám sát (Org3, role supervisor) phê duyệt đúng snapshot của tập bằng count và root.
+// Client phải lấy hai giá trị này từ nguồn độc lập với sổ cái; chaincode không kiểm được điều đó.
+func (c *BallotChaincode) LockExpectedSet(ctx contractapi.TransactionContextInterface, setID string, count int, root string) error {
 	msp, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor)
 	if err != nil {
 		return err
 	}
-	cid, err := clientID(ctx)
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return err
+	}
+	rec, err := loadSet(ctx, setID)
 	if err != nil {
 		return err
 	}
-	key := "expectedset:" + setID
-	b, err := ctx.GetStub().GetState(key)
+	if rec.Status != setProposed {
+		return fmt.Errorf("tập %s không ở trạng thái PROPOSED", setID)
+	}
+	if count != rec.Count || root != rec.Root {
+		return fmt.Errorf("count hoặc root không khớp tập %s", setID)
+	}
+	approver, err := identityHash(ctx)
 	if err != nil {
 		return err
 	}
-	if b == nil {
-		return fmt.Errorf("không có tập %s", setID)
-	}
-	var rec ExpectedSetRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return err
-	}
-	if rec.Status != setOpen {
-		return fmt.Errorf("tập %s không ở trạng thái OPEN", setID)
-	}
-	if len(rec.Refs) == 0 {
-		return fmt.Errorf("tập rỗng: không khóa được, AttestEmptySet đang tắt cho đến B03")
-	}
-	// Tách biệt vai trò tối thiểu (PM-04 bổ sung): người khóa phải khác người đăng ký,
-	// kể cả khi cùng MSP/role (hai danh tính Org3/supervisor khác nhau là ngoại lệ hợp lệ).
-	if rec.RecorderID != "" && rec.RecorderID == cid {
+	// Tách biệt vai trò tối thiểu (PM-04): hai định danh khác nhau, chưa chắc là hai người (B-008).
+	if approver == rec.RecorderHash {
 		return fmt.Errorf("người khóa tập %s không được trùng người đăng ký", setID)
 	}
-	rec.Status = setLocked
-	rec.LockedBy = cid
-	b2, err := json.Marshal(rec)
+	// Chỉ khóa tập chia lô được đến hết: mọi ref đã có ballotcommit.
+	recorded, err := allRecorded(ctx, rec.Refs)
 	if err != nil {
 		return err
 	}
-	if err := ctx.GetStub().PutState(key, b2); err != nil {
+	if !recorded {
+		return fmt.Errorf("tập %s có ref chưa có ballotcommit", setID)
+	}
+	rec.Status, rec.ApproverHash, rec.ApprovalTxID = setLocked, approver, ctx.GetStub().GetTxID()
+	key := "expectedset:" + setID
+	if err := putJSON(ctx, key, rec); err != nil {
 		return err
 	}
 	return auditEvent(ctx, "LockExpectedSet", key, msp, roleSupervisor, "")
 }
 
-// disabledPendingB03 tắt mọi thao tác đóng, xác nhận rỗng hoặc thay thế một tập, vì chưa có phê duyệt của Org3
-// gắn với đúng nội dung cuối cùng của tập (Q-04, PD-30 = b). Phải là câu lệnh đầu tiên của hàm; không thêm cờ hay
-// cấu hình để bật lại. Thân hàm bên dưới chốt chặn giữ nguyên cho B03.
-func disabledPendingB03() error {
-	return errors.New("DISABLED_PENDING_B03_Q04")
-}
-
-// AttestEmptySet: giám sát xác nhận một điểm kiểm phiếu không nhận phiếu nào (lô rỗng hợp lệ,
-// PM: "Hợp lệ, cần cơ chế xác nhận riêng"). Tạo trực tiếp ở trạng thái LOCKED, ghi một lần.
-func (c *BallotChaincode) AttestEmptySet(ctx contractapi.TransactionContextInterface, setID string) error {
-	if err := disabledPendingB03(); err != nil {
-		return err
-	}
+// RejectExpectedSet: giám sát từ chối một tập chưa khóa; các ref được giải phóng, setID không dùng lại.
+func (c *BallotChaincode) RejectExpectedSet(ctx contractapi.TransactionContextInterface, setID string) error {
 	msp, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor)
 	if err != nil {
 		return err
 	}
-	if setID == "" {
-		return fmt.Errorf("setID rỗng")
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return err
 	}
-	cid, err := clientID(ctx)
+	rec, err := loadSet(ctx, setID)
 	if err != nil {
 		return err
 	}
-	ts, err := txTimestamp(ctx)
-	if err != nil {
-		return err
+	if rec.Status != setProposed {
+		return fmt.Errorf("tập %s không ở trạng thái PROPOSED", setID)
 	}
+	for _, r := range rec.Refs {
+		if err := ctx.GetStub().DelState("refowner:" + r); err != nil {
+			return err
+		}
+	}
+	rec.Status = setRejected
 	key := "expectedset:" + setID
-	rec := ExpectedSetRecord{SetID: setID, Status: setLocked, Attested: true, Recorder: msp,
-		RecorderID: cid, LockedBy: cid, CreatedAt: ts}
-	if err := putNew(ctx, key, rec); err != nil {
+	if err := putJSON(ctx, key, rec); err != nil {
 		return err
 	}
-	return auditEvent(ctx, "AttestEmptySet", key, msp, roleSupervisor, "")
+	return auditEvent(ctx, "RejectExpectedSet", key, msp, roleSupervisor, "")
 }
 
-// CommitBatch đóng một lô: root/count do chaincode tự tính từ expected set đã khóa và đối chiếu
-// với các commit thực có trên sổ cái — không nhận root/count từ client (PM-04).
-func (c *BallotChaincode) CommitBatch(ctx contractapi.TransactionContextInterface, batchID, setID string) error {
+// disabledPendingB03 tắt mọi thao tác đóng, xác nhận rỗng hoặc thay thế một tập, vì chưa có phê duyệt của Org3
+// gắn với đúng nội dung cuối cùng của tập (Q-04, PD-30 = b). Phải là câu lệnh đầu tiên của hàm; không thêm cờ hay
+// cấu hình để bật lại. Thân cũ của ba hàm dưới đây nằm trong lịch sử Git; B03 viết lại.
+func disabledPendingB03() error {
+	return errors.New("DISABLED_PENDING_B03_Q04")
+}
+
+// AttestEmptySet: bị tắt cho đến B03.
+func (c *BallotChaincode) AttestEmptySet(ctx contractapi.TransactionContextInterface, setID string) error {
 	if err := disabledPendingB03(); err != nil {
 		return err
 	}
+	return disabledPendingB03()
+}
+
+// CommitBatch: bị tắt cho đến B03. Logic chia lô nằm ở commitBatch, chỉ test gọi.
+func (c *BallotChaincode) CommitBatch(ctx contractapi.TransactionContextInterface, batchID, setID, refsJSON string) error {
+	if err := disabledPendingB03(); err != nil {
+		return err
+	}
+	return disabledPendingB03()
+}
+
+// commitBatch ghi một lô gồm một đoạn liền nhau của tập đã khóa. Tự giữ mọi kiểm tra, kể cả tổ chức, vai trò
+// và trạng thái, để B03 chỉ việc bỏ chốt chặn của CommitBatch. Trước B03 không hàm nào ở đây được gọi nó.
+func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterface, batchID, setID, refsJSON string) error {
 	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
 	if err != nil {
 		return err
 	}
-	if batchID == "" || setID == "" {
-		return fmt.Errorf("batchID hoặc setID rỗng")
+	if err := requireID("batchID", batchIDPattern, batchID); err != nil {
+		return err
 	}
-	sb, err := ctx.GetStub().GetState("expectedset:" + setID)
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return err
+	}
+	refs, err := parseRefs(refsJSON)
 	if err != nil {
 		return err
 	}
-	if sb == nil {
-		return fmt.Errorf("không có tập %s", setID)
+	key := "batch:" + batchID
+	var old BatchRecord
+	found, err := getJSON(ctx, key, &old)
+	if err != nil {
+		return err
 	}
-	var set ExpectedSetRecord
-	if err := json.Unmarshal(sb, &set); err != nil {
+	if found {
+		if old.SetID == setID && slices.Equal(old.Refs, refs) {
+			return nil // gửi lại đúng nội dung: không ghi lại
+		}
+		return fmt.Errorf("batchID đã được dùng: %s", batchID)
+	}
+	set, err := loadSet(ctx, setID)
+	if err != nil {
 		return err
 	}
 	if set.Status != setLocked {
-		return fmt.Errorf("tập %s chưa khóa", setID)
+		return fmt.Errorf("tập %s không ở trạng thái LOCKED", setID)
 	}
-
-	existing, err := ctx.GetStub().GetState("batch:" + batchID)
+	if len(refs) > maxBatchRefsSyntheticTest {
+		return fmt.Errorf("số refs phải từ 1 đến %d", maxBatchRefsSyntheticTest)
+	}
+	// Đoạn liền nhau: không ai tự chọn được, ví dụ, riêng các phiếu cùng một nhãn vào một lô.
+	i := slices.Index(set.Refs, refs[0])
+	if i < 0 || i+len(refs) > len(set.Refs) || !slices.Equal(set.Refs[i:i+len(refs)], refs) {
+		return fmt.Errorf("refs không phải một đoạn liền nhau của tập %s", setID)
+	}
+	recorded, err := allRecorded(ctx, refs)
 	if err != nil {
 		return err
 	}
-	if existing != nil {
-		var old BatchRecord
-		if err := json.Unmarshal(existing, &old); err != nil {
-			return err
-		}
-		if old.SetID == setID {
-			return nil // retry an toàn: cùng nội dung, không ghi lại (idempotent)
-		}
-		return fmt.Errorf("batchID %s đã dùng cho tập khác (%s)", batchID, old.SetID)
+	if !recorded {
+		return fmt.Errorf("tập %s có ref chưa có ballotcommit", setID)
 	}
-
-	var root string
-	if len(set.Refs) == 0 {
-		if !set.Attested {
-			return fmt.Errorf("tập %s rỗng nhưng chưa được xác nhận qua AttestEmptySet", setID)
-		}
-	} else {
-		for _, ref := range set.Refs {
-			v, err := ctx.GetStub().GetState("ballotcommit:" + ref)
-			if err != nil {
-				return err
-			}
-			if v == nil {
-				return fmt.Errorf("thiếu bản ghi trên sổ cái cho ref %s thuộc tập %s", ref, setID)
-			}
-		}
-		root, err = merkle.Root(set.Refs)
+	for _, r := range refs {
+		used, err := ctx.GetStub().GetState("refbatch:" + r)
 		if err != nil {
 			return err
 		}
+		if used != nil {
+			return errors.New("một ref đã thuộc một lô khác")
+		}
 	}
-	ts, err := txTimestamp(ctx)
+	recorder, err := identityHash(ctx)
 	if err != nil {
 		return err
 	}
-	if err := putNew(ctx, "batch:"+batchID, BatchRecord{batchID, setID, root, len(set.Refs), msp, "COMMITTED", ts}); err != nil {
+	root, err := merkle.Root(refs)
+	if err != nil {
 		return err
 	}
-	// Chỉ mục ngược setID -> batchID: dùng để chặn supersede một tập đã commit (WP-02).
-	if err := putNew(ctx, "batchofset:"+setID, batchID); err != nil {
+	if err := putNew(ctx, key, BatchRecord{batchID, setID, refs, len(refs), root, recorder}); err != nil {
 		return err
 	}
-	return auditEvent(ctx, "CommitBatch", "batch:"+batchID, msp, roleCountingOfficer, "")
+	for _, r := range refs {
+		if err := putNew(ctx, "refbatch:"+r, batchID); err != nil {
+			return err
+		}
+	}
+	return auditEvent(ctx, "CommitBatch", key, msp, roleCountingOfficer, "")
 }
 
-// VerifyBatch: tái tính từ expected set đã khóa và dữ liệu sổ cái — không nhận lá từ client.
+// VerifyBatch: tái tính từ bản ghi lô và sổ cái, không nhận lá từ client. True KHÔNG có nghĩa là tập đã đóng.
 func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterface, batchID string) (bool, error) {
-	b, err := ctx.GetStub().GetState("batch:" + batchID)
-	if err != nil {
-		return false, err
-	}
-	if b == nil {
-		return false, fmt.Errorf("không có lô %s", batchID)
-	}
 	var rec BatchRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return false, err
-	}
-	sb, err := ctx.GetStub().GetState("expectedset:" + rec.SetID)
+	found, err := getJSON(ctx, "batch:"+batchID, &rec)
 	if err != nil {
 		return false, err
 	}
-	if sb == nil {
-		return false, fmt.Errorf("không có tập %s", rec.SetID)
+	if !found {
+		return false, errors.New("không có lô")
 	}
 	var set ExpectedSetRecord
-	if err := json.Unmarshal(sb, &set); err != nil {
+	found, err = getJSON(ctx, "expectedset:"+rec.SetID, &set)
+	if err != nil || !found || !matchesSnapshot(rec.Refs, rec.Count, rec.Root) {
 		return false, err
 	}
-	if len(set.Refs) != rec.Count {
-		return false, nil
-	}
-	if len(set.Refs) == 0 {
-		return set.Attested && rec.Root == "", nil
-	}
-	for _, ref := range set.Refs {
-		v, err := ctx.GetStub().GetState("ballotcommit:" + ref)
-		if err != nil {
+	for _, ref := range rec.Refs {
+		var owner string
+		if _, err := getJSON(ctx, "refbatch:"+ref, &owner); err != nil {
 			return false, err
 		}
-		if v == nil {
+		if owner != batchID || !slices.Contains(set.Refs, ref) {
 			return false, nil
 		}
 	}
-	root, err := merkle.Root(set.Refs)
-	if err != nil {
-		return false, err
-	}
-	return root == rec.Root, nil
+	return allRecorded(ctx, rec.Refs)
 }
 
-// ProposeSupersedeExpectedSet: sửa sai một expected set đã khóa nhưng CHƯA commit (WP-02,
-// EXECUTION ORDER §5). Tạo một tập mới (newSetID, OPEN, Refs từ refsJSON) và đánh dấu tập cũ
-// SUPERSEDED — Refs của tập cũ được giữ nguyên (không xóa lịch sử). Không cho supersede một
-// tập đã có lô commit (batchofset tồn tại): sửa sai sau khi đã đóng lô cần một quy trình riêng
-// (đảo lô) chưa được PM phê duyệt trong phạm vi Phase 1.
+// VerifySet: verified chỉ đúng khi tập đã CLOSED và các lô phủ kín nó. KHÔNG cho biết mọi phiếu đã ghi
+// đều nằm trong một tập.
+func (c *BallotChaincode) VerifySet(ctx contractapi.TransactionContextInterface, setID string) (*SetVerification, error) {
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return nil, err
+	}
+	set, err := loadSet(ctx, setID)
+	if err != nil {
+		return nil, err
+	}
+	result := &SetVerification{Status: set.Status}
+	if set.Status != setClosed {
+		return result, nil
+	}
+	if len(set.Refs) == 0 {
+		result.Verified = set.Count == 0 && set.Root == ""
+		return result, nil
+	}
+	if !matchesSnapshot(set.Refs, set.Count, set.Root) {
+		return result, nil
+	}
+	recorded, err := allRecorded(ctx, set.Refs)
+	if err != nil || !recorded {
+		return result, err
+	}
+	checked := map[string]bool{}
+	for _, ref := range set.Refs {
+		var batchID string
+		found, err := getJSON(ctx, "refbatch:"+ref, &batchID)
+		if err != nil || !found {
+			return result, err
+		}
+		if checked[batchID] {
+			continue
+		}
+		var batch BatchRecord
+		found, err = getJSON(ctx, "batch:"+batchID, &batch)
+		if err != nil || !found || batch.SetID != setID {
+			return result, err
+		}
+		ok, err := c.VerifyBatch(ctx, batchID)
+		if err != nil || !ok {
+			return result, err
+		}
+		checked[batchID] = true
+	}
+	result.Verified = true
+	return result, nil
+}
+
+// ListUnbatchedRefs: các ref của tập LOCKED hoặc CLOSED chưa vào lô nào. Client chỉ evaluate, không submit.
+func (c *BallotChaincode) ListUnbatchedRefs(ctx contractapi.TransactionContextInterface, setID string) ([]string, error) {
+	if _, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer); err != nil {
+		if _, err := requireMSPRole(ctx, mspSupervisor, roleSupervisor); err != nil {
+			return nil, err
+		}
+	}
+	if err := requireID("setID", setIDPattern, setID); err != nil {
+		return nil, err
+	}
+	set, err := loadSet(ctx, setID)
+	if err != nil {
+		return nil, err
+	}
+	if set.Status != setLocked && set.Status != setClosed {
+		return nil, fmt.Errorf("tập %s không ở trạng thái LOCKED hoặc CLOSED", setID)
+	}
+	missing := []string{}
+	for _, ref := range set.Refs {
+		used, err := ctx.GetStub().GetState("refbatch:" + ref)
+		if err != nil {
+			return nil, err
+		}
+		if used == nil {
+			missing = append(missing, ref)
+		}
+	}
+	return missing, nil
+}
+
+// ProposeSupersedeExpectedSet: bị tắt cho đến B03.
 func (c *BallotChaincode) ProposeSupersedeExpectedSet(ctx contractapi.TransactionContextInterface, oldSetID, newSetID, refsJSON, reason string) error {
 	if err := disabledPendingB03(); err != nil {
 		return err
 	}
-	msp, err := requireMSPRole(ctx, mspCountingBoard, roleCountingOfficer)
-	if err != nil {
-		return err
-	}
-	if reason == "" {
-		return fmt.Errorf("reason rỗng: phải nêu lý do supersede")
-	}
-	if oldSetID == "" || newSetID == "" || oldSetID == newSetID {
-		return fmt.Errorf("oldSetID/newSetID không hợp lệ")
-	}
-	oldKey := "expectedset:" + oldSetID
-	ob, err := ctx.GetStub().GetState(oldKey)
-	if err != nil {
-		return err
-	}
-	if ob == nil {
-		return fmt.Errorf("không có tập %s", oldSetID)
-	}
-	var old ExpectedSetRecord
-	if err := json.Unmarshal(ob, &old); err != nil {
-		return err
-	}
-	if old.Status != setLocked {
-		return fmt.Errorf("tập %s không ở trạng thái LOCKED, không thể supersede", oldSetID)
-	}
-	bb, err := ctx.GetStub().GetState("batchofset:" + oldSetID)
-	if err != nil {
-		return err
-	}
-	if bb != nil {
-		return fmt.Errorf("tập %s đã có lô commit, không thể supersede", oldSetID)
-	}
-	var refs []string
-	if err := json.Unmarshal([]byte(refsJSON), &refs); err != nil {
-		return err
-	}
-	if len(refs) == 0 {
-		return fmt.Errorf("refs rỗng: supersede sang tập rỗng chưa hỗ trợ, dùng AttestEmptySet cho setID mới sau khi supersede")
-	}
-	seen := map[string]bool{}
-	for _, r := range refs {
-		if err := requireSHA256("ref", r); err != nil {
-			return err
-		}
-		if seen[r] {
-			return fmt.Errorf("ref %s trùng lặp trong tập %s", r, newSetID)
-		}
-		seen[r] = true
-	}
-	cid, err := clientID(ctx)
-	if err != nil {
-		return err
-	}
-	ts, err := txTimestamp(ctx)
-	if err != nil {
-		return err
-	}
-	newRec := ExpectedSetRecord{SetID: newSetID, Refs: refs, Status: setOpen, Recorder: msp,
-		RecorderID: cid, Supersedes: oldSetID, Reason: reason, CreatedAt: ts}
-	if err := putNew(ctx, "expectedset:"+newSetID, newRec); err != nil {
-		return err
-	}
-	old.Status = setSuperseded
-	ob2, err := json.Marshal(old)
-	if err != nil {
-		return err
-	}
-	if err := ctx.GetStub().PutState(oldKey, ob2); err != nil {
-		return err
-	}
-	return auditEvent(ctx, "ProposeSupersedeExpectedSet", oldKey+"->expectedset:"+newSetID, msp, roleCountingOfficer, reason)
+	return disabledPendingB03()
 }
 
 func main() {
