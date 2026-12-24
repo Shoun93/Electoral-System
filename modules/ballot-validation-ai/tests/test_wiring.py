@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet
 MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
+import baselines                                                             # noqa: E402
 import main                                                                  # noqa: E402
 import predict                                                               # noqa: E402
 import preprocess                                                            # noqa: E402
@@ -150,7 +151,11 @@ class PipelineCase(unittest.TestCase):
         env = {**self.env, **(env or {})}
         with mock.patch.dict(os.environ, {k: v for k, v in env.items() if v is not None}), \
                 mock.patch.dict(main.CFG, {**self.cfg, **cfg}), mock.patch.multiple(main, **self.stubs), \
-                mock.patch.object(C45Classifier, "fit", side_effect=AssertionError("real C4.5 fit in a pipeline test")):
+                mock.patch.object(C45Classifier, "fit", side_effect=AssertionError("real C4.5 fit in a pipeline test")), \
+                mock.patch.object(baselines, "DummyClassifier",
+                                  side_effect=AssertionError("real baseline fit in a pipeline test")), \
+                mock.patch.object(main.torch.optim, "Adam",
+                                  side_effect=AssertionError("real CNN training in a pipeline test")):
             for k in [k for k, v in env.items() if v is None]:
                 os.environ.pop(k, None)
             yield

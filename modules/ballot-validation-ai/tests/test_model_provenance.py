@@ -111,6 +111,10 @@ class TestC45Json(unittest.TestCase):
 
 
 class TestC45Strict(unittest.TestCase):
+    opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
+                  nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
+                  coverage_min=0.1)
+
     def test_r3_pred_must_be_the_first_largest_count(self):
         good = small_tree()[0].to_dict()
         d = copy.deepcopy(good)
@@ -124,20 +128,32 @@ class TestC45Strict(unittest.TestCase):
 
     def test_r3_no_unreadable_model_is_written(self):
         x, y = np.random.default_rng(0).random((40, 8)), np.arange(40) % 5
-        opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
-                      nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
-                      coverage_min=0.1)
         fake = mock.Mock(from_dict=C45Classifier.from_dict)         # fit giả, from_dict thật
         clf = fake.return_value
         clf.to_dict.return_value = dict(fixed_tree(feature_c45.FEATURE_NAMES), max_depth=65)
         clf.export_text.return_value = ""
         clf.predict.return_value = np.zeros(len(y), int)
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": opened}), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": self.opened}), \
                 mock.patch.object(train_c45, "C45Classifier", fake), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):
                 train_c45.train_c45(x, y, x, y, tag="m", hp={"max_depth": 65}, model_dir=d)
             self.assertEqual(os.listdir(d), [])
         clf.fit.assert_called_once()
+        self.assertEqual(fake.call_args.kwargs["max_depth"], 65)
+
+    def test_readable_model_is_written(self):
+        x, y, names = np.zeros((10, 8)), np.arange(10) % 5, list("abcdefgh")
+        data = fixed_tree(names)
+        fake = mock.Mock(from_dict=C45Classifier.from_dict)
+        clf = fake.return_value
+        clf.to_dict.return_value, clf.export_text.return_value = data, ""
+        clf.predict.return_value = np.zeros(len(y), int)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": self.opened}), \
+                mock.patch.object(train_c45, "C45Classifier", fake), contextlib.redirect_stdout(io.StringIO()):
+            train_c45.train_c45(x, y, x, y, feature_names=names, tag="m", hp={"min_leaf": 3, "cf": 0.1}, model_dir=d)
+            self.assertEqual(read_json(d, "m.json"), data)
+        fake.assert_called_once_with(max_depth=main.CFG["c45"]["max_depth"], min_leaf=3, cf=0.1)
+        self.assertEqual(clf.fit.call_args.kwargs, {"feature_names": names, "class_names": main.CFG["labels"]})
 
 
 class RunCase(TempDirCase):
