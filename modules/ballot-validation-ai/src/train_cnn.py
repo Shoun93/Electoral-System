@@ -93,7 +93,7 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
             best = acc
             torch.save(model.state_dict(), save_path)
 
-    model.load_state_dict(torch.load(save_path, map_location=DEVICE))
+    model.load_state_dict(torch.load(save_path, map_location=DEVICE, weights_only=True))
     print(f"✅ Best val_acc = {best:.4f} → {save_path}")
     model.eval()
     return model
@@ -114,7 +114,7 @@ def predict_cnn(model, X, batch_size=64):
 def load_cnn(path=None):
     path = abspath(path or CFG["cnn"]["save_path"])
     model = BallotCNN(len(CFG["labels"])).to(DEVICE)
-    model.load_state_dict(torch.load(path, map_location=DEVICE))
+    model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
     model.eval()
     return model
 

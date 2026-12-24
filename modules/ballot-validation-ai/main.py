@@ -345,7 +345,8 @@ def _run(run_id, run_dir, results_dir):
     mf.write_exclusive(os.path.join(run_dir, "metrics.json"), _dump(metrics))
 
     names = ["predictions.csv", "oof_predictions.csv", "detections.jsonl", "fabric_batch.json", "hashchain.json",
-             "metrics.json", "thresholds.json", "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
+             "metrics.json", "thresholds.json",
+             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
     mf.lock_artifacts(paths.values())

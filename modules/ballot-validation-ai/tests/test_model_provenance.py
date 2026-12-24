@@ -2,8 +2,10 @@
 
 Mô hình giả, dữ liệu tổng hợp; không huấn luyện CNN, không OOF. Cờ phê duyệt chỉ mở trong bộ nhớ.
 """
+import ast
 import contextlib
 import copy
+import glob
 import io
 import json
 import os
@@ -335,6 +337,20 @@ class TestRunProvenance(PipelineCase):
         write(os.path.join(run, "manifest.json"), json.dumps(manifest).encode())
         write(os.path.join(self.results, "metrics_log.json"), b"[]")
         self.run_main()
+
+
+class TestTorchLoadCalls(unittest.TestCase):
+    def test_every_torch_load_states_weights_only(self):
+        """A-AC-17: không dựa vào giá trị mặc định của phiên bản torch."""
+        calls = []
+        for path in [os.path.join(MODULE, n) for n in ("main.py", "predict.py")] + \
+                glob.glob(os.path.join(MODULE, "src", "*.py")):
+            for node in ast.walk(ast.parse(read(path))):
+                if isinstance(node, ast.Call) and ast.unparse(node.func) == "torch.load":
+                    flag = [ast.unparse(k.value) for k in node.keywords if k.arg == "weights_only"]
+                    calls.append((os.path.basename(path), node.lineno, flag))
+        self.assertTrue(calls)
+        self.assertEqual([c for c in calls if c[2] != ["True"]], [])
 
 
 class TestHybridFeatures(unittest.TestCase):

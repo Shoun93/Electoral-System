@@ -60,7 +60,7 @@ CASES = {
     "oof_stray": (lambda: stray_cnn.oof_stray(S, Y % 2, Y, k=2, epochs=1),
                   ((stray_cnn, "_fit"), (stray_cnn, "predict"), (stray_cnn, "StrayNet"), (stray_cnn.np, "zeros"))),
     "train_c45": (lambda: train_c45.train_c45(F, Y, F, Y, save=False),
-                  ((train_c45, "C45Classifier"), (train_c45.joblib, "dump"))),
+                  ((train_c45, "C45Classifier"), (train_c45.json, "dump"))),
     "train_baselines": (lambda: baselines.train_baselines(F, Y),
                         ((baselines, "DummyClassifier"), (baselines, "GaussianNB"),
                          (baselines, "KNeighborsClassifier"), (baselines, "StandardScaler"),

@@ -5,8 +5,6 @@ Chỉ huấn luyện trên tập train; validation dùng để báo cáo.
 import json
 import os
 
-# Không còn dùng để lưu hay đọc mô hình. Giữ lại vì tests/test_training_gates.py thay train_c45.joblib.dump.
-import joblib  # noqa: F401
 import numpy as np
 from sklearn.metrics import classification_report
 
