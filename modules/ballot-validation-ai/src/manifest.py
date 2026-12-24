@@ -70,27 +70,67 @@ def git_info():
     return {"git_commit": commit, "git_dirty": dirty}
 
 
+class RegistryIntegrityError(RuntimeError):
+    """Sổ (TEST_OBSERVED.json, metrics_log.json) sai định dạng hoặc đứt chuỗi prev_sha256."""
+
+
+def _entries_sha256(entries):
+    text = json.dumps(entries, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_registry(path):
+    """Đọc và kiểm chuỗi: prev_sha256 của một mục là SHA-256 của mọi mục đứng trước nó.
+    Mục không có trường này (file cũ) chỉ được nằm ở đầu.
+
+    Giới hạn: không có mốc neo ngoài file thì KHÔNG phát hiện được việc xóa các mục mới nhất, sửa mục
+    cuối cùng (chưa mục nào băm nó), hay viết lại toàn bộ với mã băm mới."""
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            entries = json.load(f)
+        if not isinstance(entries, list):
+            raise RegistryIntegrityError(f"{name}: không phải danh sách JSON")
+        chained = False
+        # ponytail: băm lại toàn bộ phần đầu cho mỗi mục, O(n²); đổi cách băm khi sổ lên tới hàng nghìn mục.
+        for i, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                raise RegistryIntegrityError(f"{name}: mục {i} không phải đối tượng JSON")
+            if "prev_sha256" in entry:
+                if entry["prev_sha256"] != _entries_sha256(entries[:i]):
+                    raise RegistryIntegrityError(f"{name}: mục {i} không khớp các mục đứng trước")
+                chained = True
+            elif chained:
+                raise RegistryIntegrityError(f"{name}: mục {i} thiếu prev_sha256")
+    except ValueError:      # JSON hoặc UTF-8 hỏng; "from None" để lỗi không mang theo nội dung file
+        raise RegistryIntegrityError(f"{name}: không đọc được JSON UTF-8") from None
+    return entries
+
+
+def append_registry(path, entries, entry):
+    """Thêm một mục vào entries (kết quả của read_registry) rồi ghi nguyên tử."""
+    entries.append(dict(entry, prev_sha256=_entries_sha256(entries)))
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(entries, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return entries
+
+
 def _registry_path(results_dir):
     return os.path.join(results_dir, "TEST_OBSERVED.json")
 
 
 def read_test_registry(results_dir):
     p = _registry_path(results_dir)
-    if not os.path.exists(p):
-        return []
-    with open(p, encoding="utf-8") as f:
-        return json.load(f)
+    return read_registry(p) if os.path.exists(p) else []
 
 
 def register_test_read(results_dir, run_id, commit):
     """Chỉ THÊM mục mới. Không sửa mục cũ."""
-    entries = read_test_registry(results_dir)
-    entries.append({"run_id": run_id, "commit": commit,
-                    "utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
-    tmp = _registry_path(results_dir) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, _registry_path(results_dir))
+    append_registry(_registry_path(results_dir), read_test_registry(results_dir),
+                    {"run_id": run_id, "commit": commit,
+                     "utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
 
 
 @contextlib.contextmanager
