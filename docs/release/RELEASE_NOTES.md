@@ -60,7 +60,7 @@ PASS trong bảng chỉ có nghĩa ở mức ghi kèm. Kết quả từng test, 
 | **A-AC-16** | WP-06A | **INCOMPLETE** | `test_supply_chain.py` 2/2 PASS. Thiếu hash của torch, digest image và kiểm lỗ hổng Go (mục 10) |
 | A-AC-17 | A05 | PASS (mô hình giả, dữ liệu giả lập) | PM chưa nghiệm thu. Phải chạy lại trên RC |
 | A-AC-06, A-AC-07 | B01, B03-FC, B05 | PASS (unit) | Chỉ phát hiện trùng khi hash được khai báo giống nhau; không phát hiện ảnh quét lại hay hash khai sai |
-| A-AC-12, A-AC-13 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu |
+| A-AC-12, A-AC-13 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu trước #52; thay đổi của #52 chưa có ghi nhận nghiệm thu |
 | A-AC-23, A-AC-24 | B03-FC, B04-FC | PASS (unit) | Không có bằng chứng ở mức triển khai |
 | **A-AC-15** | I04 | **NOT RUN** | I04 chưa có lệnh bắt đầu |
 | **A-AC-18** | A06 | **INCOMPLETE** | Đã có quyết định PD-09 (mục 3). Còn phải kiểm trên RC |
@@ -132,7 +132,7 @@ Giới hạn:
 
 Hai bản ghi thiết kế cho B02, B03 và B04 chưa được PM phê duyệt. Chưa được phép viết mã cho ba gói này, và các thao tác đóng vẫn tắt (PM, 2026-12-24).
 
-Pull request #52 đã thay đổi ba file được bảo vệ: `merkle/merkle.go`, `merkle/merkle_test.go` và `.github/workflows/phase1-tests.yml`. Hồ sơ dự án không có quyết định cấp PD-02 hay lệnh bắt đầu cho việc này, và PD-14 = (a), ghi ngày 2026-12-22, giữ nguyên `merkle.go`. Thay đổi làm `merkle.Root` từ chối hex không phải chữ thường; nó chặt hơn, và test đạt. Chỉ thị của PM lúc 10:34 nói chưa mã sổ cái nào được phép. Đề nghị PM xác nhận sau hoặc yêu cầu hoàn lại `[CẦN PM XÁC NHẬN]`. Đây không phải mã của B02, B03 hay B04; `main.go` không đổi và các thao tác đóng vẫn tắt.
+Pull request #52 đã thay đổi ba file được bảo vệ. `merkle/merkle_test.go` thuộc B05, và PD-02 của B05 bao gồm vector dùng chung và các ca bị từ chối trong file này; hồ sơ không nói quyền đó có còn áp dụng sau khi B05 được nghiệm thu hay không. Với `merkle/merkle.go` và `.github/workflows/phase1-tests.yml`, hồ sơ dự án không có quyết định cấp PD-02 hay lệnh bắt đầu cho thay đổi này, và PD-14 = (a), ghi ngày 2026-12-22, giữ nguyên `merkle.go`. Thay đổi làm `merkle.Root` từ chối hex không phải chữ thường; nó chặt hơn, và test đạt. Chỉ thị của PM lúc 10:34 nói rằng chưa có mã sổ cái nào được phép viết. Đề nghị PM xác nhận sau hoặc yêu cầu hoàn lại `[CẦN PM XÁC NHẬN]`. Đây không phải mã của B02, B03 hay B04; `main.go` không đổi và các thao tác đóng vẫn tắt.
 
 Nguồn: README sổ cái; `modules/blockchain-ledger/network/deploy.sh:12`; Sổ quyết định, PD-30 và FAB-Q04.
 
@@ -263,7 +263,7 @@ Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là kh
 3. PD-32 và LB-OPEN. `[Legal confirmation needed]`
 4. Lệnh bắt đầu I04: tạo RC, chạy CI và chạy lại I02 trên RC, kiểm T-DOC-01, T-DOC-02, T-SEC-08, tạo lại checksum.
 5. Quyết định về A-AC-02 điểm (6). Khi còn phương án (a), tiêu chí này không thể PASS nguyên văn. `[CẦN PM XÁC NHẬN]`
-6. Trước khi viết mã sổ cái: phê duyệt hai bản ghi thiết kế; trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách mã lý do đóng) và 3.5 (ánh xạ vai trò `model_registrar`); cấp PD-02 cho các file của sổ cái; trả lời câu 3.16 đến 3.20 (mã lô, danh sách gắn setID với đơn vị kiểm phiếu, thay đổi test, quy tắc chia đơn vị). `[CẦN PM XÁC NHẬN]`
+6. Trước khi viết mã sổ cái: phê duyệt hai bản ghi thiết kế; trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách cố định các mã lý do khi thay thế một tập) và 3.5 (ánh xạ vai trò `model_registrar`); cấp PD-02 cho các file của sổ cái; trả lời câu 3.16 đến 3.20 (mã lô, danh sách gắn setID với đơn vị kiểm phiếu, thay đổi test, quy tắc chia đơn vị). `[CẦN PM XÁC NHẬN]`
 7. Câu 11 (nâng phiên bản Go) và câu 12 (giữ hay bỏ `acceptance_feasible`). `[CẦN PM XÁC NHẬN]`
 8. Đóng các điểm mở của chuỗi cung ứng (mục 10).
 9. Máy chạy Fabric: hiện không có, nên các test Fabric vẫn NOT RUN (PM, 2026-12-24).
