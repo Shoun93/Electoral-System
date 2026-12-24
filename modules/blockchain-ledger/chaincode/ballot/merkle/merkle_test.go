@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -165,14 +166,36 @@ func TestSharedVectorsValid(t *testing.T) {
 
 func TestSharedVectorsRejected(t *testing.T) {
 	v := vectors(t)
-	if len(v.Rejected) != 10 {
-		t.Fatalf("cần 10 vector bị từ chối, có %d", len(v.Rejected))
+	if len(v.Rejected) != 12 {
+		t.Fatalf("cần 12 vector bị từ chối, có %d", len(v.Rejected))
 	}
 	for _, c := range v.Rejected {
 		for _, leaves := range [][]string{{c.Leaf}, {va, c.Leaf}} {
 			if _, err := Root(leaves); err == nil {
 				t.Errorf("%s: phải bị từ chối", c.Name)
 			}
+		}
+	}
+}
+
+func TestRejectsUppercaseHex(t *testing.T) {
+	upper := strings.ToUpper(va)
+	mixed := strings.ToUpper(va[:1]) + va[1:]
+	if mixed == va {
+		for i := 0; i < len(va); i++ {
+			if va[i] >= 'a' && va[i] <= 'f' {
+				mixed = va[:i] + strings.ToUpper(va[i:i+1]) + va[i+1:]
+				break
+			}
+		}
+	}
+	for _, bad := range []string{upper, mixed} {
+		_, err := Root([]string{bad})
+		if err == nil {
+			t.Fatalf("phải từ chối hex không phải chữ thường theo PD-14")
+		}
+		if strings.Contains(err.Error(), bad) {
+			t.Fatalf("thông báo lỗi không được lặp lại giá trị đầu vào")
 		}
 	}
 }

@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "description": "Shared Merkle v2 vectors for Go (chaincode/ballot/merkle) and Python (src/merkle.py). Leaf i is the lowercase hex SHA-256 of the decimal text of i; the list for n is leaf 0 to leaf n-1, in that order. Roots were computed with a separate recursive algorithm, not with either implementation. Every entry of 'rejected' must be refused by both. Uppercase hex is left out on purpose: Go merkle.Root accepts it (PD-14), requireHex refuses it.",
+ "description": "Shared Merkle v2 vectors for Go (chaincode/ballot/merkle) and Python (src/merkle.py). Leaf i is the lowercase hex SHA-256 of the decimal text of i; the list for n is leaf 0 to leaf n-1, in that order. Roots were computed with a separate recursive algorithm, not with either implementation. Every entry of 'rejected' must be refused by both. Both implementations enforce lowercase 64-character SHA-256 hex (PD-14), so uppercase and mixed-case hex are included in 'rejected'.",
  "valid": [
   {
    "n": 1,
@@ -226,6 +226,14 @@
   {
    "name": "trailing newline",
    "leaf": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9\n"
+  },
+  {
+   "name": "uppercase hex (PD-14)",
+   "leaf": "5FECEB66FFC86F38D952786C6D696C79C2DBC239DD4E91B46729D73A27FB57E9"
+  },
+  {
+   "name": "mixed-case hex (PD-14)",
+   "leaf": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57E9"
   }
  ]
 }
