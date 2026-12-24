@@ -72,7 +72,7 @@ T-LS-09,A01,integration (fake models),test_wiring.TestLocalSecretControls.test_t
 T-MOD-01,A03,unit,test_verdict_separation.TestModelIntegrity.test_t_mod_01_code_in_checkpoint_is_not_run,,
 T-MOD-02,A03,unit,test_verdict_separation.TestModelIntegrity.test_t_mod_02_joblib_hash_mismatch,,
 T-MOD-03,A03,unit,test_verdict_separation.TestModelIntegrity.test_t_mod_03_missing_entry_block_or_manifest,,
-T-MRK-01,B05,unit,test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected go:TestSharedVectorsValid go:TestSharedVectorsRejected go:TestEmptyIsRejected,No uppercase case in the shared vectors. Go merkle.Root accepts uppercase (PD-14); requireHex refuses it,
+T-MRK-01,B05,unit,test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected go:TestSharedVectorsValid go:TestSharedVectorsRejected go:TestEmptyIsRejected go:TestRejectsUppercaseHex,,
 T-MRK-02,B05,unit,test_merkle_vectors.TestSharedVectors.test_t_mrk_02_duplicate_leaves test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected go:TestSharedVectorsValid go:TestSharedVectorsRejected,,
 T-MRK-05,B05,unit,test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots go:TestSharedVectorsValid,,
 T-OS-01,A02,integration (fake models),test_opening_store.TestFakeRun.test_t_os_01_t_os_02_t_os_03_t_os_07,,
