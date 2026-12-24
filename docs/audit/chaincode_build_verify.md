@@ -1,5 +1,7 @@
 # Biên dịch chaincode khi không truy cập được proxy.golang.org / google.golang.org / golang.org / gopkg.in
 
+> **Đính chính 2026-12-23 (D-008, B-021, đọc trên `48909f2`): tài liệu lịch sử, HISTORICAL/UNVERIFIED.** PASS ở đây đạt trong một bản sao có thay nguồn thư viện. Câu "chaincode chưa có test" không còn đúng: test Go hiện chạy trên CI với `go.mod` của kho. Không dùng làm bằng chứng nghiệm thu. Trạng thái hiện tại: [release notes](../release/RELEASE_NOTES.md).
+
 Ngày kiểm: 19/11/2026. Go 1.24.7. Mục đích: chứng minh `main.go` biên dịch và `go vet` sạch. Không dùng để triển khai.
 
 ## Kết quả

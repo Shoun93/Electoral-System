@@ -1,5 +1,7 @@
 # Phân tích STRIDE: tầng sổ cái Hyperledger Fabric
 
+> **Đính chính 2026-12-23 (D-008, B-021, đọc trên `48909f2`): các kết quả "Đạt" không ghi "với stub" là HISTORICAL/UNVERIFIED, trừ dòng Merkle (kiểm bằng unit test).** Chúng nói về lần chạy cũ trên máy phát triển, không có log hay commit, không phải bằng chứng. Trạng thái hiện tại: [release notes](release/RELEASE_NOTES.md).
+
 Phạm vi: chaincode `ballot`, mạng Fabric 3.1.5 (test-network, 3 tổ chức, Raft), kênh `electionchannel`.
 Trạng thái: kiểm thử trên mạng cục bộ. Chưa có PBFT, chưa có kiểm thử nút độc hại.
 
