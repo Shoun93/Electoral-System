@@ -2,9 +2,9 @@
 
 **đánh giá kỹ thuật trên dữ liệu giả lập**
 
-- Commit: `c0010c88053042bfdb1eb952ea5f2617495230e0`
-- Environment: Linux x86_64, Python 3.13.18, go version go1.24.7 linux/amd64, `GOFLAGS=-mod=mod -modfile=/tmp/gomodtmp/x.mod`
-- Limit: `GOFLAGS` replaces the committed `go.mod` for the Go commands. Compare with the CI run of the same commit.
+- Commit: `62f999988def89a522d296073d4a8e1b7428d380` (GitHub Actions PR merge commit for PR #52 head `26bf7632487aabed258d3b0670bc3b72c58c8a0d` on `main` `0ef20ed`)
+- CI run: GitHub Actions workflow `Phase 1 unit tests`, run `51527596381`, job `i02-evidence` (`159245963010`)
+- Environment: Linux x86_64, Python 3.11.18, go version go1.21.0 linux/amd64
 - Data: synthetic data and fake models only. No training, no OOF, no real Fabric network.
 - Result: 130 tests: 121 PASS, 0 FAIL, 0 SKIP, 0 MISSING, 9 NOT RUN.
 - Commands and formatting: OK.
@@ -13,11 +13,11 @@
 
 | Log | Folder | Command | Exit code | SHA-256 of the log |
 |---|---|---|---|---|
-| `python.log` | `modules/ballot-validation-ai` | `python -m unittest discover -s tests -v` | 0 | `7f8d8ab4602c5b8b82700d0112e427373eb4cebd26fb76d9f1350cdb65f2569a` |
-| `gofmt.log` | `modules/blockchain-ledger/chaincode/ballot` | `gofmt -l .` | 0 | `04e0e6f2cb9750e440d69fa28b8c3867aca89cc173b16ecb7983f8c39ea51ab2` |
-| `govet.log` | `modules/blockchain-ledger/chaincode/ballot` | `go vet ./...` | 0 | `b1835992215bd544d0aabb47a3d706305c729e664140ebcc423b0b20afb362b2` |
-| `go.log` | `modules/blockchain-ledger/chaincode/ballot` | `go test -count=1 -v ./...` | 0 | `2379c3dc90f78eebcf1375007c4ba9b846f46a9724630065212a27e1b54c50fb` |
-| `tracked-files.log` | `.` | `git ls-files -z` | 0 | `6f03daf1d216dd1fda4e5034699ad913f6537fed6f39160441c8477a9134b9ad` |
+| `python.log` | `modules/ballot-validation-ai` | `python -m unittest discover -s tests -v` | 0 | `a65f4f36b75a0eebacf24dbc659b34055a6311a61a735e1f9c73867284496713` |
+| `gofmt.log` | `modules/blockchain-ledger/chaincode/ballot` | `gofmt -l .` | 0 | `abca6487d93991b1d0a8ce6f040daa0e69bc3acb48a4666abaed20de348dab6e` |
+| `govet.log` | `modules/blockchain-ledger/chaincode/ballot` | `go vet ./...` | 0 | `0eda0be214c25d82a05f056d0a4c7e74f161729d6ab2408c134981c86545c622` |
+| `go.log` | `modules/blockchain-ledger/chaincode/ballot` | `go test -count=1 -v ./...` | 0 | `97e5812515018364ebbb7e4473c8bbe1f38878984f41c8e7475b8b72dec52898` |
+| `tracked-files.log` | `.` | `git ls-files -z` | 0 | `d68859a3707532771f71a43bebb94dbcc89dc2a23889bbfbbccdf5023c064a8e` |
 
 ## Not run
 
@@ -105,7 +105,7 @@ Tests with the prefix `go:` are in `go.log`. `tracked-files` and `temp-files` ar
 | T-MOD-01 | A03 | unit | PASS | `test_verdict_separation.TestModelIntegrity.test_t_mod_01_code_in_checkpoint_is_not_run` |  |
 | T-MOD-02 | A03 | unit | PASS | `test_verdict_separation.TestModelIntegrity.test_t_mod_02_joblib_hash_mismatch` |  |
 | T-MOD-03 | A03 | unit | PASS | `test_verdict_separation.TestModelIntegrity.test_t_mod_03_missing_entry_block_or_manifest` |  |
-| T-MRK-01 | B05 | unit | PASS | `test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots`<br>`test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected`<br>`go:TestSharedVectorsValid`<br>`go:TestSharedVectorsRejected`<br>`go:TestEmptyIsRejected` | No uppercase case in the shared vectors. Go merkle.Root accepts uppercase (PD-14); requireHex refuses it |
+| T-MRK-01 | B05 | unit | PASS | `test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots`<br>`test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected`<br>`go:TestSharedVectorsValid`<br>`go:TestSharedVectorsRejected`<br>`go:TestEmptyIsRejected`<br>`go:TestRejectsUppercaseHex` |  |
 | T-MRK-02 | B05 | unit | PASS | `test_merkle_vectors.TestSharedVectors.test_t_mrk_02_duplicate_leaves`<br>`test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_02_malformed_rejected`<br>`go:TestSharedVectorsValid`<br>`go:TestSharedVectorsRejected` |  |
 | T-MRK-05 | B05 | unit | PASS | `test_merkle_vectors.TestSharedVectors.test_t_mrk_01_t_mrk_05_valid_roots`<br>`go:TestSharedVectorsValid` |  |
 | T-OS-01 | A02 | integration (fake models) | PASS | `test_opening_store.TestFakeRun.test_t_os_01_t_os_02_t_os_03_t_os_07` |  |
@@ -160,3 +160,29 @@ Tests with the prefix `go:` are in `go.log`. `tracked-files` and `temp-files` ar
 | T-XA-14 | A02 | integration (fake models) | PASS | `test_privacy.TestInventory.test_t_priv_01_t_priv_09_t_xa_14_every_file_is_classified`<br>`test_privacy.TestInventory.test_unknown_files_are_refused` | The test checks the class of each file. The field list is a document made once on 0acaa77 (evidence/wp-a02/artifact-inventory.txt) |
 | T-XA-15 | A02 | integration (fake models) | PASS | `test_privacy.TestPredictPrivacy.test_t_xa_15_no_annotated_image_unless_requested`<br>`test_privacy.TestPredictPrivacy.test_t_sec_04_t_priv_05_no_source_name_in_csv_console_or_image_names` |  |
 | T-XA-16 | A02 | integration (fake models) | PASS | `test_privacy.TestRunOutputs.test_t_xa_16_t_os_12_every_ref_opens_from_the_store`<br>`test_privacy.TestRunOutputs.test_t_sec_02_t_priv_02_t_priv_08_independent_orders` |  |
+
+## Additional executed tests (outside MSR-130)
+
+These 265 tests ran in the same `python.log` / `go.log` execution outside the locked 130-test MSR table (e.g. post-MSR work packages).
+
+| Module | Total | PASS | FAIL | SKIP |
+|---|---|---|---|---|
+| `go` | 36 | 36 | 0 | 0 |
+| `test_ai_pipeline_privacy` | 9 | 9 | 0 | 0 |
+| `test_contract` | 5 | 5 | 0 | 0 |
+| `test_merkle_vectors` | 11 | 11 | 0 | 0 |
+| `test_model_provenance` | 29 | 29 | 0 | 0 |
+| `test_opening_store` | 31 | 31 | 0 | 0 |
+| `test_phase1` | 22 | 22 | 0 | 0 |
+| `test_phase12` | 19 | 19 | 0 | 0 |
+| `test_privacy` | 6 | 6 | 0 | 0 |
+| `test_r10_ballot_image` | 6 | 6 | 0 | 0 |
+| `test_reason_codes` | 15 | 15 | 0 | 0 |
+| `test_registry_chain` | 9 | 9 | 0 | 0 |
+| `test_rule_status` | 8 | 8 | 0 | 0 |
+| `test_rule_wiring` | 7 | 7 | 0 | 0 |
+| `test_supply_chain` | 2 | 2 | 0 | 0 |
+| `test_training_gates` | 6 | 6 | 0 | 0 |
+| `test_units` | 36 | 36 | 0 | 0 |
+| `test_verdict_separation` | 3 | 3 | 0 | 0 |
+| `test_wiring` | 5 | 5 | 0 | 0 |

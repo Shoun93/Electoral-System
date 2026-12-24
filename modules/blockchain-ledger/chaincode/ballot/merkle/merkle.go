@@ -19,16 +19,33 @@ const (
 	nodeTag byte = 0x01
 )
 
-// Root trả về gốc Merkle (hex) của danh sách lá dạng hex (mỗi lá là SHA-256 hex, ví dụ một commitment).
+// isLowerSHA256Hex kiểm tra chuỗi có đúng 64 ký tự hex chữ thường theo PD-14.
+func isLowerSHA256Hex(h string) bool {
+	if len(h) != sha256.Size*2 {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// Root trả về gốc Merkle (hex) của danh sách lá dạng hex chữ thường (mỗi lá là SHA-256 hex 64 ký tự, ví dụ một commitment).
 func Root(leavesHex []string) (string, error) {
 	if len(leavesHex) == 0 {
 		return "", errors.New("danh sách lá rỗng: lô rỗng phải dùng cơ chế xác nhận riêng, không qua Merkle")
 	}
 	level := make([][]byte, 0, len(leavesHex))
 	for _, h := range leavesHex {
+		if !isLowerSHA256Hex(h) {
+			return "", errors.New("lá Merkle phải là chuỗi SHA-256 hex chữ thường 64 ký tự (PD-14)")
+		}
 		b, err := hex.DecodeString(h)
 		if err != nil || len(b) != sha256.Size {
-			return "", errors.New("lá không phải SHA-256 hex: " + h)
+			return "", errors.New("lá Merkle phải là chuỗi SHA-256 hex chữ thường 64 ký tự (PD-14)")
 		}
 		leaf := sha256.Sum256(append([]byte{leafTag}, b...))
 		level = append(level, leaf[:])

@@ -39,7 +39,7 @@ class TestSharedVectors(unittest.TestCase):
         self.assertEqual(merkle.root(case["leaves"]), case["root"])
 
     def test_t_mrk_01_t_mrk_02_malformed_rejected(self):
-        self.assertEqual(len(VECTORS["rejected"]), 10)
+        self.assertEqual(len(VECTORS["rejected"]), 12)
         for case in VECTORS["rejected"]:
             for refs in ([case["leaf"]], [leaves(1)[0], case["leaf"]]):
                 with self.subTest(case["name"], n=len(refs)), self.assertRaises(ValueError):

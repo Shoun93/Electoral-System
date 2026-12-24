@@ -119,7 +119,7 @@ Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/ru
 | `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ, lô lá Merkle cho `CommitBatch` (đang tắt, xem mục 2) / `VerifyBatch` |
 | `log.txt`, `models/` | Log và mô hình của run (`hybrid_c45.json`, `mark_cnn.pt`, `stray_cnn.pt`, `cnn_best.pt`) |
 
-Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`. Hai sổ có chuỗi băm và được manifest neo; giới hạn ở [release notes](docs/release/RELEASE_NOTES.md) mục 6.
+Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`. Hai sổ có chuỗi băm và được neo trong manifest của mỗi lượt chạy hoàn tất; giới hạn ở [release notes](docs/release/RELEASE_NOTES.md) mục 6.
 
 Tập Test đã được dùng nhiều lần để khám phá. Không dùng số Test để báo cáo nghiệm thu.
 
@@ -161,7 +161,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Image chạy bằng user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
+Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -331,7 +331,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Image chạy bằng user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
+Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
 
 ## 4. Giới hạn
 

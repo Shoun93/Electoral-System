@@ -52,6 +52,19 @@ def outcome(tests, results):
     return next((r for r in ("FAIL", "SKIP", "MISSING") if r in found), "PASS")
 
 
+def extra_summary(results, mapped):
+    """Nhóm các test đã chạy ngoài danh mục 130 mã MSR theo module để ghi nhận đầy đủ mà không phá MSR_IDS."""
+    groups = {}
+    for name, status in sorted(results.items()):
+        if name in mapped or name in ("temp-files", "tracked-files"):
+            continue
+        group = "go" if name.startswith("go:") else name.split(".", 1)[0]
+        counts = groups.setdefault(group, {"PASS": 0, "FAIL": 0, "SKIP": 0})
+        if status in counts:
+            counts[status] += 1
+    return groups
+
+
 def self_check():
     log = "test_a (test_x.T.test_a) ... ok\ntest_b (test_x.T.test_b)\nMô tả ... ok\n\nRan 2 tests in 1s\n\n"
     assert python_results(log + "OK\n", 0) == {"test_x.T.test_a": "PASS", "test_x.T.test_b": "PASS"}
@@ -62,6 +75,8 @@ def self_check():
     files = ["a/main.py", "a/mô_hình.PT", "my_Key.txt", "a/results/x.txt", "docs/a.csv", "docs/b.csv"]
     assert tracked_secrets(files, lambda f: ["File"] if "a.csv" in f else ["id"]) == files[1:5]
     assert outcome(["a", "b"], {"a": "PASS"}) == "MISSING" and outcome(["a"], {"a": "PASS"}) == "PASS"
+    assert extra_summary({"m1.C.test_a": "PASS", "m2.C.test_b": "PASS", "go:TestX": "PASS", "temp-files": "PASS"},
+                         {"m1.C.test_a"}) == {"go": {"PASS": 1, "FAIL": 0, "SKIP": 0}, "m2": {"PASS": 1, "FAIL": 0, "SKIP": 0}}
 
 
 def git(*args):
@@ -95,7 +110,8 @@ def main(out):
                          done.returncode])
         return done
 
-    python = run("python.log", PYTHON_DIR, sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v", TMPDIR=temp)
+    python = run("python.log", PYTHON_DIR, sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v",
+                 TMPDIR=temp, TEMP=temp, TMP=temp)
     gofmt = run("gofmt.log", GO_DIR, "gofmt", "-l", ".")
     vet = run("govet.log", GO_DIR, "go", "vet", "./...")
     go = run("go.log", GO_DIR, "go", "test", "-count=1", "-v", "./...")
@@ -113,6 +129,8 @@ def main(out):
 
     for row in rows:
         row["result"] = "NOT RUN" if row["not_run_reason"] else outcome(row["tests"].split() or [""], results)
+    mapped = {t for row in rows for t in row["tests"].split()}
+    extras = extra_summary(results, mapped)
     count = {r: sum(row["result"] == r for row in rows) for r in ("PASS", "FAIL", "SKIP", "MISSING", "NOT RUN")}
     checks_ok = not any(c[-1] for c in commands) and not gofmt.stdout and vet.returncode == 0
 
@@ -139,6 +157,13 @@ def main(out):
               "| Test | WP | Level | Result | Executed as | Limit |", "|---|---|---|---|---|---|"]
     lines += [f"| {r['test_id']} | {r['wp']} | {r['level']} | {r['result']} | {'<br>'.join(f'`{t}`' for t in r['tests'].split())} | {r['limit']} |"
               for r in rows if r["result"] != "NOT RUN"]
+    if extras:
+        extra_total = sum(sum(c.values()) for c in extras.values())
+        lines += ["", "## Additional executed tests (outside MSR-130)", "",
+                  f"These {extra_total} tests ran in the same `python.log` / `go.log` execution outside the locked 130-test MSR table (e.g. post-MSR work packages).",
+                  "", "| Module | Total | PASS | FAIL | SKIP |", "|---|---|---|---|---|"]
+        lines += [f"| `{mod}` | {c['PASS'] + c['FAIL'] + c['SKIP']} | {c['PASS']} | {c['FAIL']} | {c['SKIP']} |"
+                  for mod, c in sorted(extras.items())]
     with open(os.path.join(out, "index.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(count, "checks OK" if checks_ok else "checks FAILED")
