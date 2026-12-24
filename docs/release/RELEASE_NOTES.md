@@ -174,7 +174,7 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 - `src/preprocess.py` và `src/stray_cnn.py` dùng `cv2.imread`, có thể in đường dẫn của ảnh không đọc được.
 - Kho không theo dõi file tạm nào trong `demo/`, `tools/` hay `scripts/`; `tools/evidence/` là công cụ của I02.
 - Các tuyên bố PASS cũ trong `README.md`, `docs/stride.md` và `docs/audit` được đính chính ngày 2026-12-23 (D-008, B-021).
-- Lệnh Docker trong `README.md` và README sổ cái chưa từng được kiểm chứng, và gắn sai thư mục kết quả: từ A01, đầu ra nằm ở `electoral-local/`, nên kết quả sẽ mất khi container bị xóa. Pipeline đang khóa nên lệnh này hiện không tạo ra kết quả nào.
+- Lệnh Docker trong `README.md` và README sổ cái chưa từng được kiểm chứng, và gắn sai thư mục kết quả: từ A01, đầu ra nằm ở `electoral-local/`, nên kết quả sẽ mất khi container bị xóa. Pipeline đang khóa nên lệnh này hiện không tạo ra kết quả nào. README sổ cái (phần *Chạy*) cũng còn ghi `results/runs/<run_id>/`; đường dẫn đúng là `electoral-local/results/runs/<run_id>/`.
 
 Nguồn: README sổ cái; `modules/blockchain-ledger/network/deploy.sh`; `configs/config.yaml`; Sổ quyết định.
 
