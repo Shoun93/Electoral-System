@@ -16,7 +16,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 MODULE = "modules/ballot-validation-ai"
 WORKFLOW = ".github/workflows/phase1-tests.yml"
 DOCKERFILES = ("Dockerfile", "modules/blockchain-ledger/chaincode/ballot/Dockerfile")
-SECRET_PATTERNS = (".env*", "**/*.key*", "**/*.pem", "**/*SECRET*", "**/*.enc", "**/organizations", "electoral-local")
+SECRET_PATTERNS = ("**/.env*", "**/*.key*", "**/*.pem", "**/*SECRET*", "**/*.enc", "**/organizations", "**/electoral-local",
+                   "**/*_sk", "**/*.crt", "**/*.p12", "**/*.pfx", "**/wallet")
 # The only install allowed without hashes: one exact torch build, no dependencies, from the PyTorch CPU index.
 TORCH_INSTALL = re.compile(r"(python -m )?pip install (--no-cache-dir )?--no-deps torch==\d+\.\d+\.\d+\+cpu "
                            r"--index-url https://download\.pytorch\.org/whl/cpu")
