@@ -9,10 +9,8 @@ Lưu ý: C4.5 gốc tách đa nhánh cho thuộc tính rời rạc; ở đây c�
 Khác biệt so với Release 8:
   * Gain trung bình được tính trên mọi ngưỡng của mọi thuộc tính
   * Ngưỡng cũng được chọn bằng gain ratio
-  * Ngưỡng là trung điểm của hai giá trị liền kề, không phải một giá trị có trong dữ liệu train
   * Không hiệu chỉnh log2(N-1)/|D| cho thuộc tính liên tục
   * Cắt tỉa chỉ thay cây con bằng lá, không nâng cây con (subtree raising)
-  * Xác suất tại lá là tần suất thô
 """
 import math
 from statistics import NormalDist
