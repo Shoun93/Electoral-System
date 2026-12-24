@@ -20,7 +20,9 @@ import main                                                                  # n
 import predict                                                               # noqa: E402
 import preprocess                                                            # noqa: E402
 import secrets_store as sec                                                  # noqa: E402
+from c45 import C45Classifier                                                # noqa: E402
 from decision import confidences, is_pending, screening_report               # noqa: E402
+from feature_c45 import FEATURE_NAMES                                         # noqa: E402
 from stray_cnn import StrayNet                                               # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 
@@ -38,6 +40,17 @@ def tree(path):
         dirs.append(root)
         files += [os.path.join(root, n) for n in names]
     return dirs, files
+
+
+def fixed_tree(feature_names):
+    """Cây C4.5 viết tay (một lần tách), ở dạng to_dict, không qua fit."""
+    def leaf(pred):
+        return {"counts": [int(i == pred) for i in range(5)], "n": 1, "pred": pred}
+
+    return {"max_depth": 1, "min_leaf": 1, "cf": 0.25, "feature_names": list(feature_names),
+            "class_names": list(main.CFG["labels"]),
+            "tree": {"counts": [1, 1, 0, 0, 0], "n": 2, "pred": 0, "feature": 0, "threshold": 0.5,
+                     "left": leaf(0), "right": leaf(1)}}
 
 
 class PipelineCase(unittest.TestCase):
@@ -66,6 +79,7 @@ class PipelineCase(unittest.TestCase):
                                      oof_selection_authorized=True, nested_oof_selection_implemented=True,
                                      invalid_labels=[1, 2, 3, 4], nfr10_target=0.9, coverage_min=0.1)}
         self.calls = []
+        self.c45_calls = []
 
         def fake_marks(C, M, **kwargs):
             self.calls.append("mark")
@@ -85,8 +99,18 @@ class PipelineCase(unittest.TestCase):
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
 
+        def fake_train_c45(F_tr, y_tr, F_va, y_va, feature_names=None, save=True, tag="c45_model", hp=None,
+                           model_dir=None):
+            self.c45_calls.append(tag)
+            model = C45Classifier.from_dict(fixed_tree(feature_names or FEATURE_NAMES))
+            if save and model_dir:
+                with open(os.path.join(model_dir, f"{tag}.json"), "w", encoding="utf-8") as f:
+                    json.dump(model.to_dict(), f)
+            return model
+
         self.load_dataset = mock.Mock(return_value=data)
         self.stubs = {"load_dataset": self.load_dataset, "dataset_key": lambda: "k",
+                      "train_baselines": lambda F, y: {}, "train_c45": fake_train_c45,
                       "train_cnn": lambda *a, **k: None,
                       "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
                       "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
@@ -125,7 +149,8 @@ class PipelineCase(unittest.TestCase):
         """Cờ phê duyệt chỉ mở trong bộ nhớ. Giá trị None trong env nghĩa là biến không được đặt."""
         env = {**self.env, **(env or {})}
         with mock.patch.dict(os.environ, {k: v for k, v in env.items() if v is not None}), \
-                mock.patch.dict(main.CFG, {**self.cfg, **cfg}), mock.patch.multiple(main, **self.stubs):
+                mock.patch.dict(main.CFG, {**self.cfg, **cfg}), mock.patch.multiple(main, **self.stubs), \
+                mock.patch.object(C45Classifier, "fit", side_effect=AssertionError("real C4.5 fit in a pipeline test")):
             for k in [k for k, v in env.items() if v is None]:
                 os.environ.pop(k, None)
             yield
@@ -143,12 +168,20 @@ class PipelineCase(unittest.TestCase):
 
 
 class TestPipelineWiring(PipelineCase):
+    def test_every_training_and_oof_step_is_replaced(self):
+        for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "oof_stray", "oof_c45",
+                     "grid_search"):
+            with self.subTest(name):
+                self.assertIn(name, self.stubs)
+                self.assertIsNot(self.stubs[name], getattr(main, name))
+
     def test_run_artifacts_feed_predict(self):
         env_before = dict(os.environ)
         with self.pipeline():
             main.main()
             main.main()
             self.assertEqual(self.calls, ["mark", "stray"])          # lần 2 dùng cache
+            self.assertEqual(self.c45_calls, ["c45_model", "hybrid_c45"] * 2)
             self.assertEqual(len(os.listdir(os.path.join(self.results, "runs"))), 2)   # không ghi đè run cũ
             c45, models, th = predict.load_models()
             self.assertGreater(th["tau_stray"], 0)

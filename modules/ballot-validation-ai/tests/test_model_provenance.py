@@ -23,7 +23,7 @@ MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
 from test_verdict_separation import MARKER, TH, Payload, TempDirCase        # noqa: E402
-from test_wiring import PipelineCase, main, predict, tree                    # noqa: E402
+from test_wiring import PipelineCase, fixed_tree, main, predict, tree        # noqa: E402
 
 import feature_c45                                                           # noqa: E402
 import manifest as mf                                                        # noqa: E402
@@ -127,11 +127,17 @@ class TestC45Strict(unittest.TestCase):
         opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
                       nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
                       coverage_min=0.1)
+        fake = mock.Mock(from_dict=C45Classifier.from_dict)         # fit giả, from_dict thật
+        clf = fake.return_value
+        clf.to_dict.return_value = dict(fixed_tree(feature_c45.FEATURE_NAMES), max_depth=65)
+        clf.export_text.return_value = ""
+        clf.predict.return_value = np.zeros(len(y), int)
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": opened}), \
-                contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(train_c45, "C45Classifier", fake), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):
                 train_c45.train_c45(x, y, x, y, tag="m", hp={"max_depth": 65}, model_dir=d)
             self.assertEqual(os.listdir(d), [])
+        clf.fit.assert_called_once()
 
 
 class RunCase(TempDirCase):
@@ -355,11 +361,14 @@ class TestRunProvenance(PipelineCase):
 
     def test_ac6_train_cnn_uses_the_seed(self):
         x, y = np.zeros((2, 8, 8), np.float32), np.arange(2)
-        with mock.patch.dict(main.CFG, self.cfg), \
+        with mock.patch.dict(main.CFG, self.cfg), mock.patch.object(train_cnn, "BallotCNN") as cnn, \
+                mock.patch.object(torch.optim, "Adam") as adam, \
                 mock.patch.object(torch, "manual_seed", side_effect=KeyError("stop")) as seed:
             with self.assertRaises(KeyError):                        # dừng trước khi tạo mô hình
                 train_cnn.train_cnn(x, y, x, y, seed=7)
         seed.assert_called_once_with(7)
+        cnn.assert_not_called()
+        adam.assert_not_called()
 
     def refused(self):
         before = snapshot(self.dir)
