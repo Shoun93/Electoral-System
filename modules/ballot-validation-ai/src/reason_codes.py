@@ -164,3 +164,19 @@ def r07_stub(ballot_ref, evidence_ref=""):
 
 def r08_stub(ballot_ref, evidence_ref=""):
     return _not_yet_designed(ballot_ref, "R08", evidence_ref)
+
+
+# --- Kết quả của mọi luật cho một phiếu (main.py ghi vào detections.jsonl) ----
+def ballot_detections(gray_u8, p_marks):
+    """R03, R04-R08, R10 theo đúng thứ tự này; R09 không có detector. gray_u8 = None khi không đọc được ảnh.
+
+    ballot_ref để trống: kết quả của pipeline không được nối được với phiếu."""
+    stubs = (r04_stub, r05_stub, r06_stub, r07_stub, r08_stub)
+    if gray_u8 is None:
+        r10 = DetectionResult(
+            ballot_ref="", reason_code="R10", detection_method="rule", confidence=None, evidence_ref="",
+            review_status=REVIEW_REQUIRED, rule_version=RULE_VERSION, created_at=_now_iso(),
+            detail={"status_reason": "IMAGE_UNREADABLE"}, implementation_status=RULE_STATUS["R10"])
+    else:
+        r10 = r10_image_quality("", gray_u8)
+    return [r03_overvote("", p_marks), *(stub("") for stub in stubs), r10]

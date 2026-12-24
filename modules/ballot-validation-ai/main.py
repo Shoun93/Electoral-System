@@ -6,6 +6,7 @@ Artifact của mỗi lần chạy nằm trong results/runs/<run_id>/ (không ghi
 """
 import contextlib, csv, datetime, hashlib, io, json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+import cv2
 import numpy as np
 import torch
 from config import CFG, abspath
@@ -28,6 +29,8 @@ import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
 from feature_c45 import FEATURE_NAMES
+from legal_label import assign_legal_label
+from reason_codes import RULE_OWNER, RULE_STATUS, ballot_detections
 
 HYBRID_NAMES = FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"]
 LIBS = ["numpy", "scipy", "scikit-learn", "torch", "opencv-python", "opencv-python-headless", "joblib", "PyYAML"]
@@ -82,6 +85,26 @@ def _csv_text(header, rows):
 
 def _dump(obj):
     return json.dumps(obj, ensure_ascii=False, indent=1, default=lambda o: o.item())
+
+DETECTION_FIELDS = ("reason_code", "implementation_status", "detection_method", "review_status", "confidence",
+                    "rule_version")
+
+def _read_gray(path):
+    """Ảnh xám, hoặc None nếu không đọc được. Không dùng cv2.imread: khi lỗi nó in đường dẫn."""
+    try:
+        data = np.fromfile(path, np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
+
+def _detection_line(gray, p_marks):
+    """Chỉ các trường được liệt kê: không định danh, không số đo của ảnh hay của ô (OD-11)."""
+    return {"evaluation_label": privacy.EVALUATION_LABEL,
+            "legal_label": assign_legal_label(None).legal_label,     # không suy từ nhãn kỹ thuật
+            "business_status": "PENDING_REVIEW",
+            "detections": [{**{name: getattr(r, name) for name in DETECTION_FIELDS},
+                            "status_reason": r.detail.get("status_reason")}
+                           for r in ballot_detections(gray, p_marks)]}
 
 def _preflight():
     """A01, A02: kiểm tra nguồn dữ liệu, khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
@@ -148,6 +171,9 @@ def _run(run_id, run_dir, results_dir):
     os.makedirs(models_dir)
     started = _utc()
     registry_before = mf.read_test_registry(results_dir)
+    git = mf.git_info()
+    # A-016, OD-12: đăng ký lượt đọc Test trước khi đọc dữ liệu, nên run lỗi vẫn để lại dấu vết.
+    mf.register_test_read(results_dir, run_id, git["git_commit"])
 
     source_key = dataset_key()
     data = load_dataset()
@@ -158,16 +184,13 @@ def _run(run_id, run_dir, results_dir):
     files, groups = data["files"], data["groups"]
     print(f"train={len(tr)} val={len(va)} observed_test={len(te)} | leakage={idx['meta']['leakage_check']}")
     metrics = {"evaluation_label": privacy.EVALUATION_LABEL, "validation_split": idx["meta"],
-               "test_partition_role": "OBSERVED_TEST_DESCRIPTIVE_ONLY"}
+               "test_partition_role": "OBSERVED_TEST_DESCRIPTIVE_ONLY",
+               "rule_status": {"status": RULE_STATUS, "owner": RULE_OWNER}}
     expected_rows = {"tr": len(tr), "va": len(va), "te": len(te)}
 
-    for name, model in train_baselines(F[tr], y[tr]).items():
-        metrics[f"baseline_{name}"] = summarize(f"Baseline {name}", y[te], model.predict(F[te]))
+    baselines = train_baselines(F[tr], y[tr])
     c45_manual = train_c45(F[tr], y[tr], F[va], y[va], save=False)
-    metrics["c45_manual"] = summarize("C4.5 (đặc trưng thủ công)", y[te], c45_manual.predict(F[te]))
     cnn_full = train_cnn(X[tr], y[tr], X[va], y[va], cfg={"save_path": os.path.join(models_dir, "cnn_best.pt")})
-    pred_full, _ = predict_cnn(cnn_full, X[te])
-    metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], pred_full)
 
     # CNN theo ô: ensemble các mô hình fold, để val/test cùng phân phối với OOF của train.
     folds = int(CFG["mark_cnn"].get("folds", 5))
@@ -205,7 +228,6 @@ def _run(run_id, run_dir, results_dir):
     s_tr, s_te = stray["tr"][:, 0], stray["te"][:, 0]
     shutil.copyfile(stray_ckpt, os.path.join(models_dir, "stray_cnn.pt"))
 
-    metrics["mark_cnn_box_accuracy_observed_test"] = round(float(((p_marks_te > 0.5).astype(int) == M[te]).mean()), 4)
     H_tr = hybrid_features(F[tr], p_marks_tr)
     H_va = hybrid_features(F[va], p_marks_va)
     H_te = hybrid_features(F[te], p_marks_te)
@@ -217,6 +239,13 @@ def _run(run_id, run_dir, results_dir):
         candidate.update(recall_target=recall_target, tau_stray=tau_stray)
         candidates.append(candidate)
     best = max(candidates, key=lambda c: rank(c["oof"]))   # khóa cấu hình trước khi đọc Test
+    # Từ đây mới được đọc nhãn Test.
+    for name, model in baselines.items():
+        metrics[f"baseline_{name}"] = summarize(f"Baseline {name}", y[te], model.predict(F[te]))
+    metrics["c45_manual"] = summarize("C4.5 (đặc trưng thủ công)", y[te], c45_manual.predict(F[te]))
+    pred_full, _ = predict_cnn(cnn_full, X[te])
+    metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], pred_full)
+    metrics["mark_cnn_box_accuracy_observed_test"] = round(float(((p_marks_te > 0.5).astype(int) == M[te]).mean()), 4)
     flag_tr, flag_te = s_tr >= best["tau_stray"], s_te >= best["tau_stray"]
     invalid_labels = CFG["decision"]["invalid_labels"]
 
@@ -258,6 +287,10 @@ def _run(run_id, run_dir, results_dir):
             [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
              round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k]), privacy.EVALUATION_LABEL]
             for k, i in enumerate(tr))))
+    mf.write_exclusive(os.path.join(run_dir, "detections.jsonl"), "".join(
+        json.dumps(line, ensure_ascii=False) + "\n" for line in privacy.shuffled(
+            _detection_line(_read_gray(os.path.join(raw_dir, str(files[i]))), p_marks_te[k])
+            for k, i in enumerate(te))))
 
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
     chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
@@ -296,10 +329,8 @@ def _run(run_id, run_dir, results_dir):
     check_drift(log_path, key="hybrid_acc_observed_test")
     mf.write_exclusive(os.path.join(run_dir, "metrics.json"), _dump(metrics))
 
-    git = mf.git_info()
-    mf.register_test_read(results_dir, run_id, git["git_commit"])
-    names = ["predictions.csv", "oof_predictions.csv", "fabric_batch.json", "hashchain.json", "metrics.json",
-             "models/hybrid_c45.joblib", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
+    names = ["predictions.csv", "oof_predictions.csv", "detections.jsonl", "fabric_batch.json", "hashchain.json",
+             "metrics.json", "models/hybrid_c45.joblib", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
     mf.lock_artifacts(paths.values())
