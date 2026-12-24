@@ -74,6 +74,8 @@ Không có GPU, cài torch bản CPU trước để tránh tải bản CUDA:
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
+CI và `Dockerfile` cài từ `modules/ballot-validation-ai/requirements.lock` (phiên bản và hash, chưa gồm torch). `requirements.txt` chỉ có cận dưới, nên cài tại chỗ như trên không bị khóa phiên bản.
+
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
 
 ### Bước 3 — Sinh dữ liệu giả lập
@@ -111,11 +113,13 @@ Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/ru
 |---|---|
 | `manifest.json` | Commit, hash cấu hình, khóa dữ liệu, phiên bản thư viện, hash artifact |
 | `metrics.json` | Chỉ số các mô hình, `hybrid_selective_observed_test`, Invalid → Valid |
+| `thresholds.json` | Ngưỡng `PENDING_REVIEW` mà `predict.py` đọc |
+| `detections.jsonl` | Kết quả luật của phiếu Observed Test, không có định danh phiếu (`LOCAL_SECRET`) |
 | `predictions.csv`, `oof_predictions.csv` | Dự đoán Observed Test và OOF Train |
 | `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ, lô lá Merkle cho `CommitBatch` (đang tắt, xem mục 2) / `VerifyBatch` |
-| `log.txt`, `models/` | Log và mô hình của run |
+| `log.txt`, `models/` | Log và mô hình của run (`hybrid_c45.json`, `mark_cnn.pt`, `stray_cnn.pt`, `cnn_best.pt`) |
 
-Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`.
+Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`. Hai sổ có chuỗi băm và được neo trong manifest của mỗi lượt chạy hoàn tất; giới hạn ở [release notes](docs/release/RELEASE_NOTES.md) mục 6.
 
 Tập Test đã được dùng nhiều lần để khám phá. Không dùng số Test để báo cáo nghiệm thu.
 
@@ -157,7 +161,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`).
+Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -191,7 +195,7 @@ modules/ballot-validation-ai/
 │   ├── config.py           # đọc config (đường dẫn tính theo vị trí file)
 │   ├── preprocess.py       # nhị phân hóa, crop ô, tạo data/processed/dataset.npz
 │   ├── feature_c45.py      # 8 đặc trưng thủ công
-│   ├── c45.py              # cài đặt C4.5 (numpy)
+│   ├── c45.py              # biến thể C4.5 (numpy), không phải Release 8
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
 │   ├── train_cnn.py        # CNN toàn ảnh (đối chứng) và CNN phát hiện dấu theo ô
 │   ├── stray_cnn.py        # CNN phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
@@ -262,7 +266,7 @@ IF count_ink_boxes > 3.5 AND max_box_density ≤ 0.401                          
 ### MLOps tối thiểu
 
 - `results/runs/<run_id>/manifest.json`: truy vết mã, cấu hình, dữ liệu và artifact của từng run.
-- `results/metrics_log.json` và `check_drift()`: so sánh độ chính xác lần chạy mới với lịch sử, cảnh báo nếu giảm hơn 5 điểm.
+- `results/metrics_log.json` và `check_drift()`: so độ chính xác out-of-fold trên Train của lần chạy mới với trung vị các lần trước, cảnh báo nếu giảm hơn 5 điểm.
 - `monitor.psi()`: đo lệch phân phối đặc trưng giữa train và dữ liệu sản xuất. Chưa có dữ liệu sản xuất để chạy thật.
 - `hashchain.json`: 1 block neo mã băm mô hình và manifest dữ liệu, rồi một block cho mỗi phiếu. `verify()` trả về `False` khi một block bị sửa.
 
@@ -327,7 +331,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`).
+Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này.
 
 ## 4. Giới hạn
 

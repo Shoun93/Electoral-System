@@ -1,6 +1,7 @@
 # Release notes, Phase 1, Deliverable A (BẢN NHÁP)
 
-- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-24 trên nhánh PR #52 (nền `main` `0ef20ed`, sau các PR #43–#51 và cập nhật B05/I02 tại `26bf763`). Chưa có bản ứng viên phát hành (RC). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
+- **Trạng thái:** bản nháp của WP I03, cập nhật trên `main` `035ff6a` (2026-12-24, sau pull request #44 đến #52). Chưa có bản ứng viên phát hành (RC). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
+- **Không sẵn sàng phát hành.** PM quyết định ngày 2026-12-24 08:30: không công bố hoặc phát hành Phase 1 như một bản sẵn sàng phát hành khi các cổng P0/P1 và pháp lý/bảo mật bắt buộc còn mở. Một bản chụp phục vụ nghiên cứu chỉ có thể được xem xét nếu ghi rõ là chưa sẵn sàng phát hành. Nguồn: Sổ quyết định, cập nhật thứ mười bảy.
 - **Nhãn của mọi kết quả:** "đánh giá kỹ thuật trên dữ liệu giả lập".
 - [LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.
 - **Mẫu phiếu:** The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template. Synthetic CCCD numbers use real province codes and may coincide with real numbers (A-028).
@@ -16,13 +17,33 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | Tách nhãn kỹ thuật và kết luận (A03, phần MSR) | `predict.py` chỉ đưa ra nhãn kỹ thuật. `business_status` luôn là `PENDING_REVIEW`, `legal_label` luôn là `LEGAL_UNRESOLVED` | Unit với mô hình giả |
 | Chống ghi trùng (B01) | Mỗi cam kết thuộc một tập; mỗi hash ảnh khai báo chỉ dùng một lần | Unit với stub giả |
 | Tắt đóng lô (B03-FC), bề mặt đọc (B04-FC) | Xem mục 5 và 7 | Unit với stub giả |
-| Merkle và đối soát (B05), hợp đồng dữ liệu (I01) | Cùng gốc Merkle ở Go và Python; cả hai siết hex chữ thường 64 ký tự (PD-14) với 44 vector hợp lệ + 1 vector lá trùng + 12 vector từ chối dùng chung; công cụ đối soát ngoại tuyến | Unit, trên file mẫu; T-CON-01 có phần integration với mô hình giả |
-| Bằng chứng (I02) | 130 test MSR (121 PASS, 9 NOT RUN, 0 FAIL) và 265 test bổ sung ngoài MSR-130 (265 PASS, 0 FAIL), chạy trên GitHub Actions Linux CI (run `51527596381`, đúng `go.mod` và `requirements.lock` gốc) | Chỉ mục I02 |
-| Củng cố hậu-MSR đã hợp nhất vào `main` (`0ef20ed`) | `B021` (PR #44: sửa ví dụ `deploy.sh`, đường dẫn `electoral-local/` và lưu ý Docker/peer); `A04-G` (PR #45: cổng fail-closed ở hàm thư viện huấn luyện/OOF); `A05-L` (PR #46: chuỗi băm cho `metrics_log.json` và `TEST_OBSERVED.json`); `A04-R1/R2/R3` (PR #47–#49: trạng thái quy tắc trung thực, test R10 trên ảnh giống phiếu, nối quy tắc vào pipeline và đăng ký lần đọc Test trước khi chạy); `WP-06A` (PR #50: khóa `requirements.lock`, hạn chế quyền CI, container user `10001`, rà phụ thuộc); `A05-P` (PR #51: C4.5 dạng JSON thay pickle, `weights_only=True` cho mọi `torch.load`, tách `thresholds.json` có kiểm tra nguồn gốc OOF và neo hai sổ đăng ký vào manifest) | Unit và static trong cùng lượt chạy CI (`265` test ngoài MSR-130 PASS); chưa có nghiệm thu chính thức riêng của PM |
+| Merkle và đối soát (B05), hợp đồng dữ liệu (I01) | Cùng gốc Merkle ở Go và Python; từ #52 cả hai chỉ nhận hex chữ thường 64 ký tự, với vector dùng chung (44 hợp lệ, 1 lá trùng, 12 bị từ chối); công cụ đối soát ngoại tuyến | Unit, trên file mẫu; T-CON-01 có phần integration với mô hình giả |
+| Bằng chứng (I02) | 130 test trong phạm vi phát hành, chạy trên `c0010c8`, chạy lại trên `48909f2`, `0ef20ed` và `035ff6a`: 121 PASS, 9 NOT RUN, 0 FAIL | Chỉ mục I02. Bản công khai ghi lượt CI `51527596381` trên commit merge `62f9999` của pull request #52, với `go.mod` và `requirements.lock` cam kết trong kho |
+| Cổng chặn huấn luyện và OOF (A04-G) | Các hàm huấn luyện và OOF công khai từ chối chạy khi thiếu một trong ba cờ, xem mục 8 | Unit |
+| Trạng thái luật (A04-R) | Trạng thái luật ghi đúng mức cài đặt; pipeline ghi kết quả luật; R10 được thử trên một trang phiếu giả lập | Unit và integration với mô hình giả |
+| Mô hình và sổ đăng ký (A05) | Mô hình C4.5 dạng JSON; kiểm trước khi nạp; chuỗi băm và mốc neo cho hai sổ đăng ký; kiểm drift không dùng Observed Test | Unit và integration với mô hình giả |
+| Chuỗi cung ứng (WP-06A, chưa đủ) | Khóa gói Python của CI và image gốc; hạn chế quyền CI và container, xem mục 10 | Unit, static và CI. Không dựng image nào |
 
 **Không có trong bản này:** bỏ phiếu trực tuyến, đăng ký và xác thực cử tri (R01, R02), PBFT/SmartBFT, backend, giao diện web, MLOps đầy đủ. File `KND – Hệ thống Bầu cử Điện tử.html` ở gốc kho là bản thiết kế giao diện cũ, có màn hình bỏ phiếu trực tuyến; nó nằm ngoài phạm vi (Q-09, C-003).
 
-**Deliverable B: NOT STARTED** (B-Defer). C-001 và C-002 còn mở: chưa có ứng dụng demo Flask và chưa có tài liệu BA gốc của phần này. Nguồn: Sổ quyết định, PD-01.
+**Deliverable B: NOT STARTED** (B-Defer). C-001 và C-002 còn mở: chưa có ứng dụng demo Flask và chưa có tài liệu BA gốc của phần này. Ngày 2026-12-24 PM xác nhận: Deliverable B nằm ngoài phạm vi nghiệm thu Phase 1 hiện tại cho đến khi tài liệu BA gốc được cung cấp và PM cho phép mở lại. Đây là hoãn, không phải đóng. Nguồn: Sổ quyết định, PD-01.
+
+### Bốn trạng thái, không gộp vào nhau
+
+*Đã merge* là mã đã vào `main`. *CI đạt* là lượt CI #125 trên `035ff6a` thành công (trước đó: #122 trên `0ef20ed`); CI chỉ kiểm định dạng và `go vet`, kiểm gói cài đặt, chạy test Python và Go và, từ #52, chạy bộ I02. *Xác minh kỹ thuật* ghi kèm mức. *Đóng chính thức* là quyết định đóng phát hiện của PM: **chưa có phát hiện nào được đóng.** Không gói nào đã được thử trên Fabric thật, GPU, dữ liệu thật hay bằng cách dựng container.
+
+| Gói (pull request) | Đã merge | CI đạt | Xác minh kỹ thuật | Đóng chính thức |
+|---|---|---|---|---|
+| A01, A02, A03-MSR, B01, B05, B03-FC, B04-FC, I01a, I01b, I02 | Có | Có | Unit hoặc mô hình giả, dữ liệu giả lập (mục 2). PM đã nghiệm thu gói ở mức đó (A02 với A-AC-02 INCOMPLETE; I02 với A-AC-20 INCOMPLETE) | Không |
+| I03 (#42) | Có | Có | Chỉ kiểm văn bản; bản nháp, A-AC-21 INCOMPLETE. PM chưa nghiệm thu | Không |
+| DOC-1 (#44) | Có | Có | Chỉ kiểm văn bản; các lệnh chưa chạy | Không |
+| A04-G (#45), A04-R1 (#47), A05-L (#46) | Có | Có | Unit, dữ liệu giả lập | Không |
+| A04-R2 (#48) | Có | Có | Unit, một trang phiếu giả lập | Không |
+| A04-R3 (#49), A05-P (#51) | Có | Có | Unit và integration, mô hình giả | Không |
+| WP-06A (#50) | Có | Có | Một phần: unit, static và CI (A-AC-16 INCOMPLETE) | Không |
+| Cập nhật B05 và I02 (#52) | Có | Có | Unit, dữ liệu giả lập. Không có ghi nhận PM nghiệm thu (mục 5) | Không |
+
+Các gói I03, DOC-1, A04, A05 và WP-06A chưa được PM nghiệm thu. PM chấp nhận việc merge #49 đến #51 (2026-12-24 10:34); việc đó không đóng phát hiện nào.
 
 ## 2. Tiêu chí nghiệm thu và chỉ mục bằng chứng
 
@@ -34,8 +55,12 @@ PASS trong bảng chỉ có nghĩa ở mức ghi kèm. Kết quả từng test, 
 | **A-AC-02** | A02 | **INCOMPLETE** | Điểm (8): giới hạn phải có trong release notes, bản này mới là nháp. Điểm (6): `predict.py` còn in kết quả từng phiếu, xem mục 4. A02 được giữ nghiệm thu ở mức mô hình giả |
 | A-AC-27 | A02 | PASS (unit và integration với mô hình giả) | Đã nghiệm thu |
 | A-AC-03a | A03 | PASS (unit) | Đã nghiệm thu |
+| **A-AC-04** | A04-R | **INCOMPLETE** | Trạng thái luật và việc ghi kết quả đạt với mô hình giả. Còn thiếu: quy tắc 1–3 ô vẫn viết sẵn trong `predict.py` (A-008); T-LBL-13 chưa có test vì chờ quyết định về INVALID và BLANK `[Legal confirmation needed]`. PM chưa nghiệm thu |
+| **A-AC-05** | A04-G | **INCOMPLETE** | Cổng chặn đạt ở mức unit. Tiêu chí không cho phép test mở cờ rồi chạy hàm huấn luyện thật, nhưng bộ test còn làm việc này (mục 8). PM chưa nghiệm thu |
+| **A-AC-16** | WP-06A | **INCOMPLETE** | `test_supply_chain.py` 2/2 PASS. Thiếu hash của torch, digest image và kiểm lỗ hổng Go (mục 10) |
+| A-AC-17 | A05 | PASS (mô hình giả, dữ liệu giả lập) | PM chưa nghiệm thu. Phải chạy lại trên RC |
 | A-AC-06, A-AC-07 | B01, B03-FC, B05 | PASS (unit) | Chỉ phát hiện trùng khi hash được khai báo giống nhau; không phát hiện ảnh quét lại hay hash khai sai |
-| A-AC-12, A-AC-13 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu |
+| A-AC-12, A-AC-13 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu trước #52; thay đổi của #52 chưa có ghi nhận nghiệm thu |
 | A-AC-23, A-AC-24 | B03-FC, B04-FC | PASS (unit) | Không có bằng chứng ở mức triển khai |
 | **A-AC-15** | I04 | **NOT RUN** | I04 chưa có lệnh bắt đầu |
 | **A-AC-18** | A06 | **INCOMPLETE** | Đã có quyết định PD-09 (mục 3). Còn phải kiểm trên RC |
@@ -43,14 +68,14 @@ PASS trong bảng chỉ có nghĩa ở mức ghi kèm. Kết quả từng test, 
 | **A-AC-20** | I02 | **INCOMPLETE** | Phải chạy lại toàn bộ trên RC |
 | **A-AC-21** | I03 | **INCOMPLETE** | Bản này là nháp; mục 9 chưa có phê duyệt của PM |
 
+A-AC-04, A-AC-05, A-AC-16 và A-AC-17 không thuộc phạm vi MSR ban đầu; PM cho phép làm các gói này hoặc chúng được làm theo chỉ thị ngày 2026-12-24.
+
 **Tiêu chí ngoài phạm vi MSR, không được tính là đạt:**
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| **A-AC-05** (A04-G) | **INCOMPLETE (chưa nghiệm thu PM).** PR #45 đã bổ sung cổng fail-closed cho các hàm thư viện `train_cnn`, `train_c45`, `oof_mark_probs`, `oof_stray` và `baselines` (`test_training_gates.py`, 6/6 PASS trên CI), xem mục 8 |
-| **A-AC-16** (WP-06A, chuỗi cung ứng) | **INCOMPLETE.** PR #50 đã khóa `requirements.lock` (kèm SHA-256 cho 24 gói), hạn chế quyền CI, chạy container bằng user `10001` (`test_supply_chain.py`, 2/2 PASS trên CI), nhưng còn 9 điểm mở trong [`dependency_review_2026-12-24.md`](../audit/dependency_review_2026-12-24.md): thiếu hash của `torch`, thiếu digest 3 base image, chưa rà CVE Go, Go 1.21 hết hỗ trợ, Pillow GHSA-rr9w-vmjp-9cg9, chưa chạy build/start container |
-| A-AC-04, A-AC-08, A-AC-09, A-AC-10, A-AC-11 | Hoãn |
-| A-AC-03b, phần còn lại của A-AC-17 | Phần dự phòng, chưa làm |
+| A-AC-08, A-AC-09, A-AC-10, A-AC-11 | Hoãn. PM quyết định (2026-12-24) bỏ T-AUD-04 khỏi Phase 1 |
+| A-AC-03b | Phần dự phòng, chưa làm |
 | A-AC-14 | Bị chặn: cần máy chạy Fabric |
 | A-AC-22 | B07 không nằm trong bản này (PD-03 = C) |
 | A-AC-25, A-AC-28 | Không áp dụng: chỉ dùng cho phương án PM không chọn |
@@ -66,7 +91,9 @@ PD-23 = B′, không phải C: không WP nào bị loại theo A02-X, nên khôn
 | T-DOC-01, T-DOC-02 | Kiểm tài liệu này trên RC |
 | T-CI-01 | Cần nhãn RC (I04) |
 
-**Khoảng trống bằng chứng.** Mã hiện tại chưa chạy trên Fabric thật, với pipeline thật, mô hình thật, Windows hay macOS. Các lần chạy được nhắc trong tài liệu cũ là HISTORICAL/UNVERIFIED. Kiểm tra vai trò và việc ghi private data mới có bằng chứng với stub giả. **Chính sách endorsement, tranh chấp MVCC và việc giới hạn peer nào giữ private data chưa có bằng chứng nào** (B-015). Lượt chạy I02 mới nhất trên GitHub Actions Linux CI (run `51527596381`) đã chạy cả Python và Go với đúng `requirements.lock` và `go.mod` cam kết trong kho (không còn phải dùng `GOFLAGS=-modfile` thay thế). Một số test kiểm ít hơn định nghĩa; cột *Limit* của Chỉ mục I02 ghi các giới hạn đã biết (giới hạn chữ hoa ở `T-MRK-01` đã được đóng sau B05 PD-14).
+Danh sách 130 test của I02 không gồm các test mới của A04, A05 và WP-06A. Lượt CI `51527596381` chạy thêm 265 test ngoài 130 test đó, tất cả PASS. Bộ test Python có 319 test OK trên bản sao sạch của `035ff6a` (mô hình giả, dữ liệu giả lập).
+
+**Khoảng trống bằng chứng.** Mã hiện tại chưa chạy trên Fabric thật, với pipeline thật, mô hình thật, Windows hay macOS. Các lần chạy được nhắc trong tài liệu cũ là HISTORICAL/UNVERIFIED. Kiểm tra vai trò và việc ghi private data mới có bằng chứng với stub giả. **Chính sách endorsement, tranh chấp MVCC và việc giới hạn peer nào giữ private data chưa có bằng chứng nào** (B-015). CI chạy test Go và bộ I02 với `go.mod` và `requirements.lock` của kho; lượt chạy tại chỗ dùng bản `go.mod` thay thế. Một số test kiểm ít hơn định nghĩa; cột *Limit* của Chỉ mục I02 ghi các giới hạn đã biết. Giới hạn về hex chữ hoa của T-MRK-01 không còn từ #52.
 
 Nguồn: Chỉ mục I02; Sổ quyết định; `M01_scope_and_exclusions.md` của gói kế hoạch v2.3.2 (kho lưu nội bộ).
 
@@ -74,7 +101,7 @@ Nguồn: Chỉ mục I02; Sổ quyết định; `M01_scope_and_exclusions.md` c�
 
 - **Commit `ffe6f73`** (2026-10-09) vẫn đi tới được từ `main`. Nó chứa hai mô hình, `predictions.csv` có tên file cạnh nhãn, và `hashchain.json` có tên file, nhãn, độ tin cậy, hash ảnh, cùng `fabric_batch.json` và hai file chỉ số. Các file bị bỏ khỏi cây ở `57b1777`, không bị bỏ khỏi lịch sử.
 - **`docs/audit/known_failures_wrong_mark.csv`** từng có tên file. PR #35 thay cột đó bằng số ngẫu nhiên. Bản cũ vẫn đọc được trong lịch sử, và thứ tự dòng không đổi, nên số ngẫu nhiên không ẩn danh được dữ liệu cũ.
-- **Quyết định của PM (2026-12-23 19:39): phương án B.** Giữ nguyên lịch sử, không rewrite, không force-push, ghi giới hạn này. Kho đang công khai. Không biết đã có ai tải chưa.
+- **Quyết định của PM (2026-12-23 19:39): phương án B.** Giữ nguyên lịch sử, không rewrite, không force-push, ghi giới hạn này. Kho đang công khai. Không biết đã có ai tải chưa. PM xác nhận bản ghi quyết định này ngày 2026-12-24 08:30.
 - **Không nạp hai mô hình cũ** `models/hybrid_c45.joblib` và `models/cnn_best.pt`: cả hai dùng pickle, nạp vào có thể chạy mã trong file.
 - Dữ liệu là giả lập. Lần tìm khóa trong lịch sử chỉ là **regex-pattern scan only**: không thấy khóa không có nghĩa là lịch sử không chứa bí mật.
 
@@ -103,6 +130,10 @@ Giới hạn:
 - Chaincode chỉ so định danh chứng thư của người đăng ký đầu tiên với người khóa; người nối thêm vào tập không được so (B-005). Việc đó có phải hai người khác nhau hay không phụ thuộc cách quản lý CA. `OutOf(2, …)` là hai tổ chức ký, không phải hai người phê duyệt.
 - **Không khẳng định Q-04 ở mức triển khai.** Có hai đường vòng, đều [Unverified for this repo; NOT RUN], suy từ tài liệu Fabric: (1) với chính sách vòng đời mặc định MAJORITY, Org1 và Org2 có thể commit một định nghĩa chaincode không có chốt; (2) mỗi tổ chức tự cài gói chaincode của mình dưới cùng một định nghĩa, nên peer của Org1 và Org2 chạy gói không có chốt vẫn đủ `OutOf(2, …)` mà không cần Org3 hay giao dịch vòng đời nào. Chỉ thêm Org3 vào chính sách LifecycleEndorsement không đóng được đường (2).
 
+Hai bản ghi thiết kế cho B02, B03 và B04 chưa được PM phê duyệt. Chưa được phép viết mã cho ba gói này, và các thao tác đóng vẫn tắt (PM, 2026-12-24).
+
+Pull request #52 đã thay đổi ba file được bảo vệ. `merkle/merkle_test.go` thuộc B05, và PD-02 của B05 bao gồm vector dùng chung và các ca bị từ chối trong file này; hồ sơ không nói quyền đó có còn áp dụng sau khi B05 được nghiệm thu hay không. Với `merkle/merkle.go` và `.github/workflows/phase1-tests.yml`, hồ sơ dự án không có quyết định cấp PD-02 hay lệnh bắt đầu cho thay đổi này, và PD-14 = (a), ghi ngày 2026-12-22, giữ nguyên `merkle.go`. Thay đổi làm `merkle.Root` từ chối hex không phải chữ thường; nó chặt hơn, và test đạt. Chỉ thị của PM lúc 10:34 nói rằng chưa có mã sổ cái nào được phép viết. Đề nghị PM xác nhận sau hoặc yêu cầu hoàn lại `[CẦN PM XÁC NHẬN]`. Đây không phải mã của B02, B03 hay B04; `main.go` không đổi và các thao tác đóng vẫn tắt.
+
 Nguồn: README sổ cái; `modules/blockchain-ledger/network/deploy.sh:12`; Sổ quyết định, PD-30 và FAB-Q04.
 
 ## 6. Giới hạn về riêng tư
@@ -113,9 +144,14 @@ Nguồn: README sổ cái; `modules/blockchain-ledger/network/deploy.sh:12`; S�
 - Thành viên kênh thấy cặp pseudoID và cam kết, kích thước lô và thứ tự giao dịch. Chưa có lớp gửi giao dịch, nên quy tắc gửi theo thứ tự cam kết chưa kiểm được từ đầu đến cuối. Tập trên sổ cái chỉ có thứ tự đã sắp xếp nếu lớp gửi đăng ký mỗi tập trong một lần gọi đã sắp xếp.
 - Hash của private data nằm trong block mà mọi thành viên kênh đọc được. Thành viên kênh giữ ảnh có thể xác nhận ảnh đó đã được ghi và tìm ra giao dịch, pseudoID và cam kết của nó. Nhãn thì không lộ theo đường này, vì salt không công khai. Suy từ mã và tài liệu Fabric, NOT RUN.
 - `cache/*_probs.npz` và `processed/dataset.npz` (trong `electoral-local/`, ngoài kho Git) giữ thứ tự đầu vào; chỉ quyền truy cập bảo vệ chúng.
-- Mô hình có thể làm lộ dữ liệu huấn luyện, nhất là lá C4.5 có ít mẫu.
+- Mô hình có thể làm lộ dữ liệu huấn luyện, nhất là lá C4.5 có ít mẫu. File JSON của mô hình ghi số mẫu theo nhãn ở mỗi nút.
 - Client gửi `RecordBallot` tới peer của Org1 để xin endorsement sẽ cho peer đó thấy salt, nhãn, độ tin cậy và hash ảnh. Client phải tự chọn đúng peer; chaincode không chặn được.
-- `metrics_log.json` và `TEST_OBSERVED.json` đã được bổ sung chuỗi băm cục bộ (PR #46, `A05-L`) và neo vào `manifest.json` của từng run để phát hiện xóa/sửa bản ghi ở các lượt chạy sau (PR #51, `A05-P`, `L-006`). Tuy nhiên đây vẫn là kiểm tra cục bộ (một thực thể có quyền ghi toàn bộ thư mục có thể viết lại cả sổ đăng ký lẫn manifest nếu không có neo ngoài) và mới kiểm ở mức unit/mô hình giả.
+- `detections.jsonl` (kết quả luật của các phiếu Observed Test) được phân loại `LOCAL_SECRET`. File không có định danh phiếu và có thứ tự ngẫu nhiên riêng, nên không truy được kết quả luật từ một cam kết.
+
+**Hai sổ đăng ký `TEST_OBSERVED.json` và `metrics_log.json` (D-007, L-006):**
+- Mỗi mục mới lưu SHA-256 của mọi mục trước nó. Manifest của mỗi lượt chạy hoàn tất neo số mục và mã băm của hai sổ; lượt chạy sau so lại trước khi ghi.
+- **Không phát hiện được:** thay đổi của người sửa được cả manifest; việc xóa thư mục của một lượt chạy (hoặc manifest của nó); thay đổi đối với các mục thêm sau lượt chạy hoàn tất gần nhất.
+- Mỗi lúc chỉ được chạy một lượt. Phải giữ bản sao lưu của cả hai file sổ: mục đã mất không dựng lại được.
 
 **Kho mở cam kết:**
 - Token Fernet để lộ thời điểm tạo ở mức lượt chạy.
@@ -129,17 +165,29 @@ Nguồn: README AI, mục 5 và 6; Sổ quyết định, PD-03, PD-05, PD-32 và
 
 - **Q-06: NOT_IMPLEMENTED.** Chưa có bản nhật ký giới hạn người đọc (B-009).
 - Mọi thành viên kênh và orderer đọc được định danh thô, đối số giao dịch và chứng thư người gửi. PM chấp nhận ở PD-31, phương án (a).
-- Lời gọi bị chaincode từ chối khi xin endorsement **không** được ghi lên sổ cái (B-025).
+- **Sổ cái không ghi đầy đủ các lời gọi thất bại** (B-025; PM chọn PD-13 = (b) ngày 2026-12-24, không xây gateway):
 
-Nguồn: README sổ cái; Sổ quyết định, PD-31.
+| Trường hợp | Có trên sổ cái không | Xem được ở đâu |
+|---|---|---|
+| Bị từ chối khi xin endorsement (sai vai trò, vi phạm luật) | Không | Chỉ log của client và peer |
+| Đã được xếp thứ tự rồi bị đánh dấu không hợp lệ (xung đột phiên bản, chính sách endorsement) | Nằm trong block với mã không hợp lệ, không đổi trạng thái | Công cụ đọc block |
+| Lỗi ở client hoặc gateway | Không | Log của client hoặc gateway |
+
+Bảng này suy từ luồng giao dịch của Fabric, NOT RUN trên mạng thật.
+
+Nguồn: README sổ cái; Sổ quyết định, PD-31 và cập nhật thứ mười bảy.
 
 ## 8. Quy tắc nghiệp vụ và mô hình
 
-- R04 đến R08: **NOT_IMPLEMENTED** (chỉ có khung hàm). R03 và R10: `REVIEW_REQUIRED` khi chưa có ngưỡng được duyệt. R09: chưa quyết. Các hàm khung R04 đến R08 trả `REVIEW_REQUIRED` kèm trạng thái quy tắc trung thực (`A04-R1`, PR #47); đó không phải kết quả phát hiện (A-011). R10 đã có kiểm thử mức unit trên ảnh giống phiếu (`A04-R2`, PR #48, A-027). Pipeline đã nối các quy tắc này và ghi nhận lần đọc Observed Test trước khi chạy (`A04-R3`, PR #49), nhưng toàn bộ vẫn ở mức unit/mô hình giả và chưa có ngưỡng được phê duyệt.
+- **R04 đến R09: NOT_IMPLEMENTED.** R04 đến R08 chỉ có khung hàm trả `REVIEW_REQUIRED`; đó không phải kết quả phát hiện (A-011). R09 không có detector. R10 có test trên một trang phiếu giả lập (A-027).
+- R03 và R10: `REVIEW_REQUIRED` khi chưa có ngưỡng được duyệt. R03 không đưa ra độ tin cậy.
+- `main.py` ghi R03, R04 đến R08 và R10 vào `detections.jsonl` cho các phiếu Observed Test. Với cấu hình hiện tại, mọi kết quả đều là `REVIEW_REQUIRED`, và pipeline đang khóa nên không tạo file này. `predict.py` không hiển thị kết quả luật. Pipeline đăng ký lần đọc Observed Test trước khi đọc dữ liệu (A-016).
 - `predict.py` còn quy tắc 1–3 ô và các ngưỡng viết sẵn chưa được duyệt (A-008); chúng chỉ chuyển phiếu sang chờ duyệt hoặc chọn câu lý do. `[Legal confirmation needed]`
 - `legal_label`: `LEGAL_UNRESOLVED`. Chưa có bảng ánh xạ nào được duyệt. INVALID và BLANK là hai trạng thái riêng.
-- **Phase 1 không huấn luyện mô hình, không chạy OOF, không dùng Independent Test.** Ba cờ phê duyệt trong `config.yaml` đều là `false`. Các chỉ số trong `README.md` và `docs/audit` có từ trước Phase 1, trên tập test đã bị xem nhiều lần; chúng không phải bằng chứng nghiệm thu.
-- **A-AC-05 (A04-G, A-018): đã bổ sung mã mức unit, chưa nghiệm thu PM.** PR #45 đã gắn cổng fail-closed trực tiếp vào các hàm thư viện `train_cnn`, `train_c45`, `oof_mark_probs`, `oof_stray` và `baselines` (`test_training_gates.py`, 6/6 PASS trên CI). **Vẫn cấm gọi huấn luyện/OOF khi chưa có văn bản phê duyệt của PM.**
+- **Phase 1 không huấn luyện mô hình, không chạy OOF, không dùng Independent Test.** Ngoại lệ trong bộ test: một số test huấn luyện mô hình rất nhỏ trên số ngẫu nhiên, với cờ mở tạm trong bộ nhớ. Ba cờ phê duyệt trong `config.yaml` đều là `false`. Các chỉ số trong `README.md` và `docs/audit` có từ trước Phase 1, trên tập test đã bị xem nhiều lần; chúng không phải bằng chứng nghiệm thu.
+- **A-AC-05 (A-018):** các hàm huấn luyện và OOF công khai (`train_cnn`, `train_c45`, `train_baselines`, `oof_mark_probs`, `oof_stray`) và các hàm chọn cấu hình trong `decision.py` từ chối chạy khi thiếu một trong ba cờ. Hàm riêng (`_fit`, `_fit_mark_cnn`) và lớp `C45Classifier` không kiểm cờ. Phần cổng chặn đạt ở mức unit (`test_training_gates.py` 6/6 PASS), nhưng tiêu chí còn **INCOMPLETE**: `tests/test_wiring.py` chạy `train_c45` và `train_baselines` thật, và `tests/test_model_provenance.py` chạy `train_c45` thật, trên số ngẫu nhiên với cờ mở trong bộ nhớ. Tiêu chí không cho phép việc này. Phải sửa các test, hoặc PM chấp nhận ngoại lệ `[CẦN PM XÁC NHẬN]`, rồi chạy lại trên bản ứng viên phát hành. **Cấm gọi trực tiếp các hàm huấn luyện khi chưa có văn bản của PM.**
+- `src/c45.py` là một **biến thể của C4.5, không phải C4.5 Release 8**; các điểm khác được ghi ở đầu file.
+- Kiểm drift nay dùng độ chính xác out-of-fold trên Train, không dùng giá trị Observed Test (A-017). `metrics.json` vẫn ghi `acceptance_feasible` tính trên Observed Test, đánh dấu không phải kết quả nghiệm thu; PM chưa quyết định có giữ trường này hay không.
 - Không có ngưỡng Coverage nào được duyệt.
 
 Nguồn: `modules/ballot-validation-ai/src/reason_codes.py`, `configs/config.yaml`, `docs/audit/phase1_status.md`.
@@ -156,14 +204,14 @@ Chưa phát hiện nào được đóng chính thức. **Cột cuối để tr�
 | A-002 | P1 | Thiếu khóa mà vẫn chạy | Đã sửa ở A01 | [CẦN PM XÁC NHẬN] |
 | A-003, A-004, A-005 | P1 | Tên file, thứ tự và dữ liệu thô cho nối kết quả với ảnh | Đã sửa ở A02, mức mô hình giả. A-AC-02 còn INCOMPLETE | [CẦN PM XÁC NHẬN] |
 | A-006 | P1 | Ảnh phiếu chứa danh tính cạnh lựa chọn | Chỉ dùng dữ liệu giả lập (PD-05). Chưa có xác nhận pháp lý | [CẦN PM XÁC NHẬN] |
-| A-009 | P1 | Nạp file mô hình không an toàn | Giảm nhẹ sâu hơn ở A05-P (PR #51, mức unit): C4.5 chuyển từ `.joblib` pickle sang JSON có kiểm tra lược đồ (`hybrid_c45.json`); mọi `torch.load` dùng `weights_only=True`; `predict.py` đọc từng file một lần, kiểm SHA-256 toàn bộ mô hình và `thresholds.json` so với `manifest.json` trước khi nạp từ bộ nhớ. **Còn lại:** ai sửa được đồng thời cả `manifest.json` và các file mô hình trên đĩa vẫn vượt qua được khi chưa có neo ngoài (`RecordModelAnchor` trên Fabric chưa chạy thực tế); các file cũ ở lịch sử `ffe6f73` vẫn là pickle (mục 3) | [CẦN PM XÁC NHẬN] |
+| A-009 | P1 | Nạp file mô hình không an toàn | Giảm nhẹ: mô hình C4.5 lưu dạng JSON và được kiểm cấu trúc khi đọc. `predict.py` đọc mỗi file mô hình và `thresholds.json` đúng một lần, so SHA-256 của chính các byte đó với manifest cùng lượt chạy rồi mới dùng; `thresholds.json` phải khai `threshold_source` là `OOF_TRAIN_ONLY`; file `.pt` nạp với `weights_only=True`. **Còn lại:** ai sửa được cả `manifest.json` thì vẫn qua được; `latest_run.txt` không được bảo vệ, nên có thể bị trỏ sang lượt chạy khác; checkpoint trong `results/cache` được dùng lại nếu khóa cache khớp, và người sửa được cả hai file cache thì qua được bước này. File `.joblib` (pickle) cũ còn trong lịch sử ở `ffe6f73` (mục 3). Mức kiểm chứng: mô hình giả | [CẦN PM XÁC NHẬN] |
 | B-001 | P1 | Một phiếu có nhiều cam kết | B01, chỉ khi hash ảnh khai báo giống nhau | [CẦN PM XÁC NHẬN] |
 | B-002 | P0 | Đếm trùng một phiếu ở nhiều lô | B01: mỗi cam kết chỉ thuộc một tập (mức unit, stub giả). Đóng lô đang tắt nên chưa có lô nào để đếm. Cùng một phiếu khai hash ảnh khác nhau thì vẫn có thể có hai cam kết (xem B-001) | [CẦN PM XÁC NHẬN] |
 | B-003, B-005 | P1 | Quan hệ tập và lô; nối thêm vào tập đang mở | Hoãn sang B02 | [CẦN PM XÁC NHẬN] |
 | B-006, B-007, B-026 | P1 | Một người thay thế tập, xác nhận tập rỗng, đóng lô không gắn với bản đã duyệt | Đã tắt ở chaincode (B03-FC). Không bảo đảm ở mức triển khai, mục 5 | [CẦN PM XÁC NHẬN] |
 | B-009 | P1 | Không có nhật ký kiểm toán có kiểm soát | Không mở hàm đọc nào (B04-FC); chức năng chưa có | [CẦN PM XÁC NHẬN] |
 | B-015 | P1 | Kiểm soát truy cập chưa có bằng chứng trên Fabric | Không có | [CẦN PM XÁC NHẬN] |
-| L-001 | P1 | Salt nằm trong private data của Org2 và Org3 | PD-03 = C, chỉ cho dữ liệu nghiên cứu và giả lập. Việc đáp ứng Q-11 chưa được kết luận | [CẦN PM XÁC NHẬN] |
+| L-001 | P1 | Salt nằm trong private data của Org2 và Org3 | PD-03 = C, chỉ cho dữ liệu nghiên cứu và giả lập; PM xác nhận lại ngày 2026-12-24 và giữ L-001 là rủi ro riêng tư còn lại. Việc đáp ứng Q-11 chưa được kết luận | [CẦN PM XÁC NHẬN] |
 | C-001, C-002 | P0 | Deliverable B và tài liệu BA gốc | NOT STARTED | Ngoài Deliverable A |
 
 Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (kho lưu nội bộ); Sổ quyết định.
@@ -171,11 +219,29 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 ## 10. Lưu ý khi triển khai và lỗi tài liệu đã biết
 
 - `main` không được đưa lên kênh nào nếu chưa có lệnh riêng của PM. Khi được phép: dùng **kênh mới**, chaincode `--sequence 1`. Không nâng cấp kênh có dữ liệu cũ.
-- `modules/blockchain-ledger/network/deploy.sh` chưa từng được chạy kiểm chứng. Dòng ví dụ `RecordBallot` cuối script đã được cập nhật trong PR #44 (`docs/b021-remainder`), nhưng toàn bộ script vẫn là **NOT RUN** trên mạng Fabric thật.
+- `modules/blockchain-ledger/network/deploy.sh` chưa từng được chạy kiểm chứng. Ví dụ `RecordBallot` sai cú pháp ở cuối script đã được thay bằng lời nhắc đọc README (#44).
 - `src/preprocess.py` và `src/stray_cnn.py` dùng `cv2.imread`, có thể in đường dẫn của ảnh không đọc được.
 - Kho không theo dõi file tạm nào trong `demo/`, `tools/` hay `scripts/`; `tools/evidence/` là công cụ của I02.
 - Các tuyên bố PASS cũ trong `README.md`, `docs/stride.md` và `docs/audit` được đính chính ngày 2026-12-23 (D-008, B-021).
-- Lệnh Docker trong `README.md` và README sổ cái đã được sửa đường dẫn kết quả sang `electoral-local/` và ghi rõ lưu ý về `BALLOT_SALT_KEY`, `BALLOT_SECRETS_DIR` cùng peer endorsement trong PR #44 (`docs/b021-remainder`), nhưng vẫn **chưa từng được build hoặc chạy kiểm chứng**. Từ PR #50 (`WP-06A`), container chạy bằng user `10001`, nên các thư mục mount `/electoral-local` và `BALLOT_SECRETS_DIR` cần quyền sở hữu/0700 phù hợp trước mọi lần chạy được phê duyệt (xem [`dependency_review_2026-12-24.md`](../audit/dependency_review_2026-12-24.md), Open points #8). Pipeline hiện đang khóa nên lệnh này chưa tạo ra kết quả nào.
+- Lệnh Docker trong `README.md` và README sổ cái đã sửa đường mount sang `electoral-local/`, nhưng **chưa từng được chạy**; README cũng nêu `BALLOT_SALT_KEY`, `BALLOT_SECRETS_DIR` và việc chọn peer endorsement. `Dockerfile` khai user 10001, nên thư mục mount vào `/electoral-local` phải cho user đó ghi được; `results`, `processed` và thư mục `BALLOT_SECRETS_DIR` phải thuộc user đó với quyền 0700. Lệnh trong README chưa bảo đảm điều này. Pipeline đang khóa nên lệnh hiện không tạo ra kết quả nào.
+- File mô hình của các lượt chạy cũ (`.joblib`) không đọc được nữa.
+
+### Chuỗi cung ứng (A-020, A-021, D-004 đến D-006)
+
+**Đã khóa:** CI và `Dockerfile` gốc cài các gói Python từ `requirements.lock` (phiên bản và SHA-256, 24 gói), còn torch cài riêng ở phiên bản `2.16.0+cpu`. Các GitHub Action được ghim theo commit, quyền của token CI là chỉ đọc. Hai image khai user 10001. `.dockerignore` và `.gitignore` có thêm mẫu loại file bí mật.
+
+**Còn mở** (A-AC-16 vì vậy **INCOMPLETE**):
+1. torch chưa có hash, vì không truy cập được chỉ mục của PyTorch. Phải đóng trước khi dùng dữ liệu thật.
+2. Thiếu digest của ba image gốc `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`.
+3. Kiểm lỗ hổng của các module Go: **NOT RUN**.
+4. Theo chính sách phát hành của Go (không đọc lại được khi rà), Go 1.21 không còn nhận bản sửa; CI dùng đúng 1.21.0.
+5. Pillow 13.0.0 có GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), lúc rà chưa có bản sửa; mã trong kho không gọi `ImageMath`.
+6. Chưa khóa: bản vá của Python 3.11, pip, setuptools, gói apt `fonts-dejavu-core`, nhãn `ubuntu-latest`. `requirements.txt` chỉ có cận dưới, nên cài tại chỗ bằng file này không bị khóa.
+7. Chưa dựng hay chạy image nào. Workflow mới đã chạy đạt trên pull request #50 (lúc viết bản rà soát thì chưa chạy).
+8. Container: xem lưu ý về user 10001 ở trên; phải giải quyết trước một lượt chạy được phê duyệt trong container.
+9. Image chaincode build từ thư mục của nó, nên `.dockerignore` ở gốc không bảo vệ nó: một khóa đặt nhầm trong thư mục đó sẽ bị chép vào tầng build.
+
+Chi tiết: [`docs/audit/dependency_review_2026-12-24.md`](../audit/dependency_review_2026-12-24.md).
 
 Nguồn: README sổ cái; `modules/blockchain-ledger/network/deploy.sh`; `configs/config.yaml`; Sổ quyết định.
 
@@ -197,3 +263,8 @@ Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là kh
 3. PD-32 và LB-OPEN. `[Legal confirmation needed]`
 4. Lệnh bắt đầu I04: tạo RC, chạy CI và chạy lại I02 trên RC, kiểm T-DOC-01, T-DOC-02, T-SEC-08, tạo lại checksum.
 5. Quyết định về A-AC-02 điểm (6). Khi còn phương án (a), tiêu chí này không thể PASS nguyên văn. `[CẦN PM XÁC NHẬN]`
+6. Trước khi viết mã sổ cái: phê duyệt hai bản ghi thiết kế; trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách cố định các mã lý do khi thay thế một tập) và 3.5 (ánh xạ vai trò `model_registrar`); cấp PD-02 cho các file của sổ cái; trả lời câu 3.16 đến 3.20 (mã lô, danh sách gắn setID với đơn vị kiểm phiếu, thay đổi test, quy tắc chia đơn vị). `[CẦN PM XÁC NHẬN]`
+7. Câu 11 (nâng phiên bản Go) và câu 12 (giữ hay bỏ `acceptance_feasible`). `[CẦN PM XÁC NHẬN]`
+8. Đóng các điểm mở của chuỗi cung ứng (mục 10).
+9. Máy chạy Fabric: hiện không có, nên các test Fabric vẫn NOT RUN (PM, 2026-12-24).
+10. Xác nhận sau hoặc yêu cầu hoàn lại thay đổi file được bảo vệ của #52 (mục 5). `[CẦN PM XÁC NHẬN]`
