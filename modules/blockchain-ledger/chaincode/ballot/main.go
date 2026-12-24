@@ -664,13 +664,10 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 	if set.Status != setLocked {
 		return fmt.Errorf("tập %s không ở trạng thái LOCKED", setID)
 	}
-	if len(refs) > maxBatchRefsSyntheticTest {
-		return fmt.Errorf("số refs phải từ 1 đến %d", maxBatchRefsSyntheticTest)
-	}
-	// Đoạn liền nhau: không ai tự chọn được, ví dụ, riêng các phiếu cùng một nhãn vào một lô.
-	i := slices.Index(set.Refs, refs[0])
-	if i < 0 || i+len(refs) > len(set.Refs) || !slices.Equal(set.Refs[i:i+len(refs)], refs) {
-		return fmt.Errorf("refs không phải một đoạn liền nhau của tập %s", setID)
+	for _, r := range refs {
+		if !slices.Contains(set.Refs, r) {
+			return fmt.Errorf("có ref không thuộc tập %s", setID)
+		}
 	}
 	recorded, err := allRecorded(ctx, refs)
 	if err != nil {
@@ -678,6 +675,11 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 	}
 	if !recorded {
 		return fmt.Errorf("tập %s có ref chưa có ballotcommit", setID)
+	}
+	// Đoạn liền nhau: không ai tự chọn được, ví dụ, riêng các phiếu cùng một nhãn vào một lô.
+	i := slices.Index(set.Refs, refs[0])
+	if i < 0 || i+len(refs) > len(set.Refs) || !slices.Equal(set.Refs[i:i+len(refs)], refs) {
+		return fmt.Errorf("refs không phải một đoạn liền nhau của tập %s", setID)
 	}
 	for _, r := range refs {
 		used, err := ctx.GetStub().GetState("refbatch:" + r)
@@ -687,6 +689,9 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 		if used != nil {
 			return errors.New("một ref đã thuộc một lô khác")
 		}
+	}
+	if len(refs) > maxBatchRefsSyntheticTest {
+		return fmt.Errorf("số refs phải từ 1 đến %d", maxBatchRefsSyntheticTest)
 	}
 	recorder, err := identityHash(ctx)
 	if err != nil {

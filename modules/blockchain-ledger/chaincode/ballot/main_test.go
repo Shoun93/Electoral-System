@@ -691,13 +691,19 @@ func ledgerCopy(st *txState) [3]interface{} {
 	return [3]interface{}{state, private, len(st.events)}
 }
 
-// mustReject: lời gọi phải bị từ chối, không thử ghi lần nào và không đổi sổ cái (DN-AC-2).
+var longHex = regexp.MustCompile(`(?i)[0-9a-f]{64}`)
+
+// mustReject: lời gọi phải bị từ chối, không thử ghi lần nào và không đổi sổ cái (DN-AC-2). Lỗi không chứa
+// ref, root hay mã băm định danh; ngoại lệ duy nhất là hai thông báo có từ trước của putNew.
 func mustReject(t *testing.T, st *txState, call func() error) error {
 	t.Helper()
 	before := ledgerCopy(st)
 	err := call()
 	if err == nil {
 		t.Fatal("phải bị từ chối")
+	}
+	if msg := err.Error(); longHex.MatchString(msg) && !strings.HasPrefix(msg, "khóa ballotcommit:") && !strings.HasPrefix(msg, "khóa model:") {
+		t.Errorf("lỗi chứa ref, root hoặc mã băm định danh: %v", err)
 	}
 	if n := st.tx.puts + st.tx.dels + st.tx.privPuts + st.tx.setEvents; n != 0 {
 		t.Errorf("giao dịch bị từ chối vẫn thử ghi %d lần (%v)", n, err)
@@ -855,7 +861,9 @@ func TestDN02RejectedCallsAttemptNoWrite(t *testing.T) {
 	if st.tx.puts == 0 || st.tx.privPuts == 0 || st.tx.setEvents == 0 {
 		t.Fatalf("đối chứng: lời gọi được chấp nhận phải có ghi: %+v", st.tx)
 	}
-	own, foreign, fresh := imageOf("ref own"), imageOf("ref foreign"), imageOf("ref fresh")
+	// fresh < own < foreign: ref của tập khác đứng CUỐI, để ca "ref cuối" đúng như tên sau khi sắp.
+	ordered := sorted(imageOf("ref own"), imageOf("ref foreign"), imageOf("ref fresh"))
+	fresh, own, foreign := ordered[0], ordered[1], ordered[2]
 	locked := recordBallots(t, st, c, "locked", 1)
 	must(t, c.RegisterExpectedBallots(officer, sid("a"), refsArg(own)))
 	must(t, c.RegisterExpectedBallots(officer, sid("b"), refsArg(foreign)))
@@ -1539,6 +1547,10 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	openRec := storedSet(st, sid("S-open"))
 	legacyBatch(t, st, bid("L"), sid("S-gone"), []string{imageOf("lô mồ côi")})
 
+	ghost := imageOf("chưa ghi")
+	must(t, c.RegisterExpectedBallots(registrar, sid("S-ghost"), refsArg(ghost)))
+	ghostRoot := rootOf(t, ghost)
+
 	// Mỗi phiếu dưới đây sai ở đúng một chỗ và mang transient của chính nó.
 	bad := func(edit func(*ballot)) ballot {
 		x := baseBallot()
@@ -1566,7 +1578,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 		"CommitBatch":                 {{bid("b"), sid("S"), "[]"}, {bid("L"), sid("S"), "x"}, {"", "", ""}},
 		"GetBallotCommit":             {{b.commitment()}, {"x"}},
 		"ListUnbatchedRefs":           {{sid("S")}, {sid("S-open")}, {sid("không có")}, {"x"}},
-		"LockExpectedSet":             {{sid("S-open"), "0", "x"}, {sid("S-open"), strconv.Itoa(openRec.Count), openRec.Root}, {sid("S"), "1", "x"}, {sid("không có"), "1", "x"}, {"x", "1", "x"}},
+		"LockExpectedSet":             {{sid("S-open"), "0", "x"}, {sid("S-open"), strconv.Itoa(openRec.Count), openRec.Root}, {sid("S"), "1", "x"}, {sid("không có"), "1", "x"}, {"x", "1", "x"}, {sid("S-ghost"), "1", ghostRoot}},
 		"ProposeSupersedeExpectedSet": {{sid("S"), sid("S2"), refsArg(imageOf("mới")), "lý do"}, {sid("S"), sid("S-open"), "[]", ""}},
 		"RecordBallot":                {{spare.pseudoID, spare.commitment()}},
 		"RecordModelAnchor":           {{testImageSHA, testImageSHA}, {"x", "x"}},
@@ -1629,7 +1641,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 		"conf phải là số", "commit không khớp", "pseudoID đã được dùng", "ảnh khai báo đã được ghi",
 		"không có commit", "không đọc được private data", "setID không đúng dạng", "refs phải là danh sách JSON", "số refs phải từ 1 đến",
 		"không ở trạng thái PROPOSED", "không ở trạng thái LOCKED hoặc CLOSED", "tập đã tồn tại", "đã thuộc một tập khác", "không có tập",
-		"count hoặc root không khớp", "không được trùng người đăng ký", "không có lô",
+		"count hoặc root không khớp", "không được trùng người đăng ký", "không có lô", "refs phải tăng dần", "chưa có ballotcommit",
 	} {
 		if !strings.Contains(strings.Join(texts, "\n"), reason) {
 			t.Errorf("chưa đi qua nhánh lỗi %q", reason)
@@ -1707,6 +1719,18 @@ func b02Locked(t *testing.T, n int) (st *txState, c *testCC, officer *contractap
 	return st, c, officer, setupLockedSet(t, st, c, sid("S"), n)
 }
 
+// wantEvent: nội dung đầy đủ của sự kiện cuối cùng (trừ giờ); reason rỗng.
+func wantEvent(t *testing.T, st *txState, action, object, msp, role string) {
+	t.Helper()
+	var got map[string]string
+	must(t, json.Unmarshal(st.events[len(st.events)-1].Payload, &got))
+	want := map[string]string{"action": action, "object": object, "actorMsp": msp, "actorRole": role, "reason": "",
+		"ts": got["ts"], "txId": "tx" + strconv.Itoa(st.txCounter)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sự kiện: %v", got)
+	}
+}
+
 func wantVerification(t *testing.T, st *txState, c *testCC, setID, status string, verified bool) {
 	t.Helper()
 	got, err := c.verifySet(ctxAs(st, mspCommission, ""), setID)
@@ -1731,8 +1755,17 @@ func TestB0201SeveralDisjointBatches(t *testing.T) {
 		ids := [2]string{bid("B1"), bid("B2")}
 		before := string(st.state["expectedset:"+sid("S")])
 		for n, i := range order {
-			events := len(st.events)
+			events, others := len(st.events), ledgerCopy(st)[0].(map[string]string)
 			must(t, c.batch(officer, ids[i], sid("S"), refsArg(parts[i]...)))
+			now := ledgerCopy(st)[0].(map[string]string)
+			delete(now, "batch:"+ids[i])
+			for _, ref := range parts[i] {
+				delete(now, "refbatch:"+ref)
+			}
+			if !reflect.DeepEqual(now, others) {
+				t.Error("lô chỉ được thêm batch: và refbatch: của chính nó")
+			}
+			wantEvent(t, st, "CommitBatch", "batch:"+ids[i], mspCountingBoard, roleCountingOfficer)
 			if len(st.events) != events+1 || st.events[events].Name != "ballot.audit.CommitBatch" {
 				t.Fatalf("phải có đúng một sự kiện cho mỗi lô: %v", st.events[events:])
 			}
@@ -1856,6 +1889,16 @@ func TestB0204NoOverlapNoFreeChoice(t *testing.T) {
 	for _, refs := range [][]string{{outside}, sorted(r[5], outside)} {
 		mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("S"), refsArg(refs...)) })
 	}
+	// Ref mới đứng trước một ref đã dùng: kiểm tra trùng phải xét mọi ref, không chỉ ref đầu.
+	mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("S"), refsArg(r[0], r[1])) })
+	// Bắt đầu ở ref cuối của tập bốn ref và chạy quá cuối tập.
+	four := setupLockedSet(t, st, c, sid("four"), 4)
+	err := mustReject(t, st, func() error {
+		return c.batch(officer, bid("x"), sid("four"), refsArg(four[3], strings.Repeat("f", 64)))
+	})
+	if !strings.Contains(err.Error(), "không thuộc tập") {
+		t.Errorf("lỗi: %v", err)
+	}
 	must(t, c.batch(officer, bid("B2"), sid("S"), refsArg(r[0])))
 	must(t, c.batch(officer, bid("B3"), sid("S"), refsArg(r[3:]...)))
 	wantUnbatched(t, st, c, sid("S"))
@@ -1900,7 +1943,15 @@ func TestB0205LockOfExactSnapshot(t *testing.T) {
 		t.Fatal("tập phải còn PROPOSED")
 	}
 	before, events := storedSet(st, sid("S")), len(st.events)
+	others := ledgerCopy(st)[0].(map[string]string)
 	must(t, lock("sup", 3, root)())
+	wantEvent(t, st, "LockExpectedSet", "expectedset:"+sid("S"), mspSupervisor, roleSupervisor)
+	now := ledgerCopy(st)[0].(map[string]string)
+	delete(others, "expectedset:"+sid("S"))
+	delete(now, "expectedset:"+sid("S"))
+	if !reflect.DeepEqual(now, others) {
+		t.Error("khóa tập không được đổi khóa khác, kể cả refowner")
+	}
 	want := before
 	want.Status, want.ApproverHash, want.ApprovalTxID = setLocked, hashOf("sup"), "tx"+strconv.Itoa(st.txCounter)
 	if got := storedSet(st, sid("S")); !reflect.DeepEqual(got, want) {
@@ -1917,6 +1968,10 @@ func TestB0206BatchRefsMustBeInLockedSetAndRecorded(t *testing.T) {
 	outside := recordBallots(t, st, c, "ngoài", 1)[0]
 	for _, refs := range []string{refsArg(outside), "[]", "null"} {
 		mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("S"), refs) })
+	}
+	notMember := mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("S"), refsArg(outside)) })
+	if !strings.Contains(notMember.Error(), "không thuộc tập") {
+		t.Errorf("lỗi: %v", notMember)
 	}
 	delete(st.state, "ballotcommit:"+r[1]) // ghi thẳng: khóa hợp lệ không thể tạo ra tập như thế này
 	err := mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("S"), refsArg(r...)) })
@@ -1972,6 +2027,7 @@ func TestB0209RejectionBeforeLock(t *testing.T) {
 	want := ledgerCopy(st)[0].(map[string]string)
 	rec, events := storedSet(st, sid("S")), len(st.events)
 	must(t, c.reject(supervisor, sid("S")))
+	wantEvent(t, st, "RejectExpectedSet", "expectedset:"+sid("S"), mspSupervisor, roleSupervisor)
 	rec.Status = setRejected
 	if got := storedSet(st, sid("S")); !reflect.DeepEqual(got, rec) {
 		t.Errorf("chỉ status được đổi: %+v", got)
@@ -2384,6 +2440,7 @@ func TestB0218Registration(t *testing.T) {
 			}
 			events := len(st.events)
 			must(t, register())
+			wantEvent(t, st, "RegisterExpectedBallots", "expectedset:"+sid("S"), mspCountingBoard, roleCountingOfficer)
 			want := ExpectedSetRecord{SetID: sid("S"), Refs: r, Count: 3, Root: rootOf(t, r...), Status: setProposed, RecorderHash: hashOf(who.id)}
 			if got := storedSet(st, sid("S")); !reflect.DeepEqual(got, want) {
 				t.Errorf("bản ghi: %+v", got)
