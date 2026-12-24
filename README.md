@@ -153,12 +153,11 @@ Image này chỉ chạy pipeline AI, không chạy Fabric:
 
 ```bash
 docker build -t ballot-ai .
-mkdir -p results models
-docker run --rm -v "$PWD/results:/app/modules/ballot-validation-ai/results" \
-                -v "$PWD/models:/app/modules/ballot-validation-ai/models" ballot-ai
+mkdir -p ../electoral-local
+docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Dockerfile chưa được build kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5).
+Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này.
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -324,10 +323,11 @@ Container này chỉ chạy pipeline Python:
 
 ```bash
 docker build -t ballot-ai .
-mkdir -p results models
-docker run --rm -v "$PWD/results:/app/modules/ballot-validation-ai/results" \
-                -v "$PWD/models:/app/modules/ballot-validation-ai/models" ballot-ai
+mkdir -p ../electoral-local
+docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
+
+Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này.
 
 ## 4. Giới hạn
 

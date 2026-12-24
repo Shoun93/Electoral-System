@@ -52,5 +52,5 @@ peer lifecycle chaincode commit -o localhost:7050 --ordererTLSHostnameOverride o
   --peerAddresses localhost:7051 --tlsRootCertFiles "$FABRIC_SAMPLES/test-network/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt" \
   --peerAddresses localhost:9051 --tlsRootCertFiles "$FABRIC_SAMPLES/test-network/organizations/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt"
 
-echo "Đã commit chaincode $CC. Ví dụ ghi một phiếu (cần đủ 2/3 tổ chức endorse):"
-echo "  peer chaincode invoke ... -c '{\"Args\":[\"RecordBallot\",\"ballot_0001.png\",\"valid\",\"0.98\",\"<sha256>\"]}' ..."
+echo "Đã commit chaincode $CC. RecordBallot chỉ nhận 2 đối số công khai: pseudoID và commit; mọi dữ liệu phiếu khác gửi qua transient."
+echo "Client chỉ được xin endorsement ở peer của Org2 và Org3. Xem modules/blockchain-ledger/README.md."

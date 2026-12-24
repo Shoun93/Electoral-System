@@ -71,7 +71,7 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
 ## Chạy (khi có môi trường Docker)
 
 ```bash
-cd modules/ballot-validation-ai && python main.py         # đang khóa; khi mở khóa tạo results/runs/<run_id>/fabric_batch.json
+cd modules/ballot-validation-ai && python main.py         # đang khóa; khi mở khóa tạo electoral-local/results/runs/<run_id>/fabric_batch.json
 cd ../blockchain-ledger/chaincode/ballot && go test ./...    # kiểm thử chaincode và Merkle
 FABRIC_SAMPLES=~/fabric-samples ../../network/deploy.sh    # cần mạng 3 tổ chức đã lên
 ```
@@ -85,10 +85,11 @@ Pipeline (Python) chạy trong container:
 ```bash
 # từ thư mục gốc repo electoral-system
 docker build -t ballot-ai .
-mkdir -p results models
-docker run --rm -v "$PWD/results:/app/modules/ballot-validation-ai/results" \
-                -v "$PWD/models:/app/modules/ballot-validation-ai/models" ballot-ai
+mkdir -p ../electoral-local
+docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
+
+Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](../ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này.
 
 Mạng Fabric dùng `test-network` của fabric-samples (cần Docker, Go và Fabric binary):
 
