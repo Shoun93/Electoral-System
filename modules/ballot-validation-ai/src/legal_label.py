@@ -56,7 +56,7 @@ def assign_legal_label(morphological_label, provenance="morphological_label"):
     # Hạ tầng đã sẵn sàng để ánh xạ, nhưng NỘI DUNG ánh xạ (label hình thái nào -> legal_label
     # nào) là quyết định pháp lý, chưa được PM cung cấp trong phạm vi Phase 1 (BA v15 §14 item 4).
     # Vì vậy vẫn trả UNRESOLVED có chú thích rõ, không tự suy diễn ánh xạ.
-    return LegalLabelAssignment(LEGAL_UNRESOLVED, handbook_version(), True,
+    return LegalLabelAssignment(LEGAL_UNRESOLVED, handbook_version(), False,
                                  provenance + ":mapping_not_specified_by_handbook")
 
 

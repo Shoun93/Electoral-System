@@ -3,7 +3,7 @@
 Phạm vi hiện tại (EXECUTION ORDER §6): chỉ cài đặt detector KHÁCH QUAN, có thể tính toán
 được mà KHÔNG cần diễn giải pháp lý: R10 (chất lượng ảnh) và R03 (đếm ô được đánh dấu so
 với max_candidates cấu hình). R04-R08 là khung giao diện (interface) cho CV/luật tương lai,
-R09 là chỉ-kích-hoạt-thủ-công (chaincode, không nằm trong module này), R01/R02 ngoài phạm vi
+R09 là chỉ-kích-hoạt-thủ-công, chưa cài đặt (xem RULE_STATUS, RULE_OWNER), R01/R02 ngoài phạm vi
 (Document Validation Module, cần ảnh/khuôn mẫu đầy đủ trang, BA v15 xác nhận chưa có).
 
 Mọi ngưỡng đều lấy từ config (configs/config.yaml, mục reason_codes), KHÔNG hard-code, và
@@ -21,7 +21,20 @@ REVIEW_REQUIRED = "REVIEW_REQUIRED"
 PASS = "PASS"
 FLAGGED = "FLAGGED"
 
-RULE_VERSION = "reason_codes_v1"  # tăng khi thay đổi công thức/ngưỡng mặc định
+RULE_VERSION = "reason_codes_v2"  # tăng khi thay đổi công thức/ngưỡng mặc định/output
+
+# Nguồn duy nhất cho trạng thái cài đặt của từng luật.
+RULE_STATUS = {
+    "R03": "IMPLEMENTED_PENDING_VERIFICATION",
+    "R04": "NOT_IMPLEMENTED",
+    "R05": "NOT_IMPLEMENTED",
+    "R06": "NOT_IMPLEMENTED",
+    "R07": "NOT_IMPLEMENTED",
+    "R08": "NOT_IMPLEMENTED",
+    "R09": "NOT_IMPLEMENTED",
+    "R10": "IMPLEMENTED_PENDING_VERIFICATION",
+}
+RULE_OWNER = {"R09": "UNRESOLVED"}  # [CẦN PM XÁC NHẬN]
 
 
 @dataclass
@@ -29,7 +42,7 @@ class DetectionResult:
     """Standard result schema (EXECUTION ORDER §6)."""
     ballot_ref: str
     reason_code: str              # "R03", "R10", ...
-    detection_method: str         # "rule", "manual_trigger", ... (CV/legal_label khi dùng)
+    detection_method: str         # "rule", "not_implemented", "manual_trigger", ... (CV/legal_label khi dùng)
     confidence: float | None      # None nếu luật nhị phân không có xác suất
     evidence_ref: str             # vd đường dẫn ảnh/feature đã lưu, để tái lập
     review_status: str            # PASS | FLAGGED | REVIEW_REQUIRED
@@ -37,6 +50,7 @@ class DetectionResult:
     created_at: str
     decision_actor: str = "system:reason_codes"
     detail: dict = field(default_factory=dict)
+    implementation_status: str = "NOT_IMPLEMENTED"  # mặc định an toàn
 
 
 def _now_iso():
@@ -83,6 +97,7 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
         ballot_ref=ballot_ref, reason_code="R10", detection_method="rule",
         confidence=None, evidence_ref=evidence_ref, review_status=status,
         rule_version=RULE_VERSION, created_at=_now_iso(), detail=detail,
+        implementation_status=RULE_STATUS["R10"],
     )
 
 
@@ -112,8 +127,9 @@ def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
 
     return DetectionResult(
         ballot_ref=ballot_ref, reason_code="R03", detection_method="rule",
-        confidence=(float(arr.max()) if len(arr) else None), evidence_ref=evidence_ref,
+        confidence=None, evidence_ref=evidence_ref,
         review_status=status, rule_version=RULE_VERSION, created_at=_now_iso(), detail=detail,
+        implementation_status=RULE_STATUS["R03"],
     )
 
 
@@ -122,10 +138,11 @@ def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
 # chưa duyệt thiết kế. Giữ cùng result schema để pipeline/audit xử lý đồng nhất.
 def _not_yet_designed(ballot_ref, reason_code, evidence_ref=""):
     return DetectionResult(
-        ballot_ref=ballot_ref, reason_code=reason_code, detection_method="rule",
+        ballot_ref=ballot_ref, reason_code=reason_code, detection_method="not_implemented",
         confidence=None, evidence_ref=evidence_ref, review_status=REVIEW_REQUIRED,
         rule_version=RULE_VERSION, created_at=_now_iso(),
         detail={"status_reason": "DETECTOR_NOT_YET_DESIGNED_PM_CV_INPUT_REQUIRED"},
+        implementation_status=RULE_STATUS[reason_code],
     )
 
 
