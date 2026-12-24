@@ -61,6 +61,8 @@ CASES = {
                   ((stray_cnn, "_fit"), (stray_cnn, "predict"), (stray_cnn, "StrayNet"), (stray_cnn.np, "zeros"))),
     "train_c45": (lambda: train_c45.train_c45(F, Y, F, Y, save=False),
                   ((train_c45, "C45Classifier"), (train_c45.json, "dump"))),
+    "oof_c45": (lambda: decision.oof_c45(F, Y, Y, {"min_leaf": 3, "cf": 0.25}, k=2),
+                ((decision, "C45Classifier"), (decision, "_validate_group_folds"), (decision.np, "zeros"))),
     "train_baselines": (lambda: baselines.train_baselines(F, Y),
                         ((baselines, "DummyClassifier"), (baselines, "GaussianNB"),
                          (baselines, "KNeighborsClassifier"), (baselines, "StandardScaler"),
