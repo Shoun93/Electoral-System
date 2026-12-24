@@ -4,3 +4,10 @@
 modules/ballot-validation-ai/data
 modules/ballot-validation-ai/models
 modules/ballot-validation-ai/results
+.env*
+**/*.key*
+**/*.pem
+**/*SECRET*
+**/*.enc
+**/organizations
+electoral-local

@@ -42,3 +42,7 @@ ballot_salts_SECRET_LOCAL_ONLY.enc
 
 # Chaincode package produced by network/deploy.sh
 ballot.tar.gz
+
+# Encrypted stores and Fabric wallets
+*.enc
+wallet/
