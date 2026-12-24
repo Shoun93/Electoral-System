@@ -16,7 +16,6 @@ import unittest
 from unittest import mock
 
 import cv2
-import joblib
 import numpy as np
 import torch
 
@@ -28,7 +27,7 @@ import predict          # noqa: E402
 
 LABELS = predict.CFG["labels"]
 TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "tau_stray": 0.5}
-MODEL_FILES = ("hybrid_c45.joblib", "mark_cnn.pt", "stray_cnn.pt")
+MODEL_FILES = ("hybrid_c45.json", "mark_cnn.pt", "stray_cnn.pt")
 # Từ và cụm từ kết luận bị cấm trong mọi đầu ra (A-AC-03a). So sánh không phân biệt hoa thường.
 VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid|không có lỗi|cho phép|sai vị trí"
 VERDICT_WORDS = r"(?<!\w)(CÓ|KHÔNG)(?!\w)|:\s*(Có|Không)\s*(\n|$)"
@@ -44,6 +43,12 @@ def set_marker():
 class Payload:
     def __reduce__(self):
         return set_marker, ()
+
+
+def c45_dict(run_id):
+    """Cây một lá; tên đặc trưng mang run_id để biết mô hình của run nào được nạp."""
+    return {"max_depth": 0, "min_leaf": 1, "cf": 0.25, "feature_names": [run_id], "class_names": list(LABELS),
+            "tree": {"counts": [1, 0, 0, 0, 0], "n": 1, "pred": 0}}
 
 
 class FakeC45:
@@ -239,14 +244,15 @@ class TestVerdictSeparation(TempDirCase):
 
 class TestModelIntegrity(TempDirCase):
     def make_run(self, run_id="run-1"):
-        """Run giả đã hoàn tất: ba mô hình nạp được, metrics.json và manifest.json khớp hash."""
+        """Run giả đã hoàn tất: ba mô hình nạp được, thresholds.json và manifest.json khớp hash."""
         run = os.path.join(self.results, "runs", run_id)
         os.makedirs(os.path.join(run, "models"))
-        joblib.dump({"run": run_id}, self.path(run, "hybrid_c45.joblib"))
+        with open(self.path(run, "hybrid_c45.json"), "w", encoding="utf-8") as f:
+            json.dump(c45_dict(run_id), f)
         torch.save([predict.MarkCNN().state_dict()], self.path(run, "mark_cnn.pt"))
         torch.save([predict.StrayNet().state_dict()], self.path(run, "stray_cnn.pt"))
-        with open(os.path.join(run, "metrics.json"), "w", encoding="utf-8") as f:
-            json.dump({"hybrid_selective_observed_test": TH}, f)
+        with open(os.path.join(run, "thresholds.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(TH, threshold_source="OOF_TRAIN_ONLY"), f)
         self.write_manifest(run)
         with open(os.path.join(self.results, "latest_run.txt"), "w", encoding="utf-8") as f:
             f.write(run_id)
@@ -258,6 +264,7 @@ class TestModelIntegrity(TempDirCase):
 
     def write_manifest(self, run, **changes):
         artifacts = {f"models/{n}": predict.mf.file_sha256(self.path(run, n)) for n in MODEL_FILES}
+        artifacts["thresholds.json"] = predict.mf.file_sha256(os.path.join(run, "thresholds.json"))
         with open(os.path.join(run, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump({"artifacts": artifacts, **changes}, f)
 
@@ -270,16 +277,16 @@ class TestModelIntegrity(TempDirCase):
             json.dump(m, f)
 
     def assert_refused_before_load(self, message="(?i)manifest"):
-        with mock.patch.object(joblib, "load") as jl, mock.patch.object(torch, "load") as tl:
+        with mock.patch.object(predict.C45Classifier, "from_dict") as c45, mock.patch.object(torch, "load") as tl:
             with self.assertRaisesRegex(SystemExit, message):
                 predict.load_models()
-        jl.assert_not_called()
+        c45.assert_not_called()
         tl.assert_not_called()
 
     def test_matching_run_loads(self):
         self.make_run()
         c45, (marks, strays), th = predict.load_models()
-        self.assertEqual((c45, len(marks), len(strays), th), ({"run": "run-1"}, 1, 1, TH))
+        self.assertEqual((c45.to_dict(), len(marks), len(strays), th), (c45_dict("run-1"), 1, 1, TH))
 
     def test_t_fc_08_changed_byte_in_any_model(self):
         for i, name in enumerate(MODEL_FILES):
@@ -325,7 +332,7 @@ class TestModelIntegrity(TempDirCase):
 
     def test_t_mod_02_joblib_hash_mismatch(self):
         run = self.make_run()
-        self.edit_manifest(run, lambda m: m["artifacts"].update({"models/hybrid_c45.joblib": "0" * 64}))
+        self.edit_manifest(run, lambda m: m["artifacts"].update({"models/hybrid_c45.json": "0" * 64}))
         self.assert_refused_before_load()
 
     def test_t_mod_03_missing_entry_block_or_manifest(self):

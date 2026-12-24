@@ -107,8 +107,8 @@ class FakeRunCase(PipelineCase):
     @staticmethod
     def fake_train(*args, model_dir=None, **kwargs):
         if model_dir:
-            with open(os.path.join(model_dir, "hybrid_c45.joblib"), "wb") as f:
-                f.write(b"model")
+            with open(os.path.join(model_dir, "hybrid_c45.json"), "wb") as f:
+                f.write(b"{}")
         return FakeModel()
 
     def run_main(self):

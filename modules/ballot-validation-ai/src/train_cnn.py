@@ -55,11 +55,11 @@ def _to_tensor(X):
     return torch.as_tensor(X, dtype=torch.float32).unsqueeze(1)
 
 
-def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None):
+def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
     _require_oof_authorized()
     hp = dict(CFG["cnn"], **(cfg or {}))
     K = len(CFG["labels"])
-    torch.manual_seed(42)
+    torch.manual_seed(seed)
     model = BallotCNN(K, size=X_tr.shape[1]).to(DEVICE)
     opt = torch.optim.Adam(model.parameters(), lr=hp["lr"])
     loss_fn = nn.CrossEntropyLoss()
@@ -93,7 +93,7 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None):
             best = acc
             torch.save(model.state_dict(), save_path)
 
-    model.load_state_dict(torch.load(save_path, map_location=DEVICE))
+    model.load_state_dict(torch.load(save_path, map_location=DEVICE, weights_only=True))
     print(f"✅ Best val_acc = {best:.4f} → {save_path}")
     model.eval()
     return model
@@ -114,7 +114,7 @@ def predict_cnn(model, X, batch_size=64):
 def load_cnn(path=None):
     path = abspath(path or CFG["cnn"]["save_path"])
     model = BallotCNN(len(CFG["labels"])).to(DEVICE)
-    model.load_state_dict(torch.load(path, map_location=DEVICE))
+    model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
     model.eval()
     return model
 

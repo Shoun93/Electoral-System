@@ -19,8 +19,10 @@ Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô �
 """
 import argparse
 import csv
+import hashlib
 import io
 import json
+import math
 import os
 import secrets
 import sys
@@ -29,13 +31,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "src"))
 
 import cv2
-import joblib
 import numpy as np
 import torch
 
 from config import CFG, abspath
 from preprocess import binarize_fullres, crop_boxes
-from feature_c45 import extract_features
+from c45 import C45Classifier
+from feature_c45 import extract_features, hybrid_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
 from stray_cnn import StrayNet, maxpool_input, predict_ensemble
 import manifest as mf
@@ -74,47 +76,53 @@ def default_layout():
             "extra_zone": [NAME_X, boxes[-1][3] + 25, IMG_W - 40, boxes[-1][3] + 60]}
 
 
-def hybrid_features(F, p_marks):
-    cnn = np.stack([(p_marks > 0.5).sum(1), p_marks.mean(1), p_marks.max(1)], axis=1)
-    return np.hstack([F, cnn]).astype(np.float64)
-
-
 def load_models():
     """Mô hình và ngưỡng lấy từ cùng một run hoàn tất gần nhất."""
     try:
         run_dir = mf.latest_run_dir(abspath(CFG["results_dir"]))
     except OSError as e:
         sys.exit(f"Chưa có run hoàn tất ({e}). Chạy main.py trước.")
-    c45_path, mark_path, stray_path = (os.path.join(run_dir, "models", n)
-                                       for n in ("hybrid_c45.joblib", "mark_cnn.pt", "stray_cnn.pt"))
-    for p in (c45_path, mark_path, stray_path):
-        if not os.path.exists(p):
-            sys.exit(f"Thiếu {p}. Chạy main.py trước.")
-    _check_model_hashes(run_dir, (c45_path, mark_path, stray_path))
-    th = load_thresholds(os.path.join(run_dir, "metrics.json"))
-    return joblib.load(c45_path), (_load_ensemble(MarkCNN, mark_path), _load_ensemble(StrayNet, stray_path)), th
+    names = ("models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "thresholds.json")
+    c45_path, mark_path, stray_path, th_path = (os.path.join(run_dir, n) for n in names)
+    c45_data, mark_data, stray_data, th_data = _read_verified(run_dir, names)
+    th = load_thresholds(th_data, th_path)
+    try:
+        c45 = C45Classifier.from_dict(json.loads(c45_data))
+    except (ValueError, RecursionError) as e:
+        sys.exit(f"Không đọc được mô hình C4.5 từ {c45_path} ({type(e).__name__}). Chạy main.py trước.")
+    if c45.class_names_ != CFG["labels"]:
+        sys.exit(f"{c45_path} có danh sách nhãn khác cấu hình. Chạy main.py trước.")
+    return c45, (_load_ensemble(MarkCNN, mark_data, mark_path), _load_ensemble(StrayNet, stray_data, stray_path)), th
 
 
-def _check_model_hashes(run_dir, paths):
-    """Đối chiếu SHA-256 của mọi mô hình với manifest cùng run TRƯỚC khi nạp file đầu tiên (A-009).
+def _read_verified(run_dir, names):
+    """Đọc mỗi file đúng một lần và đối chiếu mọi SHA-256 với manifest cùng run TRƯỚC khi nạp (A-009).
 
-    Chỉ giảm thiểu, không loại bỏ A-009: joblib vẫn unpickle file khớp hash, người sửa được cả manifest
-    vẫn qua được, file bị tráo giữa lúc băm và lúc nạp không bị phát hiện, và metrics.json (chứa ngưỡng)
-    không được kiểm tra."""
+    Trả về chính các byte đã băm, nên file bị tráo sau đó không có tác dụng.
+    Giới hạn: người sửa được cả manifest.json vẫn qua được."""
+    for name in names:
+        if not os.path.exists(os.path.join(run_dir, name)):
+            sys.exit(f"Thiếu {os.path.join(run_dir, name)}. Chạy main.py trước.")
     try:
         with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
             artifacts = json.load(f)["artifacts"]
-        expected = [artifacts[f"models/{os.path.basename(p)}"] for p in paths]
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        sys.exit(f"Không đọc được hash mô hình từ manifest của {run_dir} ({e!r}). Không nạp mô hình nào.")
-    for p, digest in zip(paths, expected):
-        if mf.file_sha256(p) != digest:
-            sys.exit(f"{p} không khớp SHA-256 trong manifest. Không nạp mô hình nào.")
+        expected = [artifacts[name] for name in names]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
+        sys.exit(f"Không đọc được hash mô hình từ manifest của {run_dir} ({type(e).__name__}). Không nạp mô hình nào.")
+    blobs = []
+    for name, digest in zip(names, expected):
+        path = os.path.join(run_dir, name)
+        with open(path, "rb") as f:
+            data = f.read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            sys.exit(f"{path} không khớp SHA-256 trong manifest. Không nạp mô hình nào.")
+        blobs.append(data)
+    return blobs
 
 
-def _load_ensemble(cls, path):
+def _load_ensemble(cls, data, path):
     models = []
-    for state in torch.load(path, map_location=DEVICE, weights_only=True):
+    for state in torch.load(io.BytesIO(data), map_location=DEVICE, weights_only=True):
         model = cls()
         model.load_state_dict(state)
         models.append(model.to(DEVICE if cls is MarkCNN else "cpu").eval())
@@ -123,14 +131,18 @@ def _load_ensemble(cls, path):
     return models
 
 
-def load_thresholds(path):
-    """Thiếu ngưỡng thì dừng: mặc định 0 sẽ tự động phân loại mọi phiếu."""
+def load_thresholds(data, path):
+    """Thiếu ngưỡng thì dừng: mặc định 0 sẽ tự động phân loại mọi phiếu. Chỉ nhận ngưỡng chọn trên OOF Train."""
     try:
-        with open(path, encoding="utf-8") as f:
-            sel = json.load(f)["hybrid_selective_observed_test"]
-        return {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray")}
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        sys.exit(f"Không đọc được ngưỡng PENDING_REVIEW từ {path} ({e!r}). Chạy main.py trước.")
+        content = json.loads(data)
+        th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray")}
+        if content["threshold_source"] != "OOF_TRAIN_ONLY" \
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
+                or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45", "tau_stray")) or th["leaf_min_n"] < 0:
+            raise ValueError
+        return th
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
+        sys.exit(f"Không đọc được ngưỡng PENDING_REVIEW từ {path} ({type(e).__name__}). Chạy main.py trước.")
 
 
 def explain(label, marked, left_ink, extra_ink):

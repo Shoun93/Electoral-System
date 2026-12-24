@@ -31,7 +31,8 @@ SHAREABLE, AUDIT_RESTRICTED, LOCAL_SECRET = "SHAREABLE", "AUDIT_RESTRICTED", "LO
 # Mọi file mà pipeline và predict.py tạo ra, theo vị trí. Mỗi * khớp đúng một cấp thư mục.
 ARTIFACT_CLASSES = {
     "run": {"fabric_batch.json": SHAREABLE, "hashchain.json": AUDIT_RESTRICTED, "metrics.json": AUDIT_RESTRICTED,
-            "manifest.json": AUDIT_RESTRICTED, "models/*": AUDIT_RESTRICTED, "predictions.csv": LOCAL_SECRET,
+            "manifest.json": AUDIT_RESTRICTED, "thresholds.json": AUDIT_RESTRICTED,
+            "models/*": AUDIT_RESTRICTED, "predictions.csv": LOCAL_SECRET,
             "oof_predictions.csv": LOCAL_SECRET, "log.txt": LOCAL_SECRET, "detections.jsonl": LOCAL_SECRET},
     "results": {"metrics_log.json": AUDIT_RESTRICTED, "TEST_OBSERVED.json": AUDIT_RESTRICTED,
                 "latest_run.txt": AUDIT_RESTRICTED, "cache/*": LOCAL_SECRET, "annotated/*.png": LOCAL_SECRET},

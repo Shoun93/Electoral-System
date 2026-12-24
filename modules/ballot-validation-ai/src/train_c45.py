@@ -2,9 +2,9 @@
 HUẤN LUYỆN C4.5 trên 8 đặc trưng cấu trúc (src/c45.py).
 Chỉ huấn luyện trên tập train; validation dùng để báo cáo.
 """
+import json
 import os
 
-import joblib
 import numpy as np
 from sklearn.metrics import classification_report
 
@@ -26,8 +26,11 @@ def train_c45(F_tr, y_tr, F_va, y_va, feature_names=None, save=True, tag="c45_mo
     print(classification_report(y_va, clf.predict(F_va), labels=range(len(CFG["labels"])),
                                 target_names=CFG["labels"], zero_division=0))
     if save:
-        path = os.path.join(model_dir or abspath(CFG["models_dir"]), f"{tag}.joblib")
+        data = clf.to_dict()
+        C45Classifier.from_dict(data)       # không ghi mô hình mà predict.py sẽ từ chối
+        path = os.path.join(model_dir or abspath(CFG["models_dir"]), f"{tag}.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        joblib.dump(clf, path)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
         print(f"✅ Đã lưu {path}")
     return clf

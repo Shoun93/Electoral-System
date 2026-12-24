@@ -44,6 +44,8 @@ def log_run(metrics, path):
 
 
 def check_drift(path, key="hybrid_acc", tol=0.05):
+    if "observed_test" in key.lower():      # lời khuyên từ số liệu Test là dùng Test để chọn (OD-16)
+        raise ValueError("check_drift không nhận chỉ số của Observed Test")
     runs = read_registry(path)
     past = [r[key] for r in runs[:-1] if key in r]   # lần chạy cũ có thể chưa ghi chỉ số này
     if not past or key not in runs[-1]:

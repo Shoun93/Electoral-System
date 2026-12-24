@@ -14,7 +14,7 @@ from preprocess import dataset_key, load_dataset, split_train_val
 from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from baselines import train_baselines
 from train_c45 import train_c45
-from train_cnn import train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
+from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
 from stray_cnn import load_inputs, oof_stray, predict_ensemble, stray_threshold
 from evaluate import invalid_to_valid_report, summarize
 from decision import (PolicyNotApprovedError, confidences, feasible, grid_search, is_pending, oof_c45,
@@ -28,17 +28,11 @@ import privacy
 import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
-from feature_c45 import FEATURE_NAMES
+from feature_c45 import HYBRID_NAMES, hybrid_features
 from legal_label import assign_legal_label
 from reason_codes import RULE_OWNER, RULE_STATUS, ballot_detections
 
-HYBRID_NAMES = FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"]
 LIBS = ["numpy", "scipy", "scikit-learn", "torch", "opencv-python", "opencv-python-headless", "joblib", "PyYAML"]
-
-def hybrid_features(F, p_marks):
-    p_marks = np.asarray(p_marks)
-    cnn_feats = np.stack([(p_marks > 0.5).sum(1), p_marks.mean(1), p_marks.max(1)], axis=1)
-    return np.hstack([F, cnn_feats]).astype(np.float64)
 
 def _require_pipeline_authorization():
     decision = CFG.get("decision", {})
@@ -152,13 +146,29 @@ def _private_tmp(run_dir):
                 os.environ[name] = value
         shutil.rmtree(path, ignore_errors=True)
 
+@contextlib.contextmanager
+def _deterministic():
+    """Bật thuật toán tất định của torch trong một run, rồi trả lại trạng thái cũ."""
+    name = "CUBLAS_WORKSPACE_CONFIG"
+    old_env = os.environ.get(name)
+    old_mode, old_warn = torch.are_deterministic_algorithms_enabled(), torch.is_deterministic_algorithms_warn_only_enabled()
+    os.environ.setdefault(name, ":4096:8")
+    try:
+        torch.use_deterministic_algorithms(True)
+        yield
+    finally:
+        torch.use_deterministic_algorithms(old_mode, warn_only=old_warn)
+        if old_env is None:
+            os.environ.pop(name, None)
+
 def main():
     _require_pipeline_authorization()
     with _private_umask():
         results_dir = _preflight()
+        mf.check_registry_anchor(results_dir)       # trước khi ghi bất cứ thứ gì của run này
         run_id = mf.new_run_id()
         run_dir = mf.create_run_dir(results_dir, run_id)
-        with _private_tmp(run_dir), mf.tee_log(os.path.join(run_dir, "log.txt")):
+        with _private_tmp(run_dir), mf.tee_log(os.path.join(run_dir, "log.txt")), _deterministic():
             print(f"[run] {run_id} → {run_dir}\n[run] {privacy.EVALUATION_LABEL}")
             _run(run_id, run_dir, results_dir)
 
@@ -170,10 +180,9 @@ def _run(run_id, run_dir, results_dir):
     cache_dir = os.path.join(results_dir, "cache")
     os.makedirs(models_dir)
     started = _utc()
-    registry_before = mf.read_test_registry(results_dir)
     git = mf.git_info()
     # A-016, OD-12: đăng ký lượt đọc Test trước khi đọc dữ liệu, nên run lỗi vẫn để lại dấu vết.
-    mf.register_test_read(results_dir, run_id, git["git_commit"])
+    registered = mf.register_test_read(results_dir, run_id, git["git_commit"])
 
     source_key = dataset_key()
     data = load_dataset()
@@ -190,11 +199,14 @@ def _run(run_id, run_dir, results_dir):
 
     baselines = train_baselines(F[tr], y[tr])
     c45_manual = train_c45(F[tr], y[tr], F[va], y[va], save=False)
-    cnn_full = train_cnn(X[tr], y[tr], X[va], y[va], cfg={"save_path": os.path.join(models_dir, "cnn_best.pt")})
+    cnn_full = train_cnn(X[tr], y[tr], X[va], y[va], cfg={"save_path": os.path.join(models_dir, "cnn_best.pt")},
+                         seed=seed)
 
     # CNN theo ô: ensemble các mô hình fold, để val/test cùng phân phối với OOF của train.
     folds = int(CFG["mark_cnn"].get("folds", 5))
+    computed = set()        # ensemble được huấn luyện trong chính run này, không lấy từ cache
     def compute_marks():
+        computed.add("mark")
         p_tr, models = oof_mark_probs(C[tr], M[tr], groups=groups[tr], strat=y[tr], k=folds, seed=seed,
                                       return_models=True)
         return {"tr": p_tr, "va": predict_marks_ensemble(models, C[va]),
@@ -216,6 +228,7 @@ def _run(run_id, run_dir, results_dir):
     has_stray = np.array([n_strays[str(name)] > 0 for name in files])
     stray_folds = int(CFG["stray_cnn"]["folds"])
     def compute_stray():
+        computed.add("stray")
         XS = load_inputs(files, raw_dir)
         s_tr_, models = oof_stray(XS[tr], has_stray[tr].astype(int), groups[tr], seed=seed, k=stray_folds)
         return {"tr": s_tr_[:, None], "va": predict_ensemble(models, XS[va])[:, None],
@@ -271,6 +284,9 @@ def _run(run_id, run_dir, results_dir):
                evaluation_partition="OBSERVED_TEST_DESCRIPTIVE_ONLY", acceptance_status="NOT_AN_ACCEPTANCE_RESULT")
     sel["acceptance_feasible"] = feasible(sel)
     metrics["hybrid_selective_observed_test"] = sel
+    # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
+    mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
+        {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")}))
     metrics["invalid_to_valid_oof"] = invalid_to_valid_report(y[tr], pred_oof, pend_oof, invalid_labels)
     metrics["invalid_to_valid_observed_test"] = invalid_to_valid_report(y[te], pred_h, pend_te, invalid_labels)
     print(f"[Observed Test — descriptive only] {sel}")
@@ -295,7 +311,7 @@ def _run(run_id, run_dir, results_dir):
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
     chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
                       **{f"{n}_sha256": sha256_file(os.path.join(models_dir, f))
-                         for n, f in (("hybrid_c45", "hybrid_c45.joblib"), ("mark_cnn", "mark_cnn.pt"),
+                         for n, f in (("hybrid_c45", "hybrid_c45.json"), ("mark_cnn", "mark_cnn.pt"),
                                       ("stray_cnn", "stray_cnn.pt"))},
                       "manifest_sha256": sha256_file(labels_path)})
     image_sha = [sha256_file(os.path.join(raw_dir, str(files[i]))) for i in te]
@@ -320,25 +336,34 @@ def _run(run_id, run_dir, results_dir):
     chain.save(chain_path)
     print(f"[blockchain] {len(chain.blocks)} block | valid={chain.verify()} → {chain_path}")
 
-    log_path = os.path.join(results_dir, "metrics_log.json")
+    log_path = os.path.join(results_dir, mf.METRICS_LOG)
     log_run({"run_id": run_id, "evaluation_label": privacy.EVALUATION_LABEL,
-             "c45_manual_acc": metrics["c45_manual"]["accuracy"],
-             "cnn_full_acc": metrics["cnn_full_image"]["accuracy"],
+             "c45_manual_acc_observed_test": metrics["c45_manual"]["accuracy"],
+             "cnn_full_acc_observed_test": metrics["cnn_full_image"]["accuracy"],
+             "hybrid_acc_oof": round(float((pred_oof == y[tr]).mean()), 4),
              "hybrid_acc_observed_test": metrics["hybrid_cnn_c45_observed_test"]["accuracy"],
              "coverage_observed_test": sel["coverage"]}, log_path)
-    check_drift(log_path, key="hybrid_acc_observed_test")
+    check_drift(log_path, key="hybrid_acc_oof")
     mf.write_exclusive(os.path.join(run_dir, "metrics.json"), _dump(metrics))
 
     names = ["predictions.csv", "oof_predictions.csv", "detections.jsonl", "fabric_batch.json", "hashchain.json",
-             "metrics.json", "models/hybrid_c45.joblib", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
+             "metrics.json", "thresholds.json",
+             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
     mf.lock_artifacts(paths.values())
+    mf.check_registries_before_anchor(results_dir, registered)
     mf.write_manifest(run_dir, {
         "run_id": run_id, "started_utc": started, "finished_utc": _utc(), "git": git,
         "config_sha256": mf.config_sha256(), "source_key": source_key, "seed": seed,
         "library_versions": mf.lib_versions(LIBS), "locked": True,
-        "test_observed": {"registry_entries_before_run": len(registry_before), "independent": False},
+        "test_observed": {"registry_entries_before_run": len(registered) - 1, "independent": False},
+        "compute": {"device": DEVICE, "deterministic": torch.are_deterministic_algorithms_enabled(),
+                    "cuda_version": torch.version.cuda, "num_threads": torch.get_num_threads(),
+                    # "deterministic" chỉ nói về run này, không nói về run đã tạo ra cache.
+                    "mark_ensemble_from_cache": "mark" not in computed,
+                    "stray_ensemble_from_cache": "stray" not in computed},
+        "registry_anchor": mf.registry_anchor(results_dir),
         "data_origin": CFG["data"]["origin"], "evaluation_label": privacy.EVALUATION_LABEL,
         "opening_store_sha256": store_sha256,
         "artifacts": {name: mf.file_sha256(path) for name, path in paths.items()},

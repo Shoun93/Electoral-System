@@ -22,7 +22,7 @@ GO_DIR = "modules/blockchain-ledger/chaincode/ballot"
 MSR_IDS = "59b72a6fe6d31e717058f0938ef08f214adf9b6bc4c6ef6fade173dba71cef6b"
 NOT_RUN = {"T-ACF-07", "T-ACF-10", "T-ACF-11", "T-CI-01", "T-DCF-09", "T-DOC-01", "T-DOC-02", "T-XA-04", "T-XA-12"}
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
-SECRET_PATTERNS = ("*.pt", "*.joblib", "*.enc", "*key*", "results/*", "*/results/*")     # T-SEC-08
+SECRET_PATTERNS = ("*.pt", "*.joblib", "*hybrid_c45.json", "*c45_model.json", "*.enc", "*key*", "results/*", "*/results/*")     # T-SEC-08
 
 
 def python_results(text, exit_code):
