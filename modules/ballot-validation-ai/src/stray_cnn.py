@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 
 from config import CFG
+from decision import _require_oof_authorized
 
 POOL = 4
 
@@ -61,6 +62,7 @@ def predict(m, X, bs=64):
 
 def oof_stray(X, y, groups, seed=42, k=None, epochs=None):
     """Out-of-fold cho TRAIN (chia theo group_id). Trả về (xác suất OOF, danh sách model fold)."""
+    _require_oof_authorized()
     from sklearn.model_selection import StratifiedGroupKFold
     epochs = CFG["stray_cnn"]["epochs"] if epochs is None else epochs
     k = CFG["stray_cnn"]["folds"] if k is None else k

@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from sklearn.metrics import classification_report
 
 from config import CFG, abspath
+from decision import _require_oof_authorized
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -55,6 +56,7 @@ def _to_tensor(X):
 
 
 def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None):
+    _require_oof_authorized()
     hp = dict(CFG["cnn"], **(cfg or {}))
     K = len(CFG["labels"])
     torch.manual_seed(42)
@@ -180,13 +182,13 @@ def oof_mark_probs(C_tr, M_tr, cfg=None, k=5, seed=42, groups=None, strat=None, 
     Nhờ vậy C4.5 học trên xác suất CNN "thật" chứ không phải xác suất đã học thuộc.
     groups/strat: chia theo group_id (cùng một phiếu gốc không nằm ở cả hai phía), phân tầng theo nhãn.
     """
-    from sklearn.model_selection import KFold, StratifiedGroupKFold
+    _require_oof_authorized()
+    if groups is None:
+        raise ValueError("oof_mark_probs requires groups: an ungrouped split can put one ballot on both sides")
+    from sklearn.model_selection import StratifiedGroupKFold
     hp = dict(CFG["mark_cnn"], **(cfg or {}))
     probs = np.zeros(M_tr.shape, dtype=np.float32)
-    if groups is None:
-        splits = KFold(n_splits=k, shuffle=True, random_state=seed).split(C_tr)
-    else:
-        splits = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=seed).split(C_tr, strat, groups)
+    splits = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=seed).split(C_tr, strat, groups)
     models = []
     for tr_i, te_i in splits:
         m = _fit_mark_cnn(C_tr[tr_i].reshape(-1, *C_tr.shape[2:]), M_tr[tr_i].reshape(-1), hp, seed)

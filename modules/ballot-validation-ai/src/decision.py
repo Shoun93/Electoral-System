@@ -152,6 +152,8 @@ def _require_oof_authorized():
         raise PolicyNotApprovedError("PM-approved label and acceptance policy is missing; threshold selection is blocked")
     if d.get("oof_selection_authorized") is not True:
         raise PolicyNotApprovedError("OOF selection requires separate explicit PM authorization")
+    if d.get("nested_oof_selection_implemented") is not True:
+        raise PolicyNotApprovedError("Nested group-aware OOF selection is not implemented; training and OOF are blocked")
 
 
 def feasible(report):
