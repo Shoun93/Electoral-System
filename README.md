@@ -157,7 +157,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này.
+Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`).
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -327,7 +327,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này.
+Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`).
 
 ## 4. Giới hạn
 
