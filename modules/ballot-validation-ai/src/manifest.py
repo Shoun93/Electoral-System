@@ -110,8 +110,9 @@ def read_registry(path):
 def append_registry(path, entries, entry):
     """Thêm một mục vào entries (kết quả của read_registry) rồi ghi nguyên tử.
 
-    Giới hạn: mỗi lúc chỉ một run. Hai run song song có thể làm mất một mục, và từ đó mọi run sau đều bị từ
-    chối; một người phải khôi phục mục đó theo run_id ghi trong manifest."""
+    Giới hạn: mỗi lúc chỉ một run. Hai run song song có thể làm mất một mục. Run mất mục Test của chính nó
+    bị từ chối trước khi ghi manifest. Nếu mất một mục mà một manifest đã neo thì mọi run sau đều bị từ chối,
+    và chỉ bản sao file sổ từ trước lúc mất mới khôi phục được: không dựng lại được mục từ run_id."""
     entries.append(dict(entry, prev_sha256=_entries_sha256(entries)))
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -222,8 +223,13 @@ def lock_artifacts(paths):
 
 
 def write_manifest(run_dir, manifest):
-    write_exclusive(os.path.join(run_dir, "manifest.json"),
-                    json.dumps(manifest, ensure_ascii=False, indent=1))
+    """Ghi nguyên tử: run bị giết giữa chừng không để lại manifest.json dở. Không ghi đè file đã có."""
+    path = os.path.join(run_dir, "manifest.json")
+    if os.path.lexists(path):
+        raise FileExistsError(path)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(json.dumps(manifest, ensure_ascii=False, indent=1))
+    os.replace(path + ".tmp", path)
 
 
 def write_latest(results_dir, run_id):

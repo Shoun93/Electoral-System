@@ -497,6 +497,39 @@ class TestRunRegistries(PipelineCase):
         self.assertEqual(flags, [(False, False), (True, True)])
 
 
+class TestManifestWrite(PipelineCase):
+    run_main = TestRunProvenance.run_main
+
+    def test_r4_killed_manifest_write_leaves_no_manifest(self):
+        real = open
+
+        def half_then_die(path, *args, **kwargs):
+            f = real(path, *args, **kwargs)
+            if os.path.basename(path).startswith("manifest.json") and f.writable():
+                write_all = f.write
+
+                def write_half(text):
+                    write_all(text[:len(text) // 2])
+                    raise KeyboardInterrupt
+
+                f.write = write_half
+            return f
+
+        with mock.patch.object(mf, "open", half_then_die, create=True), self.assertRaises(KeyboardInterrupt):
+            self.run_main()
+        runs = os.path.join(self.results, "runs")
+        self.assertEqual([p for p in tree(runs)[1] if os.path.basename(p) == "manifest.json"], [])
+        self.assertTrue(os.path.isfile(os.path.join(self.run_main(), "manifest.json")))
+
+    def test_r4_existing_manifest_is_not_overwritten(self):
+        path = os.path.join(self.dir, "manifest.json")
+        mf.write_manifest(self.dir, {"run_id": "first"})
+        before = read(path)
+        with self.assertRaises(FileExistsError):
+            mf.write_manifest(self.dir, {"run_id": "second"})
+        self.assertEqual(read(path), before)
+
+
 class TestTorchLoadCalls(unittest.TestCase):
     def test_every_torch_load_states_weights_only(self):
         """A-AC-17: không dựa vào giá trị mặc định của phiên bản torch."""
