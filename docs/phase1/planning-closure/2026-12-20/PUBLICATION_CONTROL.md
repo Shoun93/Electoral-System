@@ -2,7 +2,7 @@
 
 Control record for the documents in this directory. Created by documentation task **PR12-DOC-REMEDIATION-01** (PM-authorised, documentation only, 2026-12-21).
 
-This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and on 2026-12-23 B03-FC at 00:07, B04-FC at 02:27, I01b at 13:06, A02 at 13:36, I02 at 20:42, and A06 followed by I03 at 22:25 (these four on synthetic data only); no other WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM kept that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00). The corrected I01a, A01 and A02 were accepted later, each within its stated limits (A02: see the correction in the fifteenth update).
+This record does not remediate any vulnerability, authorise implementation or publication, or change any decision. G1 is APPROVED WITH CONDITIONS by PM decision (planning readiness only; historical status on 20 Dec: NOT APPROVED). G2 is APPROVED since 2026-12-22 21:00 +07:00 (operator attestation waived, not received). PD-02 takes effect per WP with its start instruction. I01a, A01 and A03-MSR were started on 2026-12-22 21:16 +07:00, B01 and B05 at 22:51, and on 2026-12-23 B03-FC at 00:07, B04-FC at 02:27, I01b at 13:06, A02 at 13:36, I02 at 20:42, and A06 followed by I03 at 22:25 (these four on synthetic data only), and on 2026-12-24 at 08:30 A04-R, A05 and WP-06A; no ledger WP may start. PR #13 nevertheless merged implementation code to `main` on 2026-12-22 (`844e22d`) without a recorded authorisation. The PM kept that code as NOT ACCEPTED (option K, 2026-12-22 20:38 +07:00). The corrected I01a, A01 and A02 were accepted later, each within its stated limits (A02: see the correction in the fifteenth update).
 
 ## 1. Corrections made after the initial publication commit
 
@@ -63,6 +63,7 @@ Related wording corrections:
   - PM decisions received 2026-12-23 13:36 and 19:39 +07:00 (start and acceptance of A02, acceptance of A01, both with fake models and synthetic data; PD-09 option B; `data.origin`; no training) and the merge of PR #32 and #33: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 13): PASS WITH CONDITIONS; its 9 findings were corrected. The final check found two small text errors, corrected.
   - PM decisions received 2026-12-23 20:42 and 22:14 +07:00 (start of I02 on synthetic data; console of `predict.py`), the correction of the A02 status for T-XA-13, and the merge of PR #34 to #38: recorded in all six documents and in the module README. No finding was closed. Independent delta review Agent O (review 14): FAIL, because A-AC-02 was shown as passed; its 9 findings were corrected. Final check of `1c7e738`: PASS; two of its three small findings are corrected.
   - PM decision received 2026-12-23 22:25 +07:00 (acceptance of I02; A02 stands with A-AC-02 INCOMPLETE; start of A06 and I03) and the merge of PR #39 and #40: recorded in all six documents. No finding was closed. Independent delta review Agent O (review 15): PASS WITH CONDITIONS; its 5 findings on these documents were corrected.
+  - PM instructions and decisions received 2026-12-24 07:51, 08:30 and 10:34 +07:00, and the merge of PR #41 to #51: recorded in all six documents, with OD-1 to OD-16 by title. No finding was closed. These edits had no independent review when they were written.
 
 **Not changed:**
 - The Agent D review reports in this directory, `CLOSURE_INVENTORY.sha256` and `Electoral-System-M00-M02-v2.3.2.zip.sha256`. (`T_LBL_03_SCOPE_SEPARATION.md` was unchanged until the G-01/G-02 remediation above.)
@@ -103,11 +104,11 @@ References to this file elsewhere in this directory identify the evidence by nam
 
 ```
 1b6fe1fa71cef4cd6507cee828b0011f4c87e3ebb1965f34217bcc0f84167303  CHANGELOG.md
-417e79beda71ba5b9518c561eb48d498f00e1e7d5d6e9b15237e630cbfa7ce37  EVIDENCE_INDEX.md
-5de242e18ad65d1bc74436123b39a1288fcb4aa5207cacfec115f666096dec0b  FINAL_OPEN_DECISION_REGISTER.md
-9cb031d9ec2aa7e8d89b7909ec0aa8295947d7fe9336c540c3957fdd67061429  FINAL_PM_HANDOFF.md
-43851b0a22cbd17fbb49a95b94bbe409955a867b9f4be25a19725a09f823112f  G1_G2_FINAL_REASSESSMENT.md
-d721a5c8825932c6a9f04c6e7fd88a2ad6335ad717cd1e67c09b593b6ee4b401  PM_DECISION_BRIEFS.md
+477830dcdace589a597f41b94cbfad02e6e79bd1d4fd75efcdc1b7dde67e152a  EVIDENCE_INDEX.md
+c796d0bf1ad3e3895bd9c986331647cb6c64177cf05159182ea65e91777fe491  FINAL_OPEN_DECISION_REGISTER.md
+c2054d350ec86ef86bcaa790ae93364a256feb717b726e1e4c6cebf6648eedb3  FINAL_PM_HANDOFF.md
+5159e00de46db99c43864a6d36d5cc00e1437353e271233970886c9e7b9690c6  G1_G2_FINAL_REASSESSMENT.md
+3c4f1c302ca23cb75e2cc668618db8e6ad55004fe21a778065a4dc4a25356220  PM_DECISION_BRIEFS.md
 69be8019c723d4a65277b8342586aaf4a6339b70b412e07fc4da7f4ad8ce21ec  T_LBL_03_SCOPE_SEPARATION.md
 ```
 
