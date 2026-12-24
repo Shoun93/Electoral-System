@@ -1,6 +1,6 @@
 # Dependency review, 2026-12-24 (WP-06A)
 
-Status: written by the implementing agent, not yet independently reviewed. It closes no finding.
+Status: Independently reviewed on 2026-12-24 (PASS WITH CORRECTIONS); corrections applied. It closes no finding.
 
 Findings addressed: A-020, A-021, D-004, D-005, D-006. A-AC-16 is not complete while the open points below remain.
 
@@ -75,15 +75,16 @@ Modules of `modules/blockchain-ledger/chaincode/ballot/go.mod`:
 | google.golang.org/protobuf | v1.36.1 | indirect |
 | gopkg.in/yaml.v3 | v3.0.1 | indirect |
 
-**Go toolchain:** `go.mod` and the chaincode Dockerfile use Go 1.21. Under the [Go release policy](https://go.dev/doc/devel/release#policy) a release line is supported only until two newer major releases exist, so the 1.21 line no longer receives fixes. The page was not reachable in this session; the statement rests on the policy as known before. `go.mod` and `go.sum` are outside this work package.
+**Go toolchain:** the CI installs exactly Go 1.21.0, the version in `go.mod` (the chaincode job log of 2026-12-23 says `go version go1.21.0`), so it lacks the later fixes of the 1.21 line. The chaincode Dockerfile (`golang:1.21-alpine`) takes the newest 1.21 image. The line itself no longer receives fixes: under the [Go release policy](https://go.dev/doc/devel/release#policy) a release line is supported only until two newer major releases exist. The page was not reachable in this session; the statement rests on the policy as known before. `go.mod` and `go.sum` are outside this work package.
 
 ## Open points
 
-1. **torch hash is missing.** torch is installed at an exact version from the PyTorch CPU index, without a hash, because the index could not be reached to read it.
+1. **torch hash is missing.** torch is installed at an exact version from the PyTorch CPU index, without a hash, because the index could not be reached to read it. The version is fixed, but the content of the file is not proven. Code from that file would run beside the ballot data and the salt key. This must be closed before any real data is used.
 2. **Three base image digests are missing:** `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`. No registry was reachable.
 3. **Go advisories:** NOT RUN (see above).
-4. **Go toolchain 1.21** no longer receives fixes.
+4. **Go toolchain:** the CI uses 1.21.0, and the 1.21 line no longer receives fixes (see above).
 5. **Pillow GHSA-rr9w-vmjp-9cg9** (see above).
-6. **Not locked:** pip and setuptools as delivered by the CI runner or the base image, the apt package `fonts-dejavu-core`, and the runner label `ubuntu-latest`. `requirements.txt` still has lower limits only; a local installation that uses it is not locked.
+6. **Not locked:** the Python 3.11 patch version; pip; setuptools, which is a real dependency of torch (`setuptools>=77.0.3`) and comes from the CI runner or the base image; the apt package `fonts-dejavu-core`; and the runner label `ubuntu-latest`. `requirements.txt` still has lower limits only; a local installation that uses it is not locked.
 7. **Not run:** no image was built or started, and the new workflow has not run yet.
-8. **Container user:** the images now run as user 10001. The files in the Python image belong to root, so the pipeline cannot create `results/`, `models/` or `data/` there, and a mounted output folder must be writable by user 10001. Today `main.py` stops at the approval gate before it writes. This must be solved before an approved run in a container.
+8. **Container user:** the images now run as user 10001. Results, cache, run models and the processed dataset go to `/electoral-local` (`configs/config.yaml`), not to folders in the image. User 10001 cannot create that folder, so a folder must be mounted there, and it must be writable by that user. The folders `results` and `processed` and the secrets folder (`BALLOT_SECRETS_DIR`) must belong to that user with mode 0700. The `docker run` command in the README does not ensure this. Today `main.py` stops at the approval gate before it writes. This must be solved before an approved run in a container.
+9. **Chaincode image built from its own folder:** the root `.dockerignore` does not protect it. `COPY . .` would copy a key from that folder into the build stage.

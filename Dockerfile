@@ -9,5 +9,6 @@ COPY modules/ballot-validation-ai/ ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock
 # The hash of torch is missing: an open point, see requirements.lock.
 RUN pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+RUN pip check
 USER 10001:10001
 CMD ["python", "main.py"]

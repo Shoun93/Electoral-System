@@ -2,6 +2,8 @@
 
 The checks read files only. They do not show that an install, a workflow run or an image build works.
 The torch hash and the base image digests are still missing and are not checked here.
+Other ways to download or run code (for example curl, pipx, go install, apt-get) are not detected; a reviewer
+must check them.
 """
 import glob
 import os
@@ -17,9 +19,13 @@ MODULE = "modules/ballot-validation-ai"
 WORKFLOW = ".github/workflows/phase1-tests.yml"
 DOCKERFILES = ("Dockerfile", "modules/blockchain-ledger/chaincode/ballot/Dockerfile")
 SECRET_PATTERNS = ("**/.env*", "**/*.key*", "**/*.pem", "**/*SECRET*", "**/*.enc", "**/organizations", "**/electoral-local",
-                   "**/*_sk", "**/*.crt", "**/*.p12", "**/*.pfx", "**/wallet")
+                   "**/*_sk", "**/*.crt", "**/*.p12", "**/*.pfx", "**/wallet",
+                   f"{MODULE}/data", f"{MODULE}/models", f"{MODULE}/results")
+ACTIONS = {"actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+           "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
+           "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"}
 # The only install allowed without hashes: one exact torch build, no dependencies, from the PyTorch CPU index.
-TORCH_INSTALL = re.compile(r"(python -m )?pip install (--no-cache-dir )?--no-deps torch==\d+\.\d+\.\d+\+cpu "
+TORCH_INSTALL = re.compile(r"(python -m )?pip install (--no-cache-dir )?--no-deps torch==2\.16\.0\+cpu "
                            r"--index-url https://download\.pytorch\.org/whl/cpu")
 
 
@@ -65,13 +71,21 @@ def violations(root):
         workflow = yaml.safe_load(_read(root, path))
         if workflow.get("permissions") != {"contents": "read"}:
             found.append(f"{where}: top-level permissions are not exactly contents: read")
+        if "pull_request_target" in str(workflow.get(True)):      # YAML reads the key "on" as True
+            found.append(f"{where}: pull_request_target gives foreign code the rights of the base branch")
         for job_name, job in workflow["jobs"].items():
+            if "container" in job or "services" in job:
+                found.append(f"{where}: job {job_name} uses a container image")
             if "permissions" in job:
                 found.append(f"{where}: job {job_name} sets its own permissions")
             for step in [job, *job.get("steps", [])]:
-                if "uses" in step and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]):
-                    found.append(f"{where}: action is not pinned to a commit: {step['uses']}")
-                found += _install_problems(where, step.get("run", ""))
+                if "uses" in step and step["uses"] not in ACTIONS:
+                    found.append(f"{where}: action is not one of the reviewed commits: {step['uses']}")
+                run = step.get("run", "")
+                found += _install_problems(where, run)
+                # A restored pip cache must not supply torch: its file has no hash.
+                found += [f"{where}: torch may come from the pip cache" for line in run.splitlines()
+                          if "torch==" in line and "--no-cache-dir" not in line.split()]
 
     for path in DOCKERFILES:
         text = _read(root, path)
@@ -81,13 +95,17 @@ def violations(root):
             found.append(f"{path}: the final stage does not run as a numeric user other than root")
         found += _install_problems(path, text)
 
+    if glob.glob(os.path.join(root, "*.dockerignore")):     # BuildKit prefers <Dockerfile>.dockerignore
+        found.append("a second ignore file replaces .dockerignore")
     ignored = [line.strip() for line in _read(root, ".dockerignore").splitlines()]
+    if not {".git", "**/.git"} & set(ignored):
+        found.append(".dockerignore: pattern is missing: .git")
     found += [f".dockerignore: pattern is missing: {p}" for p in SECRET_PATTERNS if p not in ignored]
     found += [f".dockerignore: exception re-includes files: {line}" for line in ignored if line.startswith("!")]
     return found
 
 
-# (file, pattern, replacement): each one must be reported.
+# (file, pattern, replacement): each one must be reported. Without a pattern the file is created.
 MUTANTS = {
     "action by tag": (WORKFLOW, r"actions/checkout@[0-9a-f]{40}", "actions/checkout@v4"),
     "no permissions block": (WORKFLOW, r"(?m)^permissions:\n  contents: read\n", ""),
@@ -98,6 +116,14 @@ MUTANTS = {
     "image install without hashes": ("Dockerfile", r"--require-hashes ", ""),
     "lock entry without hash": (f"{MODULE}/requirements.lock", r"(?m)^tzdata==.*\\\n(    --hash.*\n)+", "tzdata==2026.6\n"),
     "source archives allowed": (f"{MODULE}/requirements.lock", r"(?m)^--only-binary :all:$", ""),
+    "other torch version": (WORKFLOW, r"torch==2\.16\.0", "torch==2.15.0"),
+    "torch from the pip cache": (WORKFLOW, r"--no-cache-dir ", ""),
+    "other action commit": (WORKFLOW, r"actions/checkout@[0-9a-f]{40}", "actions/checkout@" + "0" * 40),
+    "pull_request_target": (WORKFLOW, r"(?m)^  pull_request:", "  pull_request_target:"),
+    "job container": (WORKFLOW, r"(?m)^  unit-tests:\n", "  unit-tests:\n    container: python:3.11\n"),
+    "job services": (WORKFLOW, r"(?m)^  unit-tests:\n", "  unit-tests:\n    services: {db: {image: postgres}}\n"),
+    "second ignore file": ("Dockerfile.dockerignore", None, ""),
+    "no .git in .dockerignore": (".dockerignore", r"(?m)^\.git$", ""),
     "package missing from lock": (f"{MODULE}/requirements.lock", r"(?m)^numpy==.*\\\n(    --hash.*\n)+", ""),
     **{f"{kind} in {path}": (path, r"(?m)^USER .*$", new) for path in DOCKERFILES
        for kind, new in (("no USER", ""), ("USER root", "USER root"), ("USER 0", "USER 0"))},
@@ -116,9 +142,11 @@ class TestSupplyChain(unittest.TestCase):
                 for name in files:
                     os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
                     shutil.copy(os.path.join(REPO, name), os.path.join(root, name))
-                with open(os.path.join(root, path), encoding="utf-8") as stream:
-                    text, count = re.subn(pattern, new, stream.read(), count=1)
-                self.assertEqual(count, 1, "the mutation did not apply")
+                text = new
+                if pattern is not None:
+                    with open(os.path.join(root, path), encoding="utf-8") as stream:
+                        text, count = re.subn(pattern, new, stream.read(), count=1)
+                    self.assertEqual(count, 1, "the mutation did not apply")
                 with open(os.path.join(root, path), "w", encoding="utf-8") as stream:
                     stream.write(text)
                 self.assertNotEqual(violations(root), [])

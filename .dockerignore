@@ -16,3 +16,6 @@ modules/ballot-validation-ai/results
 **/*.p12
 **/*.pfx
 **/wallet
+**/.venv
+modules/ballot-validation-ai/env
+modules/ballot-validation-ai/demo_data/*
