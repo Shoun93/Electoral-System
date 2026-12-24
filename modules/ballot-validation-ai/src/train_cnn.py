@@ -55,11 +55,11 @@ def _to_tensor(X):
     return torch.as_tensor(X, dtype=torch.float32).unsqueeze(1)
 
 
-def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None):
+def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
     _require_oof_authorized()
     hp = dict(CFG["cnn"], **(cfg or {}))
     K = len(CFG["labels"])
-    torch.manual_seed(42)
+    torch.manual_seed(seed)
     model = BallotCNN(K, size=X_tr.shape[1]).to(DEVICE)
     opt = torch.optim.Adam(model.parameters(), lr=hp["lr"])
     loss_fn = nn.CrossEntropyLoss()

@@ -117,6 +117,48 @@ def append_registry(path, entries, entry):
     return entries
 
 
+METRICS_LOG = "metrics_log.json"
+ANCHORED = ("TEST_OBSERVED.json", METRICS_LOG)
+
+
+def _anchored_entries(results_dir, name):
+    path = os.path.join(results_dir, name)
+    return read_registry(path) if os.path.exists(path) else []
+
+
+def registry_anchor(results_dir):
+    """Mốc neo ghi vào manifest: số mục và mã băm của từng sổ tại thời điểm run hoàn tất."""
+    anchor = {}
+    for name in ANCHORED:
+        entries = _anchored_entries(results_dir, name)
+        anchor[name] = {"count": len(entries), "sha256": _entries_sha256(entries)}
+    return anchor
+
+
+def check_registry_anchor(results_dir):
+    """So hai sổ với mốc neo của run hoàn tất gần nhất. Chưa có run hoặc manifest cũ không có mốc: không kiểm.
+
+    Giới hạn: người sửa được latest_run.txt hoặc manifest.json cùng với sổ vẫn qua được, và mục của các run
+    lỗi sau run hoàn tất gần nhất chưa được neo."""
+    try:
+        run_dir = latest_run_dir(results_dir)
+    except FileNotFoundError:
+        return
+    try:
+        with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        if "registry_anchor" not in manifest:
+            return
+        marks = [(n, manifest["registry_anchor"][n]["count"], manifest["registry_anchor"][n]["sha256"])
+                 for n in ANCHORED]
+    except (ValueError, KeyError, TypeError):
+        raise RegistryIntegrityError("manifest.json: mốc neo của sổ không đọc được") from None
+    for name, count, digest in marks:
+        entries = _anchored_entries(results_dir, name)
+        if type(count) is not int or len(entries) < count or _entries_sha256(entries[:count]) != digest:
+            raise RegistryIntegrityError(f"{name}: không khớp mốc neo của run hoàn tất gần nhất")
+
+
 def _registry_path(results_dir):
     return os.path.join(results_dir, "TEST_OBSERVED.json")
 

@@ -20,6 +20,14 @@ FEATURE_NAMES = [
     "count_ink_boxes", "mean_box_density", "max_box_density", "total_ink",
     "edge_density", "noise_level", "left_band_ink", "extra_zone_ink",
 ]
+HYBRID_NAMES = FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"]
+
+
+def hybrid_features(F, p_marks):
+    """8 đặc trưng cấu trúc cộng 3 đặc trưng từ xác suất CNN theo ô; main.py và predict.py dùng chung."""
+    p_marks = np.asarray(p_marks)
+    cnn = np.stack([(p_marks > 0.5).sum(1), p_marks.mean(1), p_marks.max(1)], axis=1)
+    return np.hstack([F, cnn]).astype(np.float64)
 
 
 def _density(binary, rect, margin):

@@ -17,6 +17,16 @@ from statistics import NormalDist
 
 import numpy as np
 
+MAX_DEPTH_LIMIT = 64        # chặn đệ quy khi đọc file mô hình
+_MODEL_KEYS = {"max_depth", "min_leaf", "cf", "feature_names", "class_names", "tree"}
+_LEAF_KEYS = {"counts", "n", "pred"}
+_SPLIT_KEYS = _LEAF_KEYS | {"feature", "threshold", "left", "right"}
+
+
+def _need(ok):
+    if not ok:                                  # không nêu giá trị trong lỗi
+        raise ValueError("invalid C4.5 model")
+
 
 def _entropy_rows(C):
     """Entropy (bit) cho từng hàng của ma trận đếm C (shape m×K)."""
@@ -81,6 +91,54 @@ class C45Classifier:
         self.feature_names_ = None
         self.class_names_ = None
         self.n_classes_ = None
+
+    # ---------------- lưu và đọc (JSON, không chạy mã) ----------------
+    def to_dict(self):
+        def node_dict(node):
+            d = {"counts": [int(c) for c in node["counts"]], "n": int(node["n"]), "pred": int(node["pred"])}
+            if not node["leaf"]:
+                d.update(feature=int(node["feature"]), threshold=float(node["threshold"]),
+                         left=node_dict(node["left"]), right=node_dict(node["right"]))
+            return d
+
+        return {"max_depth": int(self.max_depth), "min_leaf": int(self.min_leaf), "cf": float(self.cf),
+                "feature_names": list(self.feature_names_), "class_names": list(self.class_names_),
+                "tree": node_dict(self.tree_)}
+
+    @classmethod
+    def from_dict(cls, data):
+        """Ngược của to_dict. File là dữ liệu không tin cậy: sai bất cứ điều gì thì ValueError."""
+        _need(type(data) is dict and set(data) == _MODEL_KEYS)
+        max_depth, min_leaf, cf = data["max_depth"], data["min_leaf"], data["cf"]
+        _need(type(max_depth) is int and 0 <= max_depth <= MAX_DEPTH_LIMIT)
+        _need(type(min_leaf) is int and min_leaf >= 0)
+        _need(type(cf) is float and 0 < cf < 1)
+        for names in (data["feature_names"], data["class_names"]):
+            _need(type(names) is list and names and all(type(name) is str for name in names))
+        n_features, n_classes = len(data["feature_names"]), len(data["class_names"])
+
+        def node_from(d, depth):
+            _need(type(d) is dict and set(d) in (_LEAF_KEYS, _SPLIT_KEYS))
+            counts, n, pred = d["counts"], d["n"], d["pred"]
+            _need(type(counts) is list and len(counts) == n_classes)
+            _need(all(type(c) is int and 0 <= c < 2 ** 53 for c in counts))
+            _need(type(n) is int and n == sum(counts))
+            _need(type(pred) is int and 0 <= pred < n_classes)
+            node = {"leaf": "feature" not in d, "counts": np.array(counts, dtype=np.int64), "n": n, "pred": pred}
+            if not node["leaf"]:
+                feature, threshold = d["feature"], d["threshold"]
+                _need(depth < max_depth)
+                _need(type(feature) is int and 0 <= feature < n_features)
+                _need(type(threshold) is float and math.isfinite(threshold))
+                node.update(feature=feature, threshold=threshold,
+                            left=node_from(d["left"], depth + 1), right=node_from(d["right"], depth + 1))
+            return node
+
+        clf = cls(max_depth=max_depth, min_leaf=min_leaf, cf=cf)
+        clf.feature_names_, clf.class_names_ = list(data["feature_names"]), list(data["class_names"])
+        clf.n_classes_ = n_classes
+        clf.tree_ = node_from(data["tree"], 0)
+        return clf
 
     # ---------------- huấn luyện ----------------
     def fit(self, X, y, feature_names=None, class_names=None):
