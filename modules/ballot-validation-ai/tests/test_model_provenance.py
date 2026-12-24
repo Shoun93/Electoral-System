@@ -23,7 +23,7 @@ MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
 from test_verdict_separation import MARKER, TH, Payload, TempDirCase        # noqa: E402
-from test_wiring import PipelineCase, main, predict, tree                    # noqa: E402
+from test_wiring import PipelineCase, fixed_tree, main, predict, tree        # noqa: E402
 
 import feature_c45                                                           # noqa: E402
 import manifest as mf                                                        # noqa: E402
@@ -111,6 +111,10 @@ class TestC45Json(unittest.TestCase):
 
 
 class TestC45Strict(unittest.TestCase):
+    opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
+                  nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
+                  coverage_min=0.1)
+
     def test_r3_pred_must_be_the_first_largest_count(self):
         good = small_tree()[0].to_dict()
         d = copy.deepcopy(good)
@@ -124,14 +128,32 @@ class TestC45Strict(unittest.TestCase):
 
     def test_r3_no_unreadable_model_is_written(self):
         x, y = np.random.default_rng(0).random((40, 8)), np.arange(40) % 5
-        opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
-                      nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
-                      coverage_min=0.1)
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": opened}), \
-                contextlib.redirect_stdout(io.StringIO()):
+        fake = mock.Mock(from_dict=C45Classifier.from_dict)         # fit giả, from_dict thật
+        clf = fake.return_value
+        clf.to_dict.return_value = dict(fixed_tree(feature_c45.FEATURE_NAMES), max_depth=65)
+        clf.export_text.return_value = ""
+        clf.predict.return_value = np.zeros(len(y), int)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": self.opened}), \
+                mock.patch.object(train_c45, "C45Classifier", fake), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):
                 train_c45.train_c45(x, y, x, y, tag="m", hp={"max_depth": 65}, model_dir=d)
             self.assertEqual(os.listdir(d), [])
+        clf.fit.assert_called_once()
+        self.assertEqual(fake.call_args.kwargs["max_depth"], 65)
+
+    def test_readable_model_is_written(self):
+        x, y, names = np.zeros((10, 8)), np.arange(10) % 5, list("abcdefgh")
+        data = fixed_tree(names)
+        fake = mock.Mock(from_dict=C45Classifier.from_dict)
+        clf = fake.return_value
+        clf.to_dict.return_value, clf.export_text.return_value = data, ""
+        clf.predict.return_value = np.zeros(len(y), int)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": self.opened}), \
+                mock.patch.object(train_c45, "C45Classifier", fake), contextlib.redirect_stdout(io.StringIO()):
+            train_c45.train_c45(x, y, x, y, feature_names=names, tag="m", hp={"min_leaf": 3, "cf": 0.1}, model_dir=d)
+            self.assertEqual(read_json(d, "m.json"), data)
+        fake.assert_called_once_with(max_depth=main.CFG["c45"]["max_depth"], min_leaf=3, cf=0.1)
+        self.assertEqual(clf.fit.call_args.kwargs, {"feature_names": names, "class_names": main.CFG["labels"]})
 
 
 class RunCase(TempDirCase):
@@ -355,11 +377,14 @@ class TestRunProvenance(PipelineCase):
 
     def test_ac6_train_cnn_uses_the_seed(self):
         x, y = np.zeros((2, 8, 8), np.float32), np.arange(2)
-        with mock.patch.dict(main.CFG, self.cfg), \
+        with mock.patch.dict(main.CFG, self.cfg), mock.patch.object(train_cnn, "BallotCNN") as cnn, \
+                mock.patch.object(torch.optim, "Adam") as adam, \
                 mock.patch.object(torch, "manual_seed", side_effect=KeyError("stop")) as seed:
             with self.assertRaises(KeyError):                        # dừng trước khi tạo mô hình
                 train_cnn.train_cnn(x, y, x, y, seed=7)
         seed.assert_called_once_with(7)
+        cnn.assert_not_called()
+        adam.assert_not_called()
 
     def refused(self):
         before = snapshot(self.dir)

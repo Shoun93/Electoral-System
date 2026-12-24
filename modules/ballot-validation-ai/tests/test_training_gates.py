@@ -1,7 +1,9 @@
 """A04-G: training and OOF library functions fail closed. No real training or OOF: every fit is a fake,
 data is synthetic, approval flags are opened in memory only."""
+import ast
 import contextlib
 import os
+import pathlib
 import sys
 import unittest
 from unittest import mock
@@ -61,6 +63,8 @@ CASES = {
                   ((stray_cnn, "_fit"), (stray_cnn, "predict"), (stray_cnn, "StrayNet"), (stray_cnn.np, "zeros"))),
     "train_c45": (lambda: train_c45.train_c45(F, Y, F, Y, save=False),
                   ((train_c45, "C45Classifier"), (train_c45.json, "dump"))),
+    "oof_c45": (lambda: decision.oof_c45(F, Y, Y, {"min_leaf": 3, "cf": 0.25}, k=2),
+                ((decision, "C45Classifier"), (decision, "_validate_group_folds"), (decision.np, "zeros"))),
     "train_baselines": (lambda: baselines.train_baselines(F, Y),
                         ((baselines, "DummyClassifier"), (baselines, "GaussianNB"),
                          (baselines, "KNeighborsClassifier"), (baselines, "StandardScaler"),
@@ -142,6 +146,153 @@ class TestOofWithFakes(unittest.TestCase):
             _, models = stray_cnn.oof_stray(X, self.Y, self.GROUPS, k=2, epochs=1)
         self.assertEqual(models, ["fake", "fake"])
         self.check_splits(trained, held, 2)
+
+
+MISSING = object()
+APPROVED = dict(decision.CFG["decision"], **dict.fromkeys(FLAGS, True), invalid_labels=[1, 2, 3, 4],
+                nfr10_target=0.9, coverage_min=0.1)                          # test values only
+UNAPPROVED = [("shipped configuration", None)]
+UNAPPROVED += [(f, {f: v}) for f in FLAGS for v in (MISSING, False, None, "false", "true", 1)]
+UNAPPROVED += [(k, {k: v}) for k, bad in (("nfr10_target", 1.5), ("coverage_min", -0.1), ("selective_risk_max", 2))
+               for v in (MISSING, None, bad)]
+UNAPPROVED += [("invalid_labels", {"invalid_labels": v}) for v in (MISSING, None, [], [0], [9])]
+
+# entry point: (module, call, operations to stop, in code order; the first one is where a valid approval leads)
+TRAINING = {
+    "train_cnn": (train_cnn, lambda: train_cnn.train_cnn(X, Y, X, Y),
+                  ((train_cnn.torch, "manual_seed"), (train_cnn, "BallotCNN"), (train_cnn.torch.optim, "Adam"),
+                   (train_cnn.os, "makedirs"), (train_cnn.torch.Tensor, "backward"), (train_cnn.torch, "save"))),
+    "train_c45": (train_c45, lambda: train_c45.train_c45(F, Y, F, Y, model_dir="not-written"),
+                  ((train_c45, "C45Classifier"), (train_c45.os, "makedirs"), (train_c45.json, "dump"))),
+    "train_baselines": (baselines, lambda: baselines.train_baselines(F, Y),
+                        ((baselines, "DummyClassifier"), (baselines, "GaussianNB"), (baselines, "StandardScaler"),
+                         (baselines, "KNeighborsClassifier"), (baselines, "make_pipeline"))),
+}
+
+
+class Reached(BaseException):
+    """A stopped operation was reached. Not an Exception, so `except Exception` cannot hide it."""
+
+
+@contextlib.contextmanager
+def approval(change):
+    """Replace the decision block in memory only. None keeps it as shipped."""
+    if change is None:
+        d = dict(decision.CFG["decision"])
+    else:
+        d = {k: v for k, v in dict(APPROVED, **change).items() if v is not MISSING}
+    with mock.patch.dict(decision.CFG, {"decision": d}):
+        yield d
+
+
+@contextlib.contextmanager
+def stops(targets):
+    with contextlib.ExitStack() as stack:
+        for obj, name in targets:
+            stack.enter_context(mock.patch.object(obj, name, mock.Mock(side_effect=Reached(name))))
+        yield
+
+
+class TestTrainingGate(unittest.TestCase):
+    """Only the refusals in the r1 and r3 tests prove that training is blocked."""
+
+    def assert_refused_by_the_gate(self, entry, call):
+        try:                                        # assertRaises would drop the traceback
+            call()
+        except PolicyNotApprovedError as error:
+            tb, codes = error.__traceback__, []
+            while tb:
+                codes.append(tb.tb_frame.f_code)
+                tb = tb.tb_next
+        else:
+            self.fail("not refused")
+        # raised by the real gate, which the entry point itself called
+        self.assertEqual(codes[-2:], [entry.__code__, decision._require_oof_authorized.__code__])
+
+    def test_r1_every_unapproved_state_is_refused_by_the_real_gate(self):
+        self.assertEqual(len(UNAPPROVED), 33)       # so that no state can disappear unnoticed
+        for name, (module, call, targets) in TRAINING.items():
+            for label, change in UNAPPROVED:
+                with self.subTest(name, state=label, change=change), approval(change), stops(targets):
+                    self.assert_refused_by_the_gate(getattr(module, name), call)
+
+    def test_r2_valid_approval_reaches_the_first_training_operation(self):
+        # A control only, not proof of blocking.
+        for name, (_, call, targets) in TRAINING.items():
+            with self.subTest(name), approval({}), stops(targets):
+                with self.assertRaises(Reached) as caught:
+                    call()
+                self.assertEqual(caught.exception.args, (targets[0][1],))
+
+    def test_r3_withdrawn_approval_is_refused_at_the_next_call(self):
+        for name, (module, call, targets) in TRAINING.items():
+            for flag in FLAGS:
+                with self.subTest(name, withdrawn=flag), approval({}) as d, stops(targets):
+                    with self.assertRaises(Reached) as caught:      # set-up, not proof of blocking
+                        call()
+                    self.assertEqual(caught.exception.args, (targets[0][1],))
+                    d[flag] = False
+                    self.assert_refused_by_the_gate(getattr(module, name), call)
+
+    def test_r4_the_pipeline_calls_the_gated_functions(self):
+        # Not proof of blocking: it only ties the pipeline to the functions that r1 calls.
+        for name, (module, _, _) in TRAINING.items():
+            with self.subTest(name):
+                self.assertIs(getattr(main, name), getattr(module, name))
+
+    def test_r5_training_operations_exist_only_behind_the_gate(self):
+        # A static search for new paths, not proof of blocking. A new legitimate use must be listed here by a person.
+        operations = {"fit", "partial_fit", "fit_transform", "fit_predict", "cross_val_predict", "cross_val_score",
+                      "cross_validate", "learning_curve", "validation_curve", "permutation_test_score",
+                      "backward", "optim", "_fit", "_fit_mark_cnn"}
+        gate = "_require_oof_authorized"
+        src = "modules/ballot-validation-ai/src/"
+        gated = {src + p for p in ("train_cnn.py:train_cnn", "train_cnn.py:oof_mark_probs", "train_c45.py:train_c45",
+                                   "baselines.py:train_baselines", "decision.py:oof_c45", "stray_cnn.py:oof_stray")}
+        helpers = {src + "train_cnn.py:_fit_mark_cnn", src + "stray_cnn.py:_fit"}   # accepted without a gate
+        found, not_first, replaced = set(), [], []
+        root = pathlib.Path(__file__).resolve().parents[3]
+        for path in sorted(root.rglob("*.py")):
+            file = path.relative_to(root)
+            if file.parts[:3] == ("modules", "ballot-validation-ai", "tests") \
+                    or {"venv", ".venv", ".git", "site-packages"} & set(file.parts):
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            owner = dict.fromkeys(ast.walk(tree), f"{file.as_posix()}:<module>")
+            for top in tree.body:
+                if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    place = f"{file.as_posix()}:{top.name}"
+                    for statement in top.body:      # decorators and default values run at import: not part of it
+                        owner.update(dict.fromkeys(ast.walk(statement), place))
+                    if place in gated:
+                        first = next(s for s in top.body
+                                     if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)))
+                        if ast.unparse(first) != gate + "()":
+                            not_first.append(place)
+            allowed = set()                         # the only places where the gate's name may stand
+            for node in ast.walk(tree):             # parents come before their children
+                used = {getattr(node, "attr", None), getattr(node, "id", None)}
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    used.add(node.value)            # getattr(model, "fit")
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    used |= {p for a in node.names for p in a.name.split(".")}
+                    used |= set((getattr(node, "module", "") or "").split("."))
+                if used & operations:
+                    found.add(owner[node])
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                    allowed.add(node.func)
+                if isinstance(node, ast.ImportFrom) and (node.module, node.level) == ("decision", 0):
+                    allowed.update(a for a in node.names if a.asname is None)
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and file.as_posix() == src + "decision.py":
+                    allowed.add(node)
+                names = [value for _, value in ast.iter_fields(node)]       # every way to write or bind a name
+                if isinstance(node, (ast.Global, ast.Nonlocal)):
+                    names += node.names
+                if gate in names and node not in allowed:
+                    replaced.append(owner[node])
+        self.assertEqual(found, gated | helpers)
+        self.assertEqual(not_first, [])
+        self.assertEqual(replaced, [])
 
 
 if __name__ == "__main__":
