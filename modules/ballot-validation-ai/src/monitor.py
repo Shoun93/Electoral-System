@@ -5,11 +5,12 @@ MLOPS — GIÁM SÁT:
   * log_run(): ghi số liệu mỗi lần chạy vào một file JSON (lịch sử thí nghiệm).
   * check_drift(): so sánh số liệu lần chạy mới nhất với trung bình các lần trước; cảnh báo nếu giảm mạnh.
 """
-import json
 import os
 
 import numpy as np
 import pandas as pd
+
+from manifest import append_registry, read_registry
 
 PSI_THRESHOLD = 0.25
 
@@ -37,20 +38,13 @@ def monitor(train_csv, prod_csv):
 
 
 def log_run(metrics, path):
-    runs = []
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            runs = json.load(f)
-    runs.append(dict(metrics, run_index=len(runs)))
+    runs = read_registry(path) if os.path.exists(path) else []
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(runs, f, ensure_ascii=False, indent=1)
-    return runs
+    return append_registry(path, runs, dict(metrics, run_index=len(runs)))
 
 
 def check_drift(path, key="hybrid_acc", tol=0.05):
-    with open(path, encoding="utf-8") as f:
-        runs = json.load(f)
+    runs = read_registry(path)
     past = [r[key] for r in runs[:-1] if key in r]   # lần chạy cũ có thể chưa ghi chỉ số này
     if not past or key not in runs[-1]:
         print("Chưa đủ lịch sử để so sánh.")
