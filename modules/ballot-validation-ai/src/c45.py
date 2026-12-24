@@ -123,7 +123,7 @@ class C45Classifier:
             _need(type(counts) is list and len(counts) == n_classes)
             _need(all(type(c) is int and 0 <= c < 2 ** 53 for c in counts))
             _need(type(n) is int and n == sum(counts))
-            _need(type(pred) is int and 0 <= pred < n_classes)
+            _need(type(pred) is int and pred == counts.index(max(counts)))     # như argmax
             node = {"leaf": "feature" not in d, "counts": np.array(counts, dtype=np.int64), "n": n, "pred": pred}
             if not node["leaf"]:
                 feature, threshold = d["feature"], d["threshold"]

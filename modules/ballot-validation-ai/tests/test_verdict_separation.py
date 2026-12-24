@@ -16,7 +16,6 @@ import unittest
 from unittest import mock
 
 import cv2
-import joblib
 import numpy as np
 import torch
 
@@ -278,10 +277,10 @@ class TestModelIntegrity(TempDirCase):
             json.dump(m, f)
 
     def assert_refused_before_load(self, message="(?i)manifest"):
-        with mock.patch.object(joblib, "load") as jl, mock.patch.object(torch, "load") as tl:
+        with mock.patch.object(predict.C45Classifier, "from_dict") as c45, mock.patch.object(torch, "load") as tl:
             with self.assertRaisesRegex(SystemExit, message):
                 predict.load_models()
-        jl.assert_not_called()
+        c45.assert_not_called()
         tl.assert_not_called()
 
     def test_matching_run_loads(self):

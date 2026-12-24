@@ -108,7 +108,10 @@ def read_registry(path):
 
 
 def append_registry(path, entries, entry):
-    """Thêm một mục vào entries (kết quả của read_registry) rồi ghi nguyên tử."""
+    """Thêm một mục vào entries (kết quả của read_registry) rồi ghi nguyên tử.
+
+    Giới hạn: mỗi lúc chỉ một run. Hai run song song có thể làm mất một mục, và từ đó mọi run sau đều bị từ
+    chối; một người phải khôi phục mục đó theo run_id ghi trong manifest."""
     entries.append(dict(entry, prev_sha256=_entries_sha256(entries)))
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -136,27 +139,42 @@ def registry_anchor(results_dir):
 
 
 def check_registry_anchor(results_dir):
-    """So hai sổ với mốc neo của run hoàn tất gần nhất. Chưa có run hoặc manifest cũ không có mốc: không kiểm.
+    """So hai sổ với mốc neo của mọi run có manifest, không phụ thuộc latest_run.txt. Manifest cũ không có
+    mốc thì bỏ qua; manifest không đọc được thì từ chối.
 
-    Giới hạn: người sửa được latest_run.txt hoặc manifest.json cùng với sổ vẫn qua được, và mục của các run
-    lỗi sau run hoàn tất gần nhất chưa được neo."""
-    try:
-        run_dir = latest_run_dir(results_dir)
-    except FileNotFoundError:
+    Vẫn không phát hiện được: xóa thư mục run hoặc manifest của nó; người sửa cả manifest lẫn sổ; các mục
+    thêm sau run hoàn tất gần nhất."""
+    runs = os.path.join(results_dir, "runs")
+    marks = []
+    for run_id in sorted(os.listdir(runs)) if os.path.isdir(runs) else []:
+        path = os.path.join(runs, run_id, "manifest.json")
+        if not os.path.lexists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                manifest = json.load(f)
+            if not isinstance(manifest, dict):
+                raise ValueError
+            if "registry_anchor" in manifest:
+                marks += [(n, manifest["registry_anchor"][n]["count"], manifest["registry_anchor"][n]["sha256"])
+                          for n in ANCHORED]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            raise RegistryIntegrityError(f"runs/{run_id}/manifest.json: mốc neo của sổ không đọc được") from None
+    if not marks:
         return
-    try:
-        with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
-            manifest = json.load(f)
-        if "registry_anchor" not in manifest:
-            return
-        marks = [(n, manifest["registry_anchor"][n]["count"], manifest["registry_anchor"][n]["sha256"])
-                 for n in ANCHORED]
-    except (ValueError, KeyError, TypeError):
-        raise RegistryIntegrityError("manifest.json: mốc neo của sổ không đọc được") from None
+    registries = {name: _anchored_entries(results_dir, name) for name in ANCHORED}
     for name, count, digest in marks:
-        entries = _anchored_entries(results_dir, name)
+        entries = registries[name]
         if type(count) is not int or len(entries) < count or _entries_sha256(entries[:count]) != digest:
-            raise RegistryIntegrityError(f"{name}: không khớp mốc neo của run hoàn tất gần nhất")
+            raise RegistryIntegrityError(f"{name}: không khớp mốc neo của một run đã hoàn tất")
+
+
+def check_registries_before_anchor(results_dir, registered):
+    """Ngay trước khi neo: sổ Test vẫn bắt đầu bằng đúng các mục run này đã đọc và mục của chính nó
+    (registered), và hai sổ vẫn khớp mọi mốc cũ."""
+    if read_test_registry(results_dir)[:len(registered)] != registered:
+        raise RegistryIntegrityError("TEST_OBSERVED.json: bị thay đổi trong lúc chạy")
+    check_registry_anchor(results_dir)
 
 
 def _registry_path(results_dir):
@@ -169,8 +187,8 @@ def read_test_registry(results_dir):
 
 
 def register_test_read(results_dir, run_id, commit):
-    """Chỉ THÊM mục mới. Không sửa mục cũ."""
-    append_registry(_registry_path(results_dir), read_test_registry(results_dir),
+    """Chỉ THÊM mục mới. Không sửa mục cũ. Trả về sổ sau khi thêm."""
+    return append_registry(_registry_path(results_dir), read_test_registry(results_dir),
                     {"run_id": run_id, "commit": commit,
                      "utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
 
@@ -216,10 +234,15 @@ def write_latest(results_dir, run_id):
 
 
 def latest_run_dir(results_dir):
-    """FileNotFoundError nếu chưa có run nào hoàn tất."""
-    with open(os.path.join(results_dir, "latest_run.txt"), encoding="utf-8") as f:
-        run_id = f.read().strip()
+    """FileNotFoundError nếu chưa có run nào hoàn tất hoặc latest_run.txt không chỉ tới một thư mục run."""
+    try:
+        with open(os.path.join(results_dir, "latest_run.txt"), encoding="utf-8") as f:
+            run_id = f.read().strip()
+    except UnicodeDecodeError:
+        raise FileNotFoundError("latest_run.txt không phải UTF-8") from None
+    if run_id in ("", ".", "..") or os.path.basename(run_id) != run_id:
+        raise FileNotFoundError("latest_run.txt không chứa tên một thư mục run")
     path = os.path.join(results_dir, "runs", run_id)
-    if not run_id or not os.path.isfile(os.path.join(path, "manifest.json")):
+    if not os.path.isfile(os.path.join(path, "manifest.json")):
         raise FileNotFoundError(f"Run '{run_id}' không có manifest.json")
     return path

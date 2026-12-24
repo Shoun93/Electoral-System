@@ -90,6 +90,8 @@ def load_models():
         c45 = C45Classifier.from_dict(json.loads(c45_data))
     except (ValueError, RecursionError) as e:
         sys.exit(f"Không đọc được mô hình C4.5 từ {c45_path} ({type(e).__name__}). Chạy main.py trước.")
+    if c45.class_names_ != CFG["labels"]:
+        sys.exit(f"{c45_path} có danh sách nhãn khác cấu hình. Chạy main.py trước.")
     return c45, (_load_ensemble(MarkCNN, mark_data, mark_path), _load_ensemble(StrayNet, stray_data, stray_path)), th
 
 
@@ -105,7 +107,7 @@ def _read_verified(run_dir, names):
         with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
             artifacts = json.load(f)["artifacts"]
         expected = [artifacts[name] for name in names]
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
         sys.exit(f"Không đọc được hash mô hình từ manifest của {run_dir} ({type(e).__name__}). Không nạp mô hình nào.")
     blobs = []
     for name, digest in zip(names, expected):
@@ -135,7 +137,8 @@ def load_thresholds(data, path):
         content = json.loads(data)
         th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray")}
         if content["threshold_source"] != "OOF_TRAIN_ONLY" \
-                or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()):
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
+                or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45", "tau_stray")) or th["leaf_min_n"] < 0:
             raise ValueError
         return th
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:

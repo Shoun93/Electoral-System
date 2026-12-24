@@ -180,10 +180,9 @@ def _run(run_id, run_dir, results_dir):
     cache_dir = os.path.join(results_dir, "cache")
     os.makedirs(models_dir)
     started = _utc()
-    registry_before = mf.read_test_registry(results_dir)
     git = mf.git_info()
     # A-016, OD-12: đăng ký lượt đọc Test trước khi đọc dữ liệu, nên run lỗi vẫn để lại dấu vết.
-    mf.register_test_read(results_dir, run_id, git["git_commit"])
+    registered = mf.register_test_read(results_dir, run_id, git["git_commit"])
 
     source_key = dataset_key()
     data = load_dataset()
@@ -205,7 +204,9 @@ def _run(run_id, run_dir, results_dir):
 
     # CNN theo ô: ensemble các mô hình fold, để val/test cùng phân phối với OOF của train.
     folds = int(CFG["mark_cnn"].get("folds", 5))
+    computed = set()        # ensemble được huấn luyện trong chính run này, không lấy từ cache
     def compute_marks():
+        computed.add("mark")
         p_tr, models = oof_mark_probs(C[tr], M[tr], groups=groups[tr], strat=y[tr], k=folds, seed=seed,
                                       return_models=True)
         return {"tr": p_tr, "va": predict_marks_ensemble(models, C[va]),
@@ -227,6 +228,7 @@ def _run(run_id, run_dir, results_dir):
     has_stray = np.array([n_strays[str(name)] > 0 for name in files])
     stray_folds = int(CFG["stray_cnn"]["folds"])
     def compute_stray():
+        computed.add("stray")
         XS = load_inputs(files, raw_dir)
         s_tr_, models = oof_stray(XS[tr], has_stray[tr].astype(int), groups[tr], seed=seed, k=stray_folds)
         return {"tr": s_tr_[:, None], "va": predict_ensemble(models, XS[va])[:, None],
@@ -336,8 +338,8 @@ def _run(run_id, run_dir, results_dir):
 
     log_path = os.path.join(results_dir, mf.METRICS_LOG)
     log_run({"run_id": run_id, "evaluation_label": privacy.EVALUATION_LABEL,
-             "c45_manual_acc": metrics["c45_manual"]["accuracy"],
-             "cnn_full_acc": metrics["cnn_full_image"]["accuracy"],
+             "c45_manual_acc_observed_test": metrics["c45_manual"]["accuracy"],
+             "cnn_full_acc_observed_test": metrics["cnn_full_image"]["accuracy"],
              "hybrid_acc_oof": round(float((pred_oof == y[tr]).mean()), 4),
              "hybrid_acc_observed_test": metrics["hybrid_cnn_c45_observed_test"]["accuracy"],
              "coverage_observed_test": sel["coverage"]}, log_path)
@@ -350,13 +352,17 @@ def _run(run_id, run_dir, results_dir):
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
     mf.lock_artifacts(paths.values())
+    mf.check_registries_before_anchor(results_dir, registered)
     mf.write_manifest(run_dir, {
         "run_id": run_id, "started_utc": started, "finished_utc": _utc(), "git": git,
         "config_sha256": mf.config_sha256(), "source_key": source_key, "seed": seed,
         "library_versions": mf.lib_versions(LIBS), "locked": True,
-        "test_observed": {"registry_entries_before_run": len(registry_before), "independent": False},
+        "test_observed": {"registry_entries_before_run": len(registered) - 1, "independent": False},
         "compute": {"device": DEVICE, "deterministic": torch.are_deterministic_algorithms_enabled(),
-                    "cuda_version": torch.version.cuda, "num_threads": torch.get_num_threads()},
+                    "cuda_version": torch.version.cuda, "num_threads": torch.get_num_threads(),
+                    # "deterministic" chỉ nói về run này, không nói về run đã tạo ra cache.
+                    "mark_ensemble_from_cache": "mark" not in computed,
+                    "stray_ensemble_from_cache": "stray" not in computed},
         "registry_anchor": mf.registry_anchor(results_dir),
         "data_origin": CFG["data"]["origin"], "evaluation_label": privacy.EVALUATION_LABEL,
         "opening_store_sha256": store_sha256,

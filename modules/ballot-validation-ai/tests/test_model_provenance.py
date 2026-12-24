@@ -10,7 +10,9 @@ import io
 import json
 import os
 import pickle
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -25,6 +27,7 @@ from test_wiring import PipelineCase, main, predict, tree                    # n
 
 import feature_c45                                                           # noqa: E402
 import manifest as mf                                                        # noqa: E402
+import train_c45                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
 from monitor import check_drift, log_run                                     # noqa: E402
@@ -38,7 +41,7 @@ def small_tree():
     X = rng.random((200, 4))
     y = (X[:, 0] > 0.5).astype(int) + 2 * (X[:, 1] > 0.3).astype(int)
     y[::17] = 4
-    clf = C45Classifier(max_depth=4, min_leaf=3).fit(X, y, feature_names=list("abcd"), class_names=list("vbewm"))
+    clf = C45Classifier(max_depth=4, min_leaf=3).fit(X, y, feature_names=list("abcd"), class_names=main.CFG["labels"])
     return clf, rng.random((300, 4))
 
 
@@ -107,6 +110,30 @@ class TestC45Json(unittest.TestCase):
                     C45Classifier.from_dict(d)
 
 
+class TestC45Strict(unittest.TestCase):
+    def test_r3_pred_must_be_the_first_largest_count(self):
+        good = small_tree()[0].to_dict()
+        d = copy.deepcopy(good)
+        d["tree"]["pred"] = (d["tree"]["pred"] + 1) % 5
+        with self.assertRaises(ValueError):
+            C45Classifier.from_dict(d)
+        leaf = {"counts": [0, 2, 2, 0, 0], "n": 4, "pred": 2}        # hòa: argmax lấy lớp đầu tiên
+        with self.assertRaises(ValueError):
+            C45Classifier.from_dict(dict(good, tree=leaf))
+        C45Classifier.from_dict(dict(good, tree=dict(leaf, pred=1)))
+
+    def test_r3_no_unreadable_model_is_written(self):
+        x, y = np.random.default_rng(0).random((40, 8)), np.arange(40) % 5
+        opened = dict(main.CFG["decision"], acceptance_policy_approved=True, oof_selection_authorized=True,
+                      nested_oof_selection_implemented=True, invalid_labels=[1, 2, 3, 4], nfr10_target=0.9,
+                      coverage_min=0.1)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(main.CFG, {"decision": opened}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                train_c45.train_c45(x, y, x, y, tag="m", hp={"max_depth": 65}, model_dir=d)
+            self.assertEqual(os.listdir(d), [])
+
+
 class RunCase(TempDirCase):
     def make_run(self, run_id="run-1"):
         """Run giả đã hoàn tất với bốn file mà predict.py nạp."""
@@ -134,6 +161,50 @@ class RunCase(TempDirCase):
 
 
 class TestLoadModels(RunCase):
+    def rewrite(self, run, name, content):
+        write(os.path.join(run, name), content)
+        self.write_manifest(run)
+
+    def test_r3_deep_manifest_and_non_utf8_pointer_are_refused_normally(self):
+        run = self.make_run()
+        write(os.path.join(run, "manifest.json"), b"[" * 100000)
+        self.assert_refused_before_load()
+        write(os.path.join(self.results, "latest_run.txt"), b"\xff\xfe")
+        self.assert_refused_before_load("latest_run.txt")
+
+    def test_r3_run_id_must_be_a_plain_folder_name(self):
+        run = self.make_run()
+        os.makedirs(os.path.join(self.results, "runs", "a"))
+        shutil.copytree(run, os.path.join(self.results, "runs", "a", "b"))
+        shutil.copyfile(os.path.join(run, "manifest.json"), os.path.join(self.results, "manifest.json"))
+        for run_id in ("a/b", "../runs/run-1", run, "..", "."):
+            with self.subTest(run_id):
+                write(os.path.join(self.results, "latest_run.txt"), run_id.encode())
+                with self.assertRaises(FileNotFoundError):
+                    mf.latest_run_dir(self.results)
+        write(os.path.join(self.results, "latest_run.txt"), b"run-1\n")
+        self.assertEqual(mf.latest_run_dir(self.results), run)
+
+    def test_r3_threshold_ranges(self):
+        run = self.make_run()
+        for change in ({"tau_cnn": -0.01}, {"tau_cnn": 1.01}, {"tau_c45": -1}, {"tau_c45": 2}, {"tau_stray": -0.5},
+                       {"tau_stray": 1.5}, {"leaf_min_n": -1}):
+            with self.subTest(str(change)):
+                self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **change)).encode())
+                with self.assertRaisesRegex(SystemExit, "thresholds.json"):
+                    predict.load_models()
+        edges = {"tau_cnn": 0, "tau_c45": 1, "tau_stray": 1.0, "leaf_min_n": 0}
+        self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **edges)).encode())
+        self.assertEqual(predict.load_models()[2], edges)
+
+    def test_r3_other_class_names_are_refused(self):
+        run = self.make_run()
+        tree_ = small_tree()[0].to_dict()
+        tree_["class_names"] = tree_["class_names"][::-1]
+        self.rewrite(run, FILES[0], json.dumps(tree_).encode())
+        with self.assertRaisesRegex(SystemExit, "hybrid_c45.json"):
+            predict.load_models()
+
     def test_ac2_one_changed_byte_or_missing_entry_or_swapped_file(self):
         for i, name in enumerate(FILES):
             with self.subTest("changed byte", file=name):
@@ -279,7 +350,8 @@ class TestRunProvenance(PipelineCase):
         self.assertEqual(seen, [(7, True, ":4096:8"), (42, True, ":16:8")])
         self.assertEqual(read_json(run, "manifest.json")["compute"],
                          {"device": train_cnn.DEVICE, "deterministic": True, "cuda_version": torch.version.cuda,
-                          "num_threads": torch.get_num_threads()})
+                          "num_threads": torch.get_num_threads(), "mark_ensemble_from_cache": False,
+                          "stray_ensemble_from_cache": False})
 
     def test_ac6_train_cnn_uses_the_seed(self):
         x, y = np.zeros((2, 8, 8), np.float32), np.arange(2)
@@ -333,10 +405,96 @@ class TestRunProvenance(PipelineCase):
             with self.subTest(label):
                 write(os.path.join(run, "manifest.json"), json.dumps(dict(manifest, registry_anchor=anchor)).encode())
                 self.refused()
-        del manifest["registry_anchor"]                              # manifest cũ: không kiểm
         write(os.path.join(run, "manifest.json"), json.dumps(manifest).encode())
+        for name in os.listdir(os.path.join(self.results, "runs")):  # manifest cũ, không có mốc: không kiểm
+            path = os.path.join(self.results, "runs", name, "manifest.json")
+            if os.path.exists(path):
+                old = read_json(path)
+                del old["registry_anchor"]
+                write(path, json.dumps(old).encode())
         write(os.path.join(self.results, "metrics_log.json"), b"[]")
         self.run_main()
+
+
+class TestRunRegistries(PipelineCase):
+    run_main = TestRunProvenance.run_main
+
+    def manifests(self):
+        return sorted(p for p in tree(os.path.join(self.results, "runs"))[1] if p.endswith("manifest.json"))
+
+    def test_r3_registry_cut_during_a_run(self):
+        real = self.stubs["predict_cnn"]
+        for i, (name, cut) in enumerate((("TEST_OBSERVED.json", lambda e: e[:-1]), ("TEST_OBSERVED.json", lambda e: []),
+                                         ("TEST_OBSERVED.json", None), ("metrics_log.json", lambda e: e[:-1]))):
+            with self.subTest(name, case=i):
+                results = os.path.join(self.dir, f"results-{i}")
+                self.results = self.cfg["results_dir"] = results
+                self.stubs["predict_cnn"] = real
+                self.run_main()
+                self.run_main()
+                before = self.manifests(), read(os.path.join(results, "latest_run.txt"))
+                path = os.path.join(results, name)
+
+                def cut_then_predict(m, X):
+                    if cut is None:
+                        os.remove(path)
+                    else:
+                        write(path, json.dumps(cut(read_json(path))).encode())
+                    return real(m, X)
+
+                self.stubs["predict_cnn"] = cut_then_predict
+                with self.assertRaises(mf.RegistryIntegrityError):
+                    self.run_main()
+                self.assertEqual((self.manifests(), read(os.path.join(results, "latest_run.txt"))), before)
+
+    def test_r3_first_run_own_entry_removed(self):
+        real = self.stubs["predict_cnn"]
+
+        def cut_then_predict(m, X):
+            write(os.path.join(self.results, "TEST_OBSERVED.json"), b"[]")
+            return real(m, X)
+
+        self.stubs["predict_cnn"] = cut_then_predict
+        with self.assertRaises(mf.RegistryIntegrityError):
+            self.run_main()
+        self.assertEqual(self.manifests(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.results, "latest_run.txt")))
+
+    def test_r3_every_anchor_counts_whatever_latest_run_says(self):
+        first = os.path.basename(self.run_main())
+        self.run_main()
+        path, pointer = os.path.join(self.results, "metrics_log.json"), os.path.join(self.results, "latest_run.txt")
+        write(path, json.dumps(read_json(path)[:-1]).encode())       # cắt mục của run mới nhất
+        for label, content in (("older run", first.encode()), ("removed", None), ("other", b"nothing")):
+            with self.subTest(label):
+                if content is None:
+                    os.remove(pointer)
+                else:
+                    write(pointer, content)
+                with self.assertRaises(mf.RegistryIntegrityError):
+                    self.run_main()
+
+    def test_r3_deep_manifest_stops_the_next_run(self):
+        write(os.path.join(self.run_main(), "manifest.json"), b"[" * 100000)
+        with self.assertRaises(mf.RegistryIntegrityError):
+            self.run_main()
+
+    def test_r3_logged_keys_and_values(self):
+        self.run_main()
+        last = read_json(self.results, "metrics_log.json")[-1]
+        self.assertEqual(last["hybrid_acc_oof"], 1.0)                # OOF giả đúng hết, Test thì không
+        self.assertNotEqual(last["hybrid_acc_observed_test"], 1.0)
+        self.assertLessEqual({"c45_manual_acc_observed_test", "cnn_full_acc_observed_test"}, set(last))
+        self.assertFalse({"c45_manual_acc", "cnn_full_acc"} & set(last))
+        with self.assertRaises(ValueError):
+            check_drift(os.path.join(self.results, "metrics_log.json"), key="acc_Observed_TEST")
+
+    def test_r3_manifest_states_cached_ensembles(self):
+        flags = []
+        for _ in range(2):
+            compute = read_json(self.run_main(), "manifest.json")["compute"]
+            flags.append((compute["mark_ensemble_from_cache"], compute["stray_ensemble_from_cache"]))
+        self.assertEqual(flags, [(False, False), (True, True)])
 
 
 class TestTorchLoadCalls(unittest.TestCase):
