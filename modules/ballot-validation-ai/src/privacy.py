@@ -62,6 +62,7 @@ BATCH_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 BALLOT_BLOCK_FIELDS = frozenset({"type", "commit"})
 ANCHOR_HASH_FIELDS = frozenset(f"{n}_sha256" for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest"))
 ANCHOR_BLOCK_FIELDS = ANCHOR_HASH_FIELDS | {"type", "evaluation_label"}
+BLOCK_KEYS = frozenset({"index", "timestamp", "data", "prev_hash", "nonce", "difficulty", "hash"})   # Block.to_dict
 
 
 class PrivacyPolicyError(RuntimeError):
@@ -124,15 +125,19 @@ def check_hashchain_no_plaintext(blocks):
         data = blk.get("data") if isinstance(blk, dict) else getattr(blk, "data", None)
         if not isinstance(data, dict):
             raise UnlinkabilityViolationError(f"Block {idx} trong hashchain không có data dạng object.")
+        if isinstance(blk, dict) and not blk.keys() <= BLOCK_KEYS:
+            raise UnlinkabilityViolationError(f"Block {idx} trong hashchain có khóa ngoài danh sách (PD-06a).")
         if idx == 0:
             # `is True`: 1 == True trong Python.
             ok = data.keys() == {"genesis"} and data["genesis"] is True
         elif data.get("type") == "ballot_commitment":
-            ok = BALLOT_BLOCK_FIELDS <= data.keys() <= BALLOT_BLOCK_FIELDS | {"batch_id"}
+            batch_id = data.get("batch_id", "-")          # không bắt buộc
+            ok = (BALLOT_BLOCK_FIELDS <= data.keys() <= BALLOT_BLOCK_FIELDS | {"batch_id"}
+                  and isinstance(batch_id, str) and BATCH_TOKEN_RE.fullmatch(batch_id))
             if ok:
                 cm.validate_hex(f"block[{idx}].commit", data["commit"], cm.SHA256_SIZE)
         elif data.get("type") == "model_anchor":
-            ok = data.keys() == ANCHOR_BLOCK_FIELDS
+            ok = data.keys() == ANCHOR_BLOCK_FIELDS and data["evaluation_label"] == EVALUATION_LABEL
             if ok:
                 for name in sorted(ANCHOR_HASH_FIELDS):
                     cm.validate_hex(f"block[{idx}].{name}", data[name], cm.SHA256_SIZE)
@@ -179,9 +184,16 @@ def export_shareable(run_dir, out_dir):
             contents[name] = f.read()
         if hashlib.sha256(contents[name]).hexdigest() != manifest["artifacts"].get(name):
             raise PrivacyPolicyError(f"{name} khác SHA-256 trong manifest")
-    batch = json.loads(contents["fabric_batch.json"])
-    check_no_filename_pseudo_id_map(batch)      # trước: thông báo của verify_batch_parity lặp lại tên trường lạ
-    fi.verify_batch_parity(batch)
+    valid = False
+    try:
+        batch = json.loads(contents["fabric_batch.json"])
+        check_no_filename_pseudo_id_map(batch)
+        fi.verify_batch_parity(batch)
+        valid = True
+    except ValueError:
+        pass
+    if not valid:                               # ném ngoài except: lỗi cũ lặp lại giá trị và tên trường của file
+        raise PrivacyPolicyError("fabric_batch.json sai hợp đồng")
     for field in ("batch_id", "set_id"):
         if not BATCH_TOKEN_RE.fullmatch(batch[field]):
             raise PrivacyPolicyError(f"{field} chỉ được gồm chữ, số, '_' và '-', tối đa 128 ký tự")
