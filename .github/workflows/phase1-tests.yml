@@ -31,6 +31,9 @@ jobs:
           python -m pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
           python -m pip check
           python -m pip freeze
+      # TODO(A-020, D-15): torch has no hash in both install steps. Read it on Linux x86-64 with the
+      # command below, see docs/audit/dependency_review_2026-12-24.md.
+      # python -m pip download torch==2.16.0+cpu --no-deps --python-version 3.11 --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu -d /tmp/t && python -m pip hash /tmp/t/*.whl
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
