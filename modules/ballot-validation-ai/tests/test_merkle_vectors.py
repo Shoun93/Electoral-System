@@ -3,6 +3,7 @@
 Chỉ dùng fixture tổng hợp; chưa đối soát bản export thật từ mạng Fabric (B06, NOT RUN).
 Chạy: python -m unittest tests/test_merkle_vectors.py -v
 """
+import contextlib
 import copy
 import hashlib
 import json
@@ -557,6 +558,61 @@ class TestReconcile(unittest.TestCase):
                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (10, 10)))
         self.assertEqual(p.returncode, 2)
         self.assertIn(b"NOT RECONCILED", p.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_h09_bad_ref_is_not_also_a_root_mismatch(self):
+        def edit(e):
+            aset(e, A)["refs"][0] = "x"
+            edit_batch(e, A1, refs=["x", *batch(e, A1)["refs"][1:]])
+
+        report = json.loads(self.run_tool(self.run_edited(edit))[1])
+        for where in ({"set_id": A}, {"batch_id": A1}):
+            kinds = {m["kind"] for m in report["mismatches"] if where.items() <= m.items()}
+            self.assertIn("bad_ref", kinds)
+            self.assertNotIn("root", kinds)
+        self.assertIsNone(report["batches"][0]["recomputed_root"])
+
+    def test_h09_max_bytes(self):
+        data = json.dumps(ledger_export()).encode()
+        src, out = os.path.join(self.dir, "e.json"), os.path.join(self.dir, "r.json")
+        with open(src, "wb") as f:
+            f.write(data)
+
+        def run(*args):
+            return subprocess.run([sys.executable, TOOL, *args], capture_output=True, timeout=60)
+
+        for bad in (["--max-bytes", str(len(data) - 1)], ["--max-bytes", "0"], ["--max-bytes", "-1"],
+                    ["--max-bytes", "x"], ["--max-bytes"]):
+            with self.subTest(bad):
+                self.assertEqual(run(src, out, *bad).returncode, 2)
+                self.assertFalse(os.path.exists(out))
+        self.assertIn(b"NOT RECONCILED", run(src, out, "--max-bytes", str(len(data) - 1)).stderr)
+        for i, args in enumerate((["--max-bytes", str(len(data))], ["--max-bytes", "9" * 18])):
+            self.assertEqual(run(*args, src, out + str(i)).returncode, 0)
+
+    def test_h09_default_limit_is_100_mib(self):
+        src, out = os.path.join(self.dir, "e.json"), os.path.join(self.dir, "r.json")
+        with open(src, "wb") as f:
+            f.truncate(100 * 1024 * 1024 + 1)
+        p = subprocess.run([sys.executable, TOOL, src, out], capture_output=True, timeout=60)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn(b"--max-bytes", p.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    @unittest.skipUnless(os.path.exists("/dev/stdin"), "cần /dev/stdin")
+    def test_h09_too_large_export_is_not_read_completely(self):
+        out = os.path.join(self.dir, "r.json")
+        p = subprocess.Popen([sys.executable, TOOL, "/dev/stdin", out, "--max-bytes", "10"],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.addCleanup(p.stderr.close)
+        self.addCleanup(p.stdin.close)
+        self.addCleanup(p.kill)
+        with contextlib.suppress(BrokenPipeError):
+            p.stdin.write(b"x" * 11)
+            p.stdin.flush()
+        # stdin còn mở: công cụ đọc hết file thì sẽ chờ mãi.
+        self.assertEqual(p.wait(timeout=30), 2)
+        self.assertIn(b"--max-bytes", p.stderr.read())
         self.assertFalse(os.path.exists(out))
 
     def test_existing_report_is_not_overwritten(self):

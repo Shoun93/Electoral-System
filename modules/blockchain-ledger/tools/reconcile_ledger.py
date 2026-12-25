@@ -1,6 +1,8 @@
 """Đối soát ngoại tuyến một bản export sổ cái: tính lại gốc Merkle và độ phủ của từng lô (B05, A-AC-13).
 
-    python modules/blockchain-ledger/tools/reconcile_ledger.py <export.json> <report.json>
+    python modules/blockchain-ledger/tools/reconcile_ledger.py <export.json> <report.json> [--max-bytes N]
+
+Export lớn hơn N byte (mặc định 100 MiB) bị từ chối, không đọc hết.
 
 Mã thoát: 0 = khớp; 1 = có sai lệch, xem report; 2 = đầu vào hoặc đường dẫn không dùng được, không ghi report.
 
@@ -28,6 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import merkle  # noqa: E402
 
+MAX_BYTES = 100 * 1024 * 1024
 PRIVATE_KEYS = ("ballotpriv", "imgidx")          # không bao giờ được có trong public state
 # Đúng các trường chaincode ghi. Thiếu hay sai kiểu: từ chối. Thừa: dấu hiệu dữ liệu riêng tư lọt ra public state.
 FIELDS = {"ballotcommit": {"commit": str, "recorder": str},
@@ -130,8 +133,9 @@ def reconcile(tables, history, found):
                 root = merkle.root(refs)
             except ValueError:
                 bad("bad_ref", **where)
-            if rec["root"] != root:
-                bad("root", **where, recorded=rec["root"], recomputed=root)
+            else:
+                if rec["root"] != root:
+                    bad("root", **where, recorded=rec["root"], recomputed=root)
         return root
 
     def need_ballots(refs, **where):
@@ -249,13 +253,29 @@ def reconcile(tables, history, found):
             "ballots_outside_sets": sum(c not in sets_of_ref for c in ballots)}
 
 
+def read_limited(path, limit):
+    """Đọc theo khúc và dừng ngay khi vượt limit byte."""
+    data = bytearray()
+    with open(path, "rb") as f:
+        while len(data) <= limit:
+            chunk = f.read(min(1 << 20, limit + 1 - len(data)))
+            if not chunk:
+                return data
+            data += chunk
+    raise BadExport(f"export lớn hơn --max-bytes {limit}")
+
+
 def main(argv):
-    if len(argv) != 2:
-        print("usage: reconcile_ledger.py <export.json> <report.json>", file=sys.stderr)
+    limit = MAX_BYTES
+    if "--max-bytes" in argv:
+        i = argv.index("--max-bytes")
+        value, argv = "".join(argv[i + 1:i + 2]), argv[:i] + argv[i + 2:]
+        limit = int(value) if re.fullmatch(r"[1-9][0-9]{0,17}", value) else None
+    if len(argv) != 2 or limit is None:
+        print("usage: reconcile_ledger.py <export.json> <report.json> [--max-bytes N]", file=sys.stderr)
         return 2
     try:
-        with open(argv[0], "rb") as f:
-            data = f.read()
+        data = read_limited(argv[0], limit)
         digest = hashlib.sha256(data).hexdigest()
         report = {**reconcile(*load(data)), "input_sha256": digest}
         out = (json.dumps(report, indent=1, sort_keys=True) + "\n").encode()

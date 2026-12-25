@@ -1576,7 +1576,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 	calls := map[string][][]string{
 		"AttestEmptySet":              {{sid("E")}, {sid("S")}, {""}},
 		"CommitBatch":                 {{bid("b"), sid("S"), "[]"}, {bid("L"), sid("S"), "x"}, {"", "", ""}},
-		"GetBallotCommit":             {{b.commitment()}, {"x"}},
+		"GetBallotCommit":             {{b.commitment()}, {imageOf("không có")}, {"x"}},
 		"ListUnbatchedRefs":           {{sid("S")}, {sid("S-open")}, {sid("không có")}, {"x"}},
 		"LockExpectedSet":             {{sid("S-open"), "0", "x"}, {sid("S-open"), strconv.Itoa(openRec.Count), openRec.Root}, {sid("S"), "1", "x"}, {sid("không có"), "1", "x"}, {"x", "1", "x"}, {sid("S-ghost"), "1", ghostRoot}},
 		"ProposeSupersedeExpectedSet": {{sid("S"), sid("S2"), refsArg(imageOf("mới")), "lý do"}, {sid("S"), sid("S-open"), "[]", ""}},
@@ -1584,7 +1584,7 @@ func TestACF09NoClientIDInErrorsResultsOrEvents(t *testing.T) {
 		"RecordModelAnchor":           {{testImageSHA, testImageSHA}, {"x", "x"}},
 		"RegisterExpectedBallots":     {{sid("S3"), refsArg(imageOf("mới"))}, {sid("S"), refsArg(imageOf("khác"))}, {sid("S4"), refsArg(b.commitment())}, {sid("S5"), "[]"}, {sid("S6"), refsArg(testImageSHA, testImageSHA)}, {sid("S7"), refsArg("x")}, {sid("S8"), "x"}, {"", "x"}},
 		"RejectExpectedSet":           {{sid("S")}, {sid("không có")}, {""}},
-		"VerifyBallot":                {{b.pseudoID}, {"x"}},
+		"VerifyBallot":                {{b.pseudoID}, {strings.Repeat("00", pseudoIDSize)}, {"x"}},
 		"VerifyBatch":                 {{bid("b")}, {bid("L")}},
 		"VerifySet":                   {{sid("S")}, {sid("không có")}, {"x"}},
 	}
@@ -2347,10 +2347,11 @@ func TestB0215Verification(t *testing.T) {
 	change("root của tập", true, false, putSet(func(s *ExpectedSetRecord) { s.Root = imageOf("sai") }))
 	change("count của tập", true, false, putSet(func(s *ExpectedSetRecord) { s.Count++ }))
 	change("count 0 root rỗng mà có refs", true, false, putSet(func(s *ExpectedSetRecord) { s.Count, s.Root = 0, "" }))
-	change("ref lặp trong tập", true, false, putSet(func(s *ExpectedSetRecord) {
-		s.Refs = []string{r[0], r[0], r[1], r[2], r[3]}
-		s.Count, s.Root = 5, rootOf(t, s.Refs...)
-	}))
+	change("ref lặp trong tập", false, false, // lô không còn là đoạn liền nhau của tập
+		putSet(func(s *ExpectedSetRecord) {
+			s.Refs = []string{r[0], r[0], r[1], r[2], r[3]}
+			s.Count, s.Root = 5, rootOf(t, s.Refs...)
+		}))
 
 	putState(t, st, "expectedset:"+sid("E"), ExpectedSetRecord{SetID: sid("E"), Refs: []string{}, Status: setClosed})
 	wantVerification(t, st, c, sid("E"), setClosed, true)
@@ -2514,5 +2515,183 @@ func TestB0218Registration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// ---- H-09: kiểm đầu vào và lô chặt hơn, private write cần hai tổ chức ----
+
+func TestH09CollectionEndorsementPolicy(t *testing.T) {
+	raw, err := os.ReadFile("collections.json")
+	must(t, err)
+	var colls []struct {
+		Name, Policy      string
+		EndorsementPolicy struct{ SignaturePolicy string }
+	}
+	must(t, json.Unmarshal(raw, &colls))
+	if len(colls) != 1 || colls[0].Name != privateColl || colls[0].Policy != "OR('Org2MSP.member','Org3MSP.member')" {
+		t.Fatalf("collection: %+v", colls)
+	}
+	if got := colls[0].EndorsementPolicy.SignaturePolicy; got != "AND('Org2MSP.peer','Org3MSP.peer')" {
+		t.Errorf("endorsementPolicy = %q", got)
+	}
+}
+
+func TestH09RefsTextLimit(t *testing.T) {
+	limit := maxSetRefsSyntheticTest * 80
+	one := refsArg(imageOf("một"))
+	padded := func(n int) string { return one + strings.Repeat(" ", n-len(one)) }
+	if _, err := parseRefs(padded(limit)); err != nil {
+		t.Errorf("đối chứng, đúng giới hạn: %v", err)
+	}
+	for name, text := range map[string]string{"dài hơn 1": padded(limit + 1), "hỏng và quá dài": strings.Repeat("x", limit+1)} {
+		if _, err := parseRefs(text); err == nil || !strings.Contains(err.Error(), "refsJSON dài quá") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestH09BatchLimitCheckedFirst(t *testing.T) {
+	st, c, officer := b01Ledger()
+	var refs []string
+	for i := 0; i <= maxBatchRefsSyntheticTest; i++ {
+		refs = append(refs, imageOf("ref "+strconv.Itoa(i)))
+	}
+	sort.Strings(refs)
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{{maxBatchRefsSyntheticTest, "không có tập"}, {maxBatchRefsSyntheticTest + 1, "số refs phải từ 1 đến 20"}} {
+		err := mustReject(t, st, func() error { return c.batch(officer, bid("x"), sid("không có"), refsArg(refs[:tc.n]...)) })
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%d ref: %v", tc.n, err)
+		}
+	}
+}
+
+func TestH09RecordIsReadStrictly(t *testing.T) {
+	good := baseBallot()
+	body := string(recordJSON(good.pred, good.conf, good.image))
+	send := func(record string) (error, *txState) {
+		st, c, officer := b01Ledger()
+		st.transient = map[string][]byte{"salt": []byte(good.salt), "record": []byte(record)}
+		return c.RecordBallot(officer, good.pseudoID, good.commitment()), st
+	}
+	if err, _ := send(body + " \n"); err != nil {
+		t.Errorf("đối chứng, khoảng trắng sau object: %v", err)
+	}
+	for name, record := range map[string]string{
+		"trường lạ":      strings.Replace(body, "{", `{"zzExtra":"zzValue",`, 1),
+		"object thứ hai": body + "{}",
+		"chữ thừa":       body + " zzValue",
+		"rỗng":           "",
+		"ngoặc thừa":     body + "}",
+	} {
+		err, st := send(record)
+		if err == nil || !strings.Contains(err.Error(), "'record' không đúng định dạng") || strings.Contains(err.Error(), "zz") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if st.tx.puts+st.tx.privPuts+st.tx.setEvents != 0 {
+			t.Errorf("%s: không được ghi", name)
+		}
+	}
+}
+
+func TestH09ConfFormat(t *testing.T) {
+	for conf, ok := range map[string]bool{
+		"0": true, "1": true, "0.5": true, "0.1234": true, "1.0": true, "1.0000": true, "0.0000": true,
+		"": false, "1.0001": false, "1.00000": false, "0.12345": false, ".5": false, "0.": false, "00.5": false,
+		"+0.5": false, "-0.0000": false, "5e-1": false, "0x1p-1": false, " 0.5": false, "0.5\n": false,
+	} {
+		st, c, officer := b01Ledger()
+		b := baseBallot()
+		b.conf = conf
+		err := b.send(st, c, officer)
+		if ok && err != nil {
+			t.Errorf("%q phải được nhận: %v", conf, err)
+		}
+		if !ok && (err == nil || err.Error() != "conf phải là số trong [0,1], tối đa 4 chữ số thập phân") {
+			t.Errorf("%q: %v", conf, err)
+		}
+	}
+}
+
+func TestH09ReadArgumentsCheckedFirst(t *testing.T) {
+	st, c, officer := b01Ledger()
+	b := baseBallot()
+	must(t, b.send(st, c, officer))
+	const arg = "zz-chưa-kiểm"
+	for name, tc := range map[string]struct {
+		call func() error
+		want string
+	}{
+		"GetBallotCommit": {func() error { _, err := c.GetBallotCommit(officer, arg); return err }, "commit phải là hex"},
+		"VerifyBallot":    {func() error { _, err := c.VerifyBallot(officer, arg); return err }, "pseudoID phải là hex"},
+		"VerifyBatch":     {func() error { _, err := c.VerifyBatch(officer, arg); return err }, "batchID không đúng dạng"},
+		"VerifyBallot/không có quyền": {func() error { _, err := c.VerifyBallot(ctxAs(st, mspCommission, ""), arg); return err },
+			"không được phép xác minh phiếu"},
+	} {
+		st.tx = txBuffer{}
+		err := tc.call()
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "zz-") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(st.tx.reads)+st.tx.privGets != 0 {
+			t.Errorf("%s: đã đọc sổ cái", name)
+		}
+	}
+	got, err := c.GetBallotCommit(officer, b.commitment())
+	if err != nil || got.Commit != b.commitment() {
+		t.Errorf("đối chứng: %v, %v", got, err)
+	}
+}
+
+func TestH09VerifyBallotPseudonymMustMatchRecord(t *testing.T) {
+	st, c, officer := b01Ledger()
+	b := baseBallot()
+	must(t, b.send(st, c, officer))
+	if ok, err := c.VerifyBallot(officer, b.pseudoID); err != nil || !ok {
+		t.Fatalf("đối chứng: %v, %v", ok, err)
+	}
+	// Commit tính từ đối số vẫn khớp; chỉ pseudoId trong bản ghi private khác.
+	key := "ballotpriv:" + b.pseudoID
+	st.private[key] = []byte(strings.Replace(string(st.private[key]), b.pseudoID, strings.Repeat("ef", pseudoIDSize), 1))
+	if ok, err := c.VerifyBallot(officer, b.pseudoID); err != nil || ok {
+		t.Errorf("pseudoID khác bản ghi: %v, %v", ok, err)
+	}
+}
+
+func TestH09VerifyBatchStatusAndContiguity(t *testing.T) {
+	for status, want := range map[string]bool{
+		setLocked: true, setClosed: true, setProposed: false, setRejected: false, setSuperseded: false, "": false,
+	} {
+		st, c, officer, r := b02Locked(t, 3)
+		legacyBatch(t, st, bid("L"), sid("S"), r)
+		set := storedSet(st, sid("S"))
+		set.Status = status
+		putState(t, st, "expectedset:"+sid("S"), set)
+		if ok, err := c.VerifyBatch(officer, bid("L")); err != nil || ok != want {
+			t.Errorf("trạng thái %q: %v, %v", status, ok, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		pick []int
+		want bool
+	}{"đoạn giữa": {[]int{1, 2}, true}, "cách quãng": {[]int{0, 2}, false}, "hai đầu": {[]int{0, 3}, false}} {
+		st, c, officer, r := b02Locked(t, 4)
+		legacyBatch(t, st, bid("L"), sid("S"), []string{r[tc.pick[0]], r[tc.pick[1]]})
+		if ok, err := c.VerifyBatch(officer, bid("L")); err != nil || ok != tc.want {
+			t.Errorf("%s: %v, %v", name, ok, err)
+		}
+	}
+}
+
+// Vai trò cho RecordModelAnchor còn mở (Q3.5, D-13.4): chỉ giới hạn theo MSP.
+func TestH09ModelAnchorIsLimitedByMSPOnly(t *testing.T) {
+	for i, who := range everyIdentity() {
+		st, c, _ := b01Ledger()
+		err := c.RecordModelAnchor(ctxAs(st, who.msp, who.role), imageOf("m"+strconv.Itoa(i)), imageOf("n"))
+		if (err == nil) != (who.msp == mspCommission) {
+			t.Errorf("%s: %v", who.id, err)
+		}
 	}
 }
