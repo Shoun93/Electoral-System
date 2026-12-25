@@ -6,11 +6,10 @@ Artifact của mỗi lần chạy nằm trong results/runs/<run_id>/ (không ghi
 """
 import contextlib, csv, datetime, hashlib, io, json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
-import cv2
 import numpy as np
 import torch
 from config import CFG, abspath
-from preprocess import dataset_key, load_dataset, split_train_val
+from preprocess import dataset_key, image_path, load_dataset, read_gray, split_train_val
 from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from baselines import train_baselines
 from train_c45 import train_c45
@@ -82,14 +81,6 @@ def _dump(obj):
 
 DETECTION_FIELDS = ("reason_code", "implementation_status", "detection_method", "review_status", "confidence",
                     "rule_version")
-
-def _read_gray(path):
-    """Ảnh xám, hoặc None nếu không đọc được. Không dùng cv2.imread: khi lỗi nó in đường dẫn."""
-    try:
-        data = np.fromfile(path, np.uint8)
-    except OSError:
-        return None
-    return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
 
 def _detection_line(gray, p_marks):
     """Chỉ các trường được liệt kê: không định danh, không số đo của ảnh hay của ô (OD-11)."""
@@ -304,7 +295,7 @@ def _run(run_id, run_dir, results_dir):
             for k, i in enumerate(tr))))
     mf.write_exclusive(os.path.join(run_dir, "detections.jsonl"), "".join(
         json.dumps(line, ensure_ascii=False) + "\n" for line in privacy.shuffled(
-            _detection_line(_read_gray(os.path.join(raw_dir, str(files[i]))), p_marks_te[k])
+            _detection_line(read_gray(image_path(raw_dir, str(files[i]))), p_marks_te[k])
             for k, i in enumerate(te))))
 
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])
@@ -313,7 +304,7 @@ def _run(run_id, run_dir, results_dir):
                          for n, f in (("hybrid_c45", "hybrid_c45.json"), ("mark_cnn", "mark_cnn.pt"),
                                       ("stray_cnn", "stray_cnn.pt"))},
                       "manifest_sha256": sha256_file(labels_path)})
-    image_sha = [sha256_file(os.path.join(raw_dir, str(files[i]))) for i in te]
+    image_sha = [sha256_file(image_path(raw_dir, str(files[i]))) for i in te]
     pred_label = ["PENDING_REVIEW" if pend_te[k] else labels[pred_h[k]] for k in range(len(te))]
     # WP-01, A02: pseudoID thay cho tên file; không tạo ánh xạ tên file <-> pseudo_id.
     entries, commits = [], []

@@ -10,9 +10,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import stat
+import warnings
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from config import CFG, MODULE_DIR, abspath
 from feature_c45 import extract_features, FEATURE_NAMES
@@ -20,6 +23,42 @@ from feature_c45 import extract_features, FEATURE_NAMES
 SIZE = CFG["preprocess"]["img_size"]
 REPO_ROOT = os.path.abspath(os.path.join(MODULE_DIR, "..", ".."))
 GENERATOR_PATH = os.path.join(REPO_ROOT, "dataset", "generate_dataset.py")
+
+# Giới hạn bảo vệ kỹ thuật (chống cạn bộ nhớ), không phải quy tắc về phiếu.
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 50_000_000
+
+
+def image_path(raw_dir, name):
+    """Đường dẫn thật của ảnh `name` trong raw_dir. Lỗi không chứa tên file."""
+    root = os.path.realpath(raw_dir)
+    path = os.path.realpath(os.path.join(root, name))
+    try:
+        inside = not os.path.isabs(name) and os.path.commonpath([root, path]) == root
+    except ValueError:                                   # khác ổ đĩa (Windows)
+        inside = False
+    if not inside:
+        raise ValueError("Tên ảnh trong manifest trỏ ra ngoài thư mục ảnh")
+    return path
+
+
+def read_gray(path):
+    """Ảnh xám, hoặc None nếu không đọc được hay vượt giới hạn. Không in đường dẫn như cv2.imread."""
+    try:
+        info = os.stat(path)
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_IMAGE_BYTES:
+            return None
+        # Chỉ đọc header. Giới hạn formats vì Pillow giải mã một số định dạng (ICO) ngay khi mở.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with Image.open(path, formats=("PNG", "JPEG", "BMP", "TIFF")) as header:
+                width, height = header.size
+        if width * height > MAX_IMAGE_PIXELS:
+            return None
+        img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_GRAYSCALE)
+    except Exception:                                    # file hỏng gây nhiều loại lỗi khác nhau
+        return None
+    return img if img is not None and img.size <= MAX_IMAGE_PIXELS else None
 
 
 def binarize_fullres(img_bgr_or_gray):
@@ -77,7 +116,7 @@ def dataset_key():
     h = hashlib.sha256(json.dumps([CFG["labels"], CFG["preprocess"], CFG["features"]], sort_keys=True).encode())
     labels_csv = abspath(CFG["data"]["labels_csv"])
     with open(labels_csv, encoding="utf-8") as f:
-        raw = [os.path.join(abspath(CFG["data"]["raw_dir"]), r["file"]) for r in csv.DictReader(f)]
+        raw = [image_path(abspath(CFG["data"]["raw_dir"]), r["file"]) for r in csv.DictReader(f)]
     src = os.path.dirname(os.path.abspath(__file__))
     code = [os.path.join(src, n) for n in ("preprocess.py", "feature_c45.py")]
     for p in [labels_csv, abspath(CFG["data"]["boxes_json"]), *code, *raw]:
@@ -102,11 +141,10 @@ def build_processed():
         layout = json.load(stream)
 
     X, F, C, M, y, split, files, groups = [], [], [], [], [], [], [], []
-    for row in rows:
-        image_path = os.path.join(abspath(CFG["data"]["raw_dir"]), row["file"])
-        img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+    for number, row in enumerate(rows, 1):
+        img = read_gray(image_path(abspath(CFG["data"]["raw_dir"]), row["file"]))
         if img is None:
-            raise FileNotFoundError(image_path)
+            raise ValueError(f"Không đọc được ảnh ở dòng {number} của manifest")
         binary = binarize_fullres(img)
         if row["file"] not in layout:
             raise ValueError(f"Thiếu ROI cho ảnh: {row['file']}")
