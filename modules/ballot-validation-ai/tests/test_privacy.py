@@ -148,7 +148,7 @@ class FakeRunCase(PipelineCase):
 class TestRunOutputs(FakeRunCase):
     def test_t_sec_02_t_priv_02_t_priv_08_independent_orders(self):
         runs = []
-        for _ in range(2):
+        for _ in range(3):          # lượt đầu chỉ để nạp import muộn: torch gọi uuid4 lúc import, lấy byte của nguồn có hạt giống
             rng = random.Random(20261223)
             with mock.patch("os.urandom", side_effect=rng.randbytes) as salts, \
                     mock.patch("random._urandom", side_effect=rng.randbytes) as orders:
@@ -156,11 +156,11 @@ class TestRunOutputs(FakeRunCase):
                 self.assertGreaterEqual(salts.call_count, 2 * N_TEST)
                 self.assertGreaterEqual(orders.call_count, N_TEST)
             runs.append((self.positions(), [r["conf_c45"] for r in read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))]))
-            for folder in (self.results, self.secrets):                 # lần hai có cùng run_id
+            for folder in (self.results, self.secrets):                 # các lượt có cùng run_id
                 os.rename(folder, f"{folder}-{len(runs)}")
-        self.assertEqual(runs[0], runs[1])                              # cùng hạt giống của test thì cùng kết quả
-        self.run_dir = self.run_dir.replace(self.results, self.results + "-2", 1)
-        files = runs[1][0]
+        self.assertEqual(runs[1], runs[2])                              # cùng hạt giống của test thì cùng kết quả
+        self.run_dir = self.run_dir.replace(self.results, self.results + "-3", 1)
+        files = runs[2][0]
         self.assertEqual({len(p) for p in files.values()}, {N_TEST})
         train_rows = read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))
         self.assertGreaterEqual(len(train_rows), 200)
