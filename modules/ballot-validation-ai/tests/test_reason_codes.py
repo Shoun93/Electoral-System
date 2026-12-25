@@ -126,6 +126,16 @@ class TestBooleanThresholds(_CFGSandbox):
                     self.assertEqual(res.review_status, rc.REVIEW_REQUIRED)
                     self.assertEqual(res.detail["status_reason"], "UNAPPROVED_OR_MISSING_THRESHOLD")
 
+    def test_r10_boolean_as_whole_range_is_missing_threshold(self):
+        image = np.zeros((64, 64), dtype=np.uint8)
+        for approved in (True, False):
+            for value in (True, False):
+                with self.subTest(approved=approved, value=value):
+                    CFG["reason_codes"]["r10"] = {**self.R10, "approved": approved, "brightness_range": value}
+                    res = rc.r10_image_quality("b1", image)
+                    self.assertEqual(res.review_status, rc.REVIEW_REQUIRED)
+                    self.assertEqual(res.detail["status_reason"], "UNAPPROVED_OR_MISSING_THRESHOLD")
+
     def test_zero_and_one_remain_numbers(self):
         # Đối chứng: 0 và 1 bằng False/True nhưng vẫn là ngưỡng hợp lệ.
         for max_candidates, status in ((0, rc.FLAGGED), (1, rc.PASS)):
