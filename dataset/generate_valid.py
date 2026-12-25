@@ -8,11 +8,12 @@ Dữ liệu GIẢ LẬP (BR-04). "valid" là nhãn hình thái, KHÔNG phải le
 Đặt file này CẠNH generate_dataset.py, rồi chạy:
     python generate_valid.py
     python generate_valid.py --n 500 --seed 7 --out ./out_test
-Đầu ra: <out>/data/valid_500/{raw,labels,metadata}/
+Đầu ra: <out>/data/valid_500/{raw,labels,metadata}/ (thư mục đích phải chưa có hoặc rỗng)
 """
 import argparse
 import collections
 import csv
+import hashlib
 import json
 import os
 import random
@@ -26,9 +27,11 @@ import generate_dataset as gd  # noqa: E402
 
 N_DEFAULT = 500
 LABEL = "valid"
+# Khác gd.RANDOM_SEED để bộ phiếu này không lặp lại cử tri và nhiễu của bộ gốc.
+VALID_SEED = 1042
 
 
-def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=42):
+def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=VALID_SEED):
     random.seed(seed)
     np.random.seed(seed)
     rng = np.random.default_rng(seed)
@@ -37,6 +40,9 @@ def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=42):
     raw_dir = os.path.join(base_dir, "raw")
     lab_dir = os.path.join(base_dir, "labels")
     meta_dir = os.path.join(base_dir, "metadata")
+    # Không trộn với ảnh của lần chạy trước.
+    if os.path.isdir(base_dir) and os.listdir(base_dir):
+        raise FileExistsError(f"Thư mục đích không rỗng: {base_dir}")
     for d in (raw_dir, lab_dir, meta_dir):
         os.makedirs(d, exist_ok=True)
 
@@ -58,7 +64,10 @@ def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=42):
         out_img, rboxes, params = gd._finish(arr, boxes, rng)
 
         fname = f"valid_{i:04d}.png"
-        out_img.save(os.path.join(raw_dir, fname), compress_level=1)
+        path = os.path.join(raw_dir, fname)
+        out_img.save(path, compress_level=1)
+        with open(path, "rb") as f:
+            image_sha256 = hashlib.sha256(f.read()).hexdigest()
         boxes_json[fname] = {"boxes": rboxes[:gd.NC], "left_band": rboxes[gd.NC],
                              "extra_zone": rboxes[gd.NC + 1]}
 
@@ -70,7 +79,7 @@ def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=42):
         row.update(meta)
         row.update(params)
         rows.append(row)
-        jsonl.append({"file": fname, "label": LABEL, "difficulty": diff, "case_type": case,
+        jsonl.append({"file": fname, "image_sha256": image_sha256, "label": LABEL, "difficulty": diff, "case_type": case,
                       "anchor": anchor, "template_boxes": boxes,
                       "marks": [m["spec"] for m in marks], "oracle": res,
                       "params": params, "meta": meta})
@@ -95,7 +104,7 @@ def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=42):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Sinh phiếu hợp lệ giả lập (nhãn valid).")
     p.add_argument("--n", type=int, default=N_DEFAULT)
-    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--seed", type=int, default=VALID_SEED)
     p.add_argument("--out", default=gd.DEFAULT_OUT)
     a = p.parse_args()
     generate_valid(a.out, a.n, a.seed)

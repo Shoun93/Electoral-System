@@ -1,0 +1,27 @@
+# Ngữ cảnh build là thư mục này; .dockerignore ở gốc repo không áp dụng ở đây.
+**/.git
+**/.env*
+**/*.key*
+**/*_sk
+**/*.pem
+**/*.crt
+**/*.cer
+**/*.der
+**/*.p12
+**/*.pfx
+**/*.enc
+**/*SECRET*
+**/wallet
+**/wallets
+**/organizations
+**/msp
+**/keystore
+**/electoral-local
+**/*.zip
+**/*.tar
+**/*.tgz
+**/*.gz
+**/*.7z
+**/*.rar
+**/*.bz2
+**/*.xz

@@ -88,3 +88,16 @@ Modules of `modules/blockchain-ledger/chaincode/ballot/go.mod`:
 7. **Not run:** no image was built or started, and the new workflow has not run yet.
 8. **Container user:** the images now run as user 10001. Results, cache, run models and the processed dataset go to `/electoral-local` (`configs/config.yaml`), not to folders in the image. User 10001 cannot create that folder, so a folder must be mounted there, and it must be writable by that user. The folders `results` and `processed` and the secrets folder (`BALLOT_SECRETS_DIR`) must belong to that user with mode 0700. The `docker run` command in the README does not ensure this. Today `main.py` stops at the approval gate before it writes. This must be solved before an approved run in a container.
 9. **Chaincode image built from its own folder:** the root `.dockerignore` does not protect it. `COPY . .` would copy a key from that folder into the build stage.
+
+## 2026-12-26 (H-10)
+
+This section closes no finding. A-020 stays open (D-15). The install commands did not change.
+
+- **torch hash (open point 1):** still missing, because `download.pytorch.org` is refused in this workspace. Read it on Linux x86-64:
+
+  `python -m pip download torch==2.16.0+cpu --no-deps --python-version 3.11 --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu -d /tmp/t && python -m pip hash /tmp/t/*.whl`
+
+  The value goes into a lock file as `torch==2.16.0+cpu --hash=sha256:<value>`. The workflow (two install steps) and the root `Dockerfile` must then install torch from that file with `--require-hashes`, `--no-deps` and the same `--index-url`, so that the check covers torch. `tests/test_supply_chain.py` (the exception `TORCH_INSTALL` and the lock check) changes with it. A file of its own avoids a second index for the packages of `requirements.lock`.
+- **Base image digests (open point 2):** still missing. Read each with `docker buildx imagetools inspect <image>` for `python:3.11-slim`, `golang:1.21-alpine` and `alpine:3.19`.
+- **Go toolchain (open point 4):** unchanged. A new Go version needs a check with the Fabric modules and CI first; `go.mod` did not change.
+- **Chaincode image (open point 9):** `modules/blockchain-ledger/chaincode/ballot/.dockerignore` now keeps keys, certificates, `.env`, wallets, `organizations`, MSP material, archives and `.git` out of the build context. A test checks the patterns only; no image was built. A secret under another file name is not excluded.
