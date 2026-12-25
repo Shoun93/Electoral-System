@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "fabric_batch.json, contract version 1 (I01a)",
-  "description": "Public batch artifact shared by modules/ballot-validation-ai (Python) and modules/blockchain-ledger (Go chaincode). ORDER RULE: refs is sorted by commitment in ascending lexicographic order. This same sorted list is the refs argument of RegisterExpectedBallots and the input of the Merkle root. SUBMISSION RULE: RecordBallot submissions follow commitment order, never input order. LIMIT 1: the chaincode keeps refs in the order received, so the order on the ledger is sorted only if each set is registered in one sorted RegisterExpectedBallots call. LIMIT 2: no submission layer exists, so the submission rule cannot be tested end to end. FIELDS: only the fields declared here are allowed. Salt, image_sha256, filenames, and index or position fields are never allowed. MODEL PROVENANCE: UNDECIDED — DEFERRED TO SEPARATE APPROVED WP (T-LBL-05). JSON Schema cannot express the order rule, count == length of refs, the root comparison, or the refusal of decimal forms such as 1.0 (a standard validator accepts them as integers). The contract check applies them from these descriptions.",
+  "description": "Public batch artifact shared by modules/ballot-validation-ai (Python) and modules/blockchain-ledger (Go chaincode). ORDER RULE: refs is sorted by commitment in ascending lexicographic order. This same sorted list is the refs argument of RegisterExpectedBallots and the input of the Merkle root. SUBMISSION RULE: RecordBallot submissions follow commitment order, never input order. LIMIT 1: the chaincode refuses refs that are not strictly ascending, and one RegisterExpectedBallots call registers one whole set. LIMIT 2: no submission layer exists, so the submission rule cannot be tested end to end. FIELDS: only the fields declared here are allowed. Salt, image_sha256, filenames, and index or position fields are never allowed. MODEL PROVENANCE: UNDECIDED — DEFERRED TO SEPARATE APPROVED WP (T-LBL-05). JSON Schema cannot express the order rule, count == length of refs, the root comparison, or the refusal of decimal forms such as 1.0 (a standard validator accepts them as integers). The contract check applies them from these descriptions.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "batch_id", "set_id", "refs", "count"],
@@ -12,12 +12,12 @@
       "const": 1
     },
     "batch_id": {
-      "description": "Batch identifier.",
+      "description": "Batch identifier. It has no meaning on the ledger.",
       "type": "string",
       "minLength": 1
     },
     "set_id": {
-      "description": "Identifier of the expected set: the setID argument of RegisterExpectedBallots.",
+      "description": "Local identifier of the expected set described by this file. It is not the ID on the ledger.",
       "type": "string",
       "minLength": 1
     },

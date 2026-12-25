@@ -33,6 +33,27 @@ const pythonBatch = `{
  "expected_root_local_only": "8be871f13785b4c81a1700459c76ac2b3ae2caebb7876c376e223c6adff98c47"
 }`
 
+// pythonPlan là kết quả nguyên văn của một lần fabric_integration.plan_registration trên pythonBatch.
+const pythonPlan = `{
+ "local_set_id": "set-observed-test-3-8be871f13785b4c8",
+ "sets": [
+  {
+   "schema_version": 1,
+   "function": "RegisterExpectedBallots",
+   "args": [
+    "set_6688250f3f7acba610cefd619b29260c",
+    "[\"5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9\",\"6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b\",\"d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35\"]"
+   ],
+   "refs": [
+    "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+   ],
+   "count": 3
+  }
+ ]
+}`
+
 const ledgerSetID = "set_0123456789abcdef0123456789abcdef"
 
 type batchSchema struct {
@@ -257,5 +278,85 @@ func TestCON01WhatTheChaincodeEnforcesItself(t *testing.T) {
 	must(t, c.RegisterExpectedBallots(officer, ledgerSetID, refsArg(a, b)))
 	if stored := storedSet(st, ledgerSetID); !reflect.DeepEqual(stored.Refs, []string{a, b}) {
 		t.Fatalf("chaincode phải giữ đúng refs đã nhận: %v", stored.Refs)
+	}
+}
+
+// Kế hoạch đăng ký của Python đi thẳng vào chaincode: tham số dùng nguyên văn, tập khóa được.
+func TestCON01PythonPlanRegistersAndLocks(t *testing.T) {
+	batch, err := checkBatch(loadSchema(t), pythonBatch)
+	must(t, err)
+	var plan struct {
+		LocalSetID string `json:"local_set_id"`
+		Sets       []struct {
+			Function string
+			Args     []string
+		}
+	}
+	must(t, json.Unmarshal([]byte(pythonPlan), &plan))
+	if plan.LocalSetID != batch.SetID || len(plan.Sets) != 1 || plan.Sets[0].Function != "RegisterExpectedBallots" || len(plan.Sets[0].Args) != 2 {
+		t.Fatalf("kế hoạch không đúng dạng: %+v", plan)
+	}
+	st, c, officer := b01Ledger()
+	for _, ref := range batch.Refs {
+		putState(t, st, "ballotcommit:"+ref, BallotCommitRecord{ref, mspCountingBoard})
+	}
+	setID := plan.Sets[0].Args[0]
+	must(t, c.RegisterExpectedBallots(officer, setID, plan.Sets[0].Args[1]))
+	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), setID, batch.Count, *batch.Root))
+	if stored := storedSet(st, setID); stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) {
+		t.Errorf("tập trên sổ cái khác kế hoạch: %+v", stored)
+	}
+}
+
+// Mẫu xuất sổ cái mà công cụ Python đọc phải là đúng những gì chaincode ghi: đổi dạng bản ghi thì cả hai phía đều đỏ.
+func TestB02LedgerExportSampleMatchesChaincode(t *testing.T) {
+	st, c, officer := b01Ledger()
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+
+	a := setupLockedSet(t, st, c, sid("a"), 5)
+	must(t, c.batch(officer, bid("a1"), sid("a"), refsArg(a[:3]...)))
+	must(t, c.batch(officer, bid("a2"), sid("a"), refsArg(a[3:]...)))
+	b := setupLockedSet(t, st, c, sid("b"), 3)
+	must(t, c.batch(officer, bid("b1"), sid("b"), refsArg(b[:2]...)))
+
+	d := recordBallots(t, st, c, "d", 2) // d[0] đăng ký lại, d[1] để tự do
+	must(t, c.RegisterExpectedBallots(officer, sid("d"), refsArg(d...)))
+	must(t, c.reject(supervisor, sid("d")))
+	p := []string{d[0], recordBallots(t, st, c, "p", 1)[0]}
+	sort.Strings(p)
+	must(t, c.RegisterExpectedBallots(officer, sid("c"), refsArg(p...)))
+
+	must(t, c.RecordModelAnchor(ctxAs(st, mspCommission, ""), imageOf("model"), imageOf("manifest")))
+
+	state, history := map[string]interface{}{}, map[string]interface{}{}
+	for k, raw := range st.state {
+		var v interface{}
+		must(t, json.Unmarshal(raw, &v))
+		state[k] = v
+		if strings.HasPrefix(k, "batch:") {
+			history[k] = []interface{}{v}
+		}
+	}
+	raw, err := os.ReadFile("../../../../testdata/ledger_export_b02.json")
+	must(t, err)
+	var sample struct {
+		SchemaVersion  int `json:"schema_version"`
+		KeyCount       int `json:"key_count"`
+		State, History map[string]interface{}
+	}
+	must(t, json.Unmarshal(raw, &sample))
+	if sample.SchemaVersion != 1 || sample.KeyCount != len(state) {
+		t.Errorf("schema_version %d, key_count %d, sổ cái có %d khóa", sample.SchemaVersion, sample.KeyCount, len(state))
+	}
+	for name, pair := range map[string][2]map[string]interface{}{"state": {state, sample.State}, "history": {history, sample.History}} {
+		got, want := pair[0], pair[1]
+		if len(got) != len(want) {
+			t.Errorf("%s: %d khóa, mẫu có %d", name, len(got), len(want))
+		}
+		for k, v := range got {
+			if !reflect.DeepEqual(v, want[k]) {
+				t.Errorf("%s[%s] khác mẫu", name, k)
+			}
+		}
 	}
 }
