@@ -90,13 +90,11 @@ def stray_threshold(p_oof, has_stray, recall=0.99):
 
 def load_inputs(files, raw_dir):
     """Đọc ảnh gốc → (N,213,300) float32 max-pool. Tách riêng để cache."""
-    import cv2
-    import os
-    from preprocess import binarize_fullres
+    from preprocess import binarize_fullres, image_path, read_gray
     out = np.zeros((len(files), 213, 300), np.float32)
     for i, f in enumerate(files):
-        img = cv2.imread(os.path.join(raw_dir, f), cv2.IMREAD_GRAYSCALE)
+        img = read_gray(image_path(raw_dir, f))
         if img is None:
-            raise FileNotFoundError(os.path.join(raw_dir, f))
+            raise ValueError(f"Không đọc được ảnh ở dòng {i + 1} của manifest")
         out[i] = maxpool_input(binarize_fullres(img))
     return out

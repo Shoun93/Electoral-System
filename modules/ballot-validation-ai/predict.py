@@ -35,7 +35,7 @@ import numpy as np
 import torch
 
 from config import CFG, abspath
-from preprocess import binarize_fullres, crop_boxes
+from preprocess import binarize_fullres, crop_boxes, read_gray
 from c45 import C45Classifier
 from feature_c45 import extract_features, hybrid_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
@@ -210,11 +210,7 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
 
 
 def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
-    try:                                     # không dùng cv2.imread: khi lỗi nó in đường dẫn ra stderr
-        data = np.fromfile(path, np.uint8)
-    except OSError:
-        data = np.empty(0, np.uint8)
-    img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
+    img = read_gray(path)                    # đường dẫn do người vận hành nhập: không kiểm tra thư mục
     if img is None:
         return {"error": "không đọc được ảnh", "technical_label": None, "status": "PENDING_REVIEW",
                 "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(None).legal_label}
