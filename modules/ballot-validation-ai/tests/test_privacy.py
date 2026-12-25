@@ -354,7 +354,7 @@ class TestExport(FakeRunCase):
         for name, change in (("trường lạ", {"pseudo_id": "ab" * 16}), ("sai thứ tự", {"refs": self.batch["refs"][::-1]})):
             with self.subTest(name):
                 rewrite(json.dumps(dict(self.batch, **change)), relock=True)
-                self.assert_not_exported(ValueError)
+                self.assert_not_exported()
         rewrite(good, relock=True)
         with self.subTest("nguồn dữ liệu không phải giả lập"), open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(dict(json.loads(manifest), data_origin="REAL_ELECTION"), f)
@@ -370,6 +370,67 @@ class TestExport(FakeRunCase):
             privacy.export_shareable(self.run_dir, out)
         with self.subTest("đích trong git"), self.assertRaises(privacy.sec.SecretPathError):
             privacy.export_shareable(self.run_dir, os.path.join(os.path.dirname(os.path.abspath(__file__)), "export"))
+
+
+    def put_batch(self, **change):
+        """Ghi lại fabric_batch.json và khóa lại trong manifest, để chỉ còn luật đang thử chặn được."""
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        os.chmod(path, 0o600)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(self.batch, **change), f)
+        manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+        with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f)
+
+    def test_bad_batch_error_repeats_nothing(self):
+        def refused():
+            with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                self.export()
+            self.assertIsNone(caught.exception.__context__)            # ValueError cũ giữ nguyên giá trị
+            self.assertIsNone(caught.exception.__cause__)
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assert_not_exported()
+        for name, change in (("tên trường lạ", {"SECRET_ten": 1}), ("count", {"count": "SECRET"}),
+                             ("version", {"schema_version": "SECRET"}), ("root", {"expected_root_local_only": "SECRET"})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                refused()
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        for name, data in (("không phải JSON", b"SECRET"), ("không phải UTF-8", b'"\xff SECRET"')):
+            with self.subTest(name):
+                with open(path, "wb") as f:
+                    f.write(data)
+                manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+                with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump(manifest, f)
+                refused()
+
+    def test_run_without_batch_file_is_not_exported(self):
+        os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
+        self.assert_not_exported()
+
+    def test_batch_with_a_file_map_is_not_exported(self):
+        for name, change in (("khóa định danh", {"name": "x"}), ("khóa là tên ảnh", {"PHIEU_RIENG_1.PNG": 1})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                with self.assertRaises(privacy.UnlinkabilityViolationError) as caught:
+                    self.export()
+                self.assertNotIn("PHIEU_RIENG", str(caught.exception))
+                self.assert_not_exported(privacy.UnlinkabilityViolationError)
+
+    def test_batch_and_set_ids_are_plain_tokens(self):
+        for field in ("batch_id", "set_id"):
+            for value in ("a/b", "a\\b", "a b", "a.b", "PHIEU_RIENG.png", "a\n", "lô", "a" * 129):
+                with self.subTest(field, value=value):
+                    self.put_batch(**{field: value})
+                    with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                        self.export()
+                    self.assertNotIn(value, str(caught.exception))
+                    self.assert_not_exported()
+        self.put_batch(batch_id="a" * 128, set_id="A_z-0")
+        self.assertTrue(os.path.isdir(self.export()))
 
 
 class TestInventory(FakeRunCase):

@@ -108,7 +108,7 @@ class TestFakeRun(FakeRunCase):
             report = opstore.OpeningStore(self.run_dir, self.secrets).verify(self.commits, **REQUEST)
         self.assertEqual(printed.getvalue(), "")
         self.assertTrue(report["ok"])
-        self.assertEqual(report["counts"], {"entries": 200, "batch_refs": 200, "chain": 200})
+        self.assertEqual(report["counts"], {"entries": 200, "batch_refs": 200, "chain": 200, "ledger_other": 0})
         self.assertEqual({c["mismatches"] for c in report["checks"].values()}, {0})
         self.assertEqual(set(report["checks"]), {"STORE_DIGEST", "CHAIN_DIGEST", "CHAIN_VERIFY", "CHAIN_COMMITMENTS",
                                                  "MERKLE_ROOT", "BATCH_REFS", "LEDGER"})
@@ -293,6 +293,146 @@ class TestVerification(StoreCase):
                                  {"ok": False, "mismatches": count, "commitments": sorted(commitments)})
                 self.assert_no_secrets(json.dumps(report))
         self.assertTrue(self.verify(ledger=self.commits + [new])["ok"])   # sổ cái có thêm phiếu của lô khác
+
+    def assert_only_failed(self, report, code, count, commitments):
+        self.assertFalse(report["ok"])
+        self.assertEqual([c for c, r in report["checks"].items() if not r["ok"]], [code])
+        self.assertEqual(report["checks"][code], {"ok": False, "mismatches": count, "commitments": commitments})
+        self.assert_no_secrets(json.dumps(report))
+
+    def test_batch_refs_in_another_order(self):
+        refs = sorted(self.commits)
+        for name, other in (("đảo", refs[::-1]), ("đổi chỗ hai ref", [refs[1], refs[0], *refs[2:]])):
+            with self.subTest(name):
+                run_dir = self.make_run("order-" + str(len(os.listdir(self.dir))), self.entries, self.commits,
+                                        batch={"refs": other})
+                self.assert_only_failed(self.verify(run_dir), "BATCH_REFS", 1, [])
+        self.assertTrue(self.verify()["ok"])
+
+    def test_batch_without_expected_root(self):
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        with open(path) as f:
+            batch = json.load(f)
+        del batch["expected_root_local_only"]
+        with open(path, "w") as f:
+            json.dump(batch, f)
+        self.assert_only_failed(self.verify(), "MERKLE_ROOT", 1, [])
+
+    def test_ledger_repeats_and_other_batches(self):
+        first, other = self.commits[0], commit_of(make_entries(1)[0])
+        for name, extra, repeated in (("của lô này", [first], first), ("của lô khác", [other, other], other)):
+            with self.subTest(name):
+                self.assert_only_failed(self.verify(ledger=self.commits + extra), "LEDGER", 1, [repeated])
+        for ledger, count in ((self.commits, 0), (self.commits + [other], 1), (iter(self.commits + [other]), 1)):
+            report = self.verify(ledger=ledger)
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["counts"]["ledger_other"], count)
+
+    def test_open_ballot_checks_the_digest_before_decrypting(self):
+        self.assertEqual(self.store().open_ballot(self.commits[0], **REQUEST)["commit"], self.commits[0])
+        for name, data in (("không giải mã được", b"x"), ("rỗng", b"")):
+            with open(self.data_path, "wb") as f:
+                f.write(data)
+            with self.subTest(name), mock.patch.object(opstore, "read_store") as read, \
+                    self.assertRaisesRegex(opstore.OpeningRefused, "^STORE_DIGEST$"):
+                self.store().open_ballot(self.commits[0], **REQUEST)
+            read.assert_not_called()
+            self.assertEqual(self.log()[-1]["code"], "STORE_DIGEST")
+        os.unlink(self.data_path)
+        with self.assertRaises(FileNotFoundError):
+            self.store().open_ballot(self.commits[0], **REQUEST)
+        self.assertEqual(self.log()[-1]["code"], "STORE_NOT_READABLE")
+
+    def test_two_entries_with_one_commitment(self):
+        with mock.patch.object(cm, "commit_hash", return_value="ab" * 32), \
+                self.assertRaises(opstore.OpeningStoreError) as caught:
+            self.verify()
+        self.assert_no_secrets(str(caught.exception))
+        self.assertNotIn("ab" * 32, str(caught.exception))
+        self.assertTrue(self.verify()["ok"])
+
+
+class TestWrapKeys(unittest.TestCase):
+    def test_only_rsa_keys_of_2048_bits_or_more(self):
+        good = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        short = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+        other = ed25519.Ed25519PrivateKey.generate()
+        for wrap, keys in ((opstore.public_wrap, (short.public_key(), other.public_key(), good, None, b"k")),
+                           (opstore.private_unwrap, (short, other, good.public_key(), None, b"k"))):
+            for key in keys:
+                with self.subTest(wrap.__name__, key=type(key).__name__), \
+                        self.assertRaises(sec.SecretKeyError) as caught:
+                    wrap(key)
+                self.assertNotIn("b'", str(caught.exception))
+        dek = Fernet.generate_key()
+        kek_id, wrapped = opstore.public_wrap(good.public_key())(dek)
+        self.assertEqual(opstore.private_unwrap(good)(kek_id, wrapped), dek)
+
+
+class TestFailedWrite(StoreCase):
+    def write_failing(self, run_id):
+        """Ghi file dữ liệu thất bại; lỗi đầu tiên phải là lỗi được ném ra."""
+        real, first = sec._atomic_write_restricted, OSError("disk")
+
+        def write(path, data):
+            if path.endswith(opstore.DATA_NAME):
+                raise first
+            real(path, data)
+        with mock.patch.object(sec, "_atomic_write_restricted", side_effect=write), \
+                self.assertRaises(OSError) as caught:
+            opstore.write_store(self.entries, run_id, self.secrets)
+        self.assertIs(caught.exception, first)
+
+    def test_key_record_of_this_call_is_removed(self):
+        records = os.path.join(self.secrets, "keys")
+        self.write_failing("run-2")
+        self.assertEqual(os.listdir(records), ["run-1.dek.json"])
+        opstore.write_store(self.entries, "run-2", self.secrets)        # đối chứng: gọi lại thì ghi được
+        real = os.unlink
+
+        def unlink(path):
+            if path.endswith(".dek.json"):
+                raise PermissionError
+            real(path)
+        with mock.patch.object(opstore.os, "unlink", side_effect=unlink):
+            try:
+                self.write_failing("run-3")                           # dọn không được: vẫn là lỗi đầu tiên
+            except PermissionError:
+                self.fail("lỗi dọn dẹp che mất lỗi đầu tiên")
+
+    def test_key_record_stays_when_the_data_file_is_in_place(self):
+        real, first = sec._atomic_write_restricted, OSError("sau os.link")
+
+        def write(path, data):
+            real(path, data)
+            if path.endswith(opstore.DATA_NAME):
+                raise first
+        with mock.patch.object(sec, "_atomic_write_restricted", side_effect=write), \
+                self.assertRaises(OSError) as caught:
+            opstore.write_store(self.entries, "run-2", self.secrets)
+        self.assertIs(caught.exception, first)
+        self.assertEqual(len(opstore.read_store(*opstore.store_paths(self.secrets, "run-2"), "run-2")), 20)
+
+    def test_interrupted_write(self):
+        real = sec._atomic_write_restricted
+        for run_id, placed in (("run-2", False), ("run-3", True)):
+            def write(path, data):
+                if placed or not path.endswith(opstore.DATA_NAME):
+                    real(path, data)
+                if path.endswith(opstore.DATA_NAME):
+                    raise KeyboardInterrupt
+            with self.subTest(placed=placed), mock.patch.object(sec, "_atomic_write_restricted", side_effect=write), \
+                    self.assertRaises(KeyboardInterrupt):
+                opstore.write_store(self.entries, run_id, self.secrets)
+            paths = opstore.store_paths(self.secrets, run_id)
+            self.assertEqual([os.path.exists(p) for p in paths], [placed, placed])
+
+    def test_earlier_key_record_is_never_touched(self):
+        os.unlink(self.data_path)                                     # còn lại bản ghi khóa của lần ghi trước
+        before = file_sha256(self.record_path)
+        with self.assertRaises(FileExistsError):
+            opstore.write_store(self.entries, "run-1", self.secrets)
+        self.assertEqual(file_sha256(self.record_path), before)
 
     def test_reading_the_store_is_logged(self):
         self.verify()

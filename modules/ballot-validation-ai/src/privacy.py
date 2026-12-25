@@ -16,6 +16,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 
@@ -53,10 +54,15 @@ LINKING_KEYS = frozenset({
     "pseudo_id", "pseudoId", "commit", "commits", "refs",
 })
 
-FORBIDDEN_HASHCHAIN_BALLOT_KEYS = frozenset({
-    "pred", "conf", "image_sha256", "imageSha256", "salt", "commitSalt",
-    "file", "filename", "ballot_id", "pseudo_id", "pseudoId",
-})
+# Khóa có đuôi này được coi là tên file ảnh (các đuôi predict.py nhận).
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+BATCH_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# Danh sách trường đóng của hashchain.json.
+BALLOT_BLOCK_FIELDS = frozenset({"type", "commit"})
+ANCHOR_HASH_FIELDS = frozenset(f"{n}_sha256" for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest"))
+ANCHOR_BLOCK_FIELDS = ANCHOR_HASH_FIELDS | {"type", "evaluation_label"}
+BLOCK_KEYS = frozenset({"index", "timestamp", "data", "prev_hash", "nonce", "difficulty", "hash"})   # Block.to_dict
 
 
 class PrivacyPolicyError(RuntimeError):
@@ -78,20 +84,23 @@ def check_synthetic_only_policy(dataset_origin):
     return True
 
 
-def _walk_check_no_map(obj, path="root"):
+def _walk_check_no_map(obj, identity=frozenset(), linking=frozenset(), file_key=False):
+    """Ba đối số sau gom những gì đã thấy từ gốc tới đây, nên hai khóa ở trên/dưới nhau cũng bị bắt."""
     if isinstance(obj, dict):
-        keys = set(obj.keys())
-        if keys & IDENTITY_OR_FILE_KEYS and keys & LINKING_KEYS:
+        identity |= obj.keys() & IDENTITY_OR_FILE_KEYS
+        linking |= obj.keys() & LINKING_KEYS
+        file_key = file_key or any(str(k).lower().endswith(IMAGE_EXTS) for k in obj)
+        if linking and (identity or file_key):
+            # Chỉ nêu khóa thuộc danh sách đóng; tên file và đường dẫn khóa không vào thông báo.
+            found = sorted(identity) + (["<khóa dạng tên file ảnh>"] if file_key else [])
             raise UnlinkabilityViolationError(
-                f"Phát hiện ánh xạ bị cấm tại {path}: "
-                f"khóa định danh/tệp {sorted(keys & IDENTITY_OR_FILE_KEYS)} đi cùng "
-                f"{sorted(keys & LINKING_KEYS)} (PD-06a)."
+                f"Phát hiện ánh xạ bị cấm: khóa định danh/tệp {found} cùng nhánh với {sorted(linking)} (PD-06a)."
             )
-        for k, v in obj.items():
-            _walk_check_no_map(v, f"{path}.{k}")
-    elif isinstance(obj, (list, tuple)):
-        for i, item in enumerate(obj):
-            _walk_check_no_map(item, f"{path}[{i}]")
+        obj = obj.values()
+    elif not isinstance(obj, (list, tuple)):
+        return
+    for item in obj:
+        _walk_check_no_map(item, identity, linking, file_key)
 
 
 def check_no_filename_pseudo_id_map(artifact_obj, known_filenames=None):
@@ -104,32 +113,38 @@ def check_no_filename_pseudo_id_map(artifact_obj, known_filenames=None):
                 continue
             base = os.path.basename(str(fn))
             if base and base in serialized:
-                raise UnlinkabilityViolationError(
-                    f"Phát hiện tên tệp {base!r} rò rỉ trong artifact công khai/sổ cái (PD-06a)."
-                )
+                raise UnlinkabilityViolationError("Phát hiện tên tệp rò rỉ trong artifact công khai/sổ cái (PD-06a).")
     return True
 
 
 def check_hashchain_no_plaintext(blocks):
-    """Thực thi PD-06(a): mọi block phiếu trong `hashchain.json` chỉ mang cam kết (không mang bản rõ)."""
+    """Thực thi PD-06(a): `hashchain.json` chỉ có genesis, neo mô hình và cam kết, mỗi loại đúng danh sách trường."""
     if not isinstance(blocks, list) or not blocks:
         raise UnlinkabilityViolationError("hashchain rỗng hoặc sai định dạng.")
     for idx, blk in enumerate(blocks):
         data = blk.get("data") if isinstance(blk, dict) else getattr(blk, "data", None)
         if not isinstance(data, dict):
-            continue
-        if data.get("genesis") is True or data.get("type") == "model_anchor":
-            continue
-        leaked = FORBIDDEN_HASHCHAIN_BALLOT_KEYS.intersection(data.keys())
-        if leaked:
-            raise UnlinkabilityViolationError(
-                f"Block {idx} trong hashchain chứa trường bản rõ/liên kết bị cấm: {sorted(leaked)} (PD-06a)."
-            )
-        if data.get("type") != "ballot_commitment" or "commit" not in data:
-            raise UnlinkabilityViolationError(
-                f"Block {idx} trong hashchain không đúng định dạng 'ballot_commitment'."
-            )
-        cm.validate_hex(f"block[{idx}].commit", data["commit"], cm.SHA256_SIZE)
+            raise UnlinkabilityViolationError(f"Block {idx} trong hashchain không có data dạng object.")
+        if isinstance(blk, dict) and not blk.keys() <= BLOCK_KEYS:
+            raise UnlinkabilityViolationError(f"Block {idx} trong hashchain có khóa ngoài danh sách (PD-06a).")
+        if idx == 0:
+            # `is True`: 1 == True trong Python.
+            ok = data.keys() == {"genesis"} and data["genesis"] is True
+        elif data.get("type") == "ballot_commitment":
+            batch_id = data.get("batch_id", "-")          # không bắt buộc
+            ok = (BALLOT_BLOCK_FIELDS <= data.keys() <= BALLOT_BLOCK_FIELDS | {"batch_id"}
+                  and isinstance(batch_id, str) and BATCH_TOKEN_RE.fullmatch(batch_id))
+            if ok:
+                cm.validate_hex(f"block[{idx}].commit", data["commit"], cm.SHA256_SIZE)
+        elif data.get("type") == "model_anchor":
+            ok = data.keys() == ANCHOR_BLOCK_FIELDS and data["evaluation_label"] == EVALUATION_LABEL
+            if ok:
+                for name in sorted(ANCHOR_HASH_FIELDS):
+                    cm.validate_hex(f"block[{idx}].{name}", data[name], cm.SHA256_SIZE)
+        else:
+            ok = False
+        if not ok:
+            raise UnlinkabilityViolationError(f"Block {idx} trong hashchain sai loại hoặc sai danh sách trường (PD-06a).")
     return True
 
 
@@ -157,6 +172,8 @@ def export_shareable(run_dir, out_dir):
     names = [os.path.relpath(os.path.join(root, name), run_dir)
              for root, _, files in os.walk(run_dir) for name in files]
     shareable = sorted(name for name in names if classify("run", name) == SHAREABLE)
+    if "fabric_batch.json" not in shareable:
+        raise PrivacyPolicyError("run không có fabric_batch.json")
     with open(os.path.join(run_dir, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
     check_synthetic_only_policy(manifest.get("data_origin"))
@@ -167,7 +184,19 @@ def export_shareable(run_dir, out_dir):
             contents[name] = f.read()
         if hashlib.sha256(contents[name]).hexdigest() != manifest["artifacts"].get(name):
             raise PrivacyPolicyError(f"{name} khác SHA-256 trong manifest")
-    fi.verify_batch_parity(json.loads(contents["fabric_batch.json"]))
+    valid = False
+    try:
+        batch = json.loads(contents["fabric_batch.json"])
+        check_no_filename_pseudo_id_map(batch)
+        fi.verify_batch_parity(batch)
+        valid = True
+    except ValueError:
+        pass
+    if not valid:                               # ném ngoài except: lỗi cũ lặp lại giá trị và tên trường của file
+        raise PrivacyPolicyError("fabric_batch.json sai hợp đồng")
+    for field in ("batch_id", "set_id"):
+        if not BATCH_TOKEN_RE.fullmatch(batch[field]):
+            raise PrivacyPolicyError(f"{field} chỉ được gồm chữ, số, '_' và '-', tối đa 128 ký tự")
     out_dir = sec.assert_outside_git_worktree(out_dir)
     os.mkdir(out_dir)
     for name, data in contents.items():
