@@ -61,6 +61,11 @@ def _reason_cfg():
     return CFG.get("reason_codes", {}) or {}
 
 
+def _threshold(value):
+    # bool là lớp con của int nên sẽ lọt vào phép so sánh như 0/1: coi như thiếu ngưỡng.
+    return None if isinstance(value, bool) else value
+
+
 # --- R10: chất lượng ảnh --------------------------------------------------
 # Các chỉ số khách quan, không cần diễn giải pháp lý: độ mờ (Laplacian variance), độ sáng
 # trung bình, độ tương phản (std). Ngưỡng UNAPPROVED mặc định -> REVIEW_REQUIRED cho mọi ảnh
@@ -80,9 +85,11 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
                "contrast": round(contrast, 2)}
 
     approved = cfg.get("approved") is True
-    min_blur = cfg.get("min_blur_variance")
-    brightness_range = cfg.get("brightness_range")  # [lo, hi]
-    min_contrast = cfg.get("min_contrast")
+    min_blur = _threshold(cfg.get("min_blur_variance"))
+    brightness_range = _threshold(cfg.get("brightness_range"))  # [lo, hi]
+    if isinstance(brightness_range, (list, tuple)) and any(isinstance(v, bool) for v in brightness_range):
+        brightness_range = None
+    min_contrast = _threshold(cfg.get("min_contrast"))
 
     if not approved or min_blur is None or brightness_range is None or min_contrast is None:
         status = REVIEW_REQUIRED
@@ -111,8 +118,8 @@ def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
         raise ValueError("p_marks phải là mảng 1 chiều xác suất hữu hạn trong [0,1]")
     cfg = _reason_cfg().get("r03", {})
     approved = cfg.get("approved") is True
-    mark_threshold = cfg.get("mark_threshold")
-    max_candidates = cfg.get("max_candidates")
+    mark_threshold = _threshold(cfg.get("mark_threshold"))
+    max_candidates = _threshold(cfg.get("max_candidates"))
     marked_count = None
     if mark_threshold is not None:
         marked_count = int((arr >= mark_threshold).sum())
