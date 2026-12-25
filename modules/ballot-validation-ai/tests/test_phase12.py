@@ -104,6 +104,7 @@ class TestManifestAndRuns(unittest.TestCase):
 
     def test_manifest_no_overwrite(self):
         d = mf.create_run_dir(self.res, "RUN-B")
+        os.chmod(d, 0o700)      # main() tạo dưới umask 077
         mf.write_manifest(d, {"run_id": "RUN-B"})
         with self.assertRaises(FileExistsError):
             mf.write_manifest(d, {"run_id": "RUN-B", "seed": 1})
@@ -127,6 +128,7 @@ class TestManifestAndRuns(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             mf.latest_run_dir(self.res)
         d = mf.create_run_dir(self.res, "RUN-C")
+        os.chmod(d, 0o700)      # main() tạo dưới umask 077
         mf.write_latest(self.res, "RUN-C")
         with self.assertRaises(FileNotFoundError):
             mf.latest_run_dir(self.res)

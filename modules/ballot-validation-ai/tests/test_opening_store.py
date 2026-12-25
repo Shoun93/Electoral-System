@@ -61,7 +61,7 @@ class StoreCase(unittest.TestCase):
                  folder=None, secrets=None):
         """Thư mục run nhất quán, trừ những gì tham số cố ý làm sai."""
         run_dir = os.path.join(self.dir, folder or run_id)
-        os.mkdir(run_dir)
+        os.mkdir(run_dir, 0o700)          # như run_dir do main() tạo (umask 077)
         batch = dict(fi.build_fabric_batch(commits), **(batch or {}))
         chain = HashChain(difficulty=1)
         chain.add_record({"type": "model_anchor"})
@@ -632,6 +632,21 @@ class TestCustody(StoreCase):
         with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": new_key.decode()}):
             self.assertTrue(self.verify(record_path=self.new_record)["ok"])
         self.assert_unchanged()
+
+    @unittest.skipUnless(os.name == "posix", "quyền POSIX")
+    def test_rewrap_into_loose_folder_is_refused_before_the_statement(self):
+        folder = os.path.dirname(self.new_record)
+        os.mkdir(folder)
+        os.chmod(folder, 0o755)
+        wrap = opstore.fernet_wrap(Fernet.generate_key())
+        with self.assertRaises(sec.SecretPathError):
+            self.rewrap(wrap)
+        self.assertEqual([e for e in self.log() if e.get("event") == "KEY_REWRAPPED"], [])
+        self.assertEqual(os.listdir(folder), [])
+        os.chmod(folder, 0o700)                                       # đối chứng
+        self.rewrap(wrap)
+        self.assertTrue(os.path.isfile(self.new_record))
+        self.assertEqual([e["event"] for e in self.log() if e.get("event") == "KEY_REWRAPPED"], ["KEY_REWRAPPED"])
 
     def test_rewrap_refusals_write_nothing(self):
         a, b = REQUEST["verifiers"]

@@ -325,7 +325,7 @@ class OpeningStore:
         chain_path = os.path.join(self.run_dir, "hashchain.json")
         with open(os.path.join(self.run_dir, "fabric_batch.json"), encoding="utf-8") as f:
             batch = json.load(f)
-        chain = HashChain.load(chain_path)
+        chain = HashChain.load(chain_path, check=False)        # CHAIN_VERIFY phải báo được chuỗi hỏng
         in_chain = [b.data["commit"] for b in chain.blocks if b.data.get("type") == "ballot_commitment"]
         root = merkle.root(commits)
         root_ok = batch["batch_id"].endswith("-" + root[:16]) and batch.get("expected_root_local_only") == root
@@ -393,6 +393,7 @@ class OpeningStore:
             dek = _read_dek(self.record_path, self.run_id, self.unwrap or fernet_unwrap(sec.require_env_key()))
         record = _key_record(self.run_id, dek, wrap)
         digest = hashlib.sha256(record).hexdigest()
+        sec.ensure_private_dir(os.path.dirname(new_record_path))      # từ chối trước khi ký và ghi biên bản
         statement = {"event": "KEY_REWRAPPED", "run_id": self.run_id, "time": _now().isoformat(),
                      "old_key_record_sha256": file_sha256(self.record_path), "new_key_record_sha256": digest, **request}
         log_event(self.log_dir, dict(statement, signatures={
