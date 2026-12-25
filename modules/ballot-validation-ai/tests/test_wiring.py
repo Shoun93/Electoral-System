@@ -205,6 +205,18 @@ class TestPipelineWiring(PipelineCase):
             hc = json.load(f)
         self.assertTrue(all("pred" not in blk["data"] for blk in hc))
 
+    def test_observed_test_not_compared_with_acceptance_policy(self):
+        out = io.StringIO()
+        with self.pipeline(), contextlib.redirect_stdout(out):
+            main.main()
+            run = predict.mf.latest_run_dir(self.results)
+        with open(os.path.join(run, "metrics.json"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("acceptance_feasible", text)
+        self.assertNotIn("acceptance_feasible", out.getvalue())
+        self.assertEqual(json.loads(text)["hybrid_selective_observed_test"]["acceptance_status"],
+                         "NOT_AN_ACCEPTANCE_RESULT")
+
 
 class TestPreflight(PipelineCase):
     """A01: mọi kiểm tra khóa và đường dẫn chạy trước khi đọc hoặc ghi dữ liệu."""
