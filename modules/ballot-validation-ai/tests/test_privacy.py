@@ -354,7 +354,7 @@ class TestExport(FakeRunCase):
         for name, change in (("trường lạ", {"pseudo_id": "ab" * 16}), ("sai thứ tự", {"refs": self.batch["refs"][::-1]})):
             with self.subTest(name):
                 rewrite(json.dumps(dict(self.batch, **change)), relock=True)
-                self.assert_not_exported(ValueError)
+                self.assert_not_exported()
         rewrite(good, relock=True)
         with self.subTest("nguồn dữ liệu không phải giả lập"), open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(dict(json.loads(manifest), data_origin="REAL_ELECTION"), f)
@@ -382,6 +382,30 @@ class TestExport(FakeRunCase):
         manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
         with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f)
+
+    def test_bad_batch_error_repeats_nothing(self):
+        def refused():
+            with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                self.export()
+            self.assertIsNone(caught.exception.__context__)            # ValueError cũ giữ nguyên giá trị
+            self.assertIsNone(caught.exception.__cause__)
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assert_not_exported()
+        for name, change in (("tên trường lạ", {"SECRET_ten": 1}), ("count", {"count": "SECRET"}),
+                             ("version", {"schema_version": "SECRET"}), ("root", {"expected_root_local_only": "SECRET"})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                refused()
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        for name, data in (("không phải JSON", b"SECRET"), ("không phải UTF-8", b'"\xff SECRET"')):
+            with self.subTest(name):
+                with open(path, "wb") as f:
+                    f.write(data)
+                manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+                with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump(manifest, f)
+                refused()
 
     def test_run_without_batch_file_is_not_exported(self):
         os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
