@@ -7,13 +7,17 @@ docs/contracts/fabric_batch.schema.json, không dùng thư viện JSON Schema �
 
 Chạy: python -m unittest tests/test_contract.py -v
 """
+import contextlib
+import copy
 import hashlib
+import io
 import itertools
 import json
 import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 MODULE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(MODULE_DIR, "src"))
@@ -200,6 +204,89 @@ class TestI01aContract(ContractCase):
         for label, bad in (("root của danh sách chưa sắp", merkle.root(COMMITS)), ("root bị sửa", altered),
                            ("chữ hoa", root.upper()), ("xuống dòng cuối", root + "\n"), ("null", None)):
             self.assert_rejected(make_artifact(expected_root_local_only=bad), "expected_root_local_only", label)
+
+
+def go_source(name):
+    path = os.path.join(MODULE_DIR, "..", "blockchain-ledger", "chaincode", "ballot", name)
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+class TestPlanRegistration(unittest.TestCase):
+    """Chia một lô thành các tập mà sổ cái nhận (A-AC-19)."""
+
+    @staticmethod
+    def batch(n):
+        return fi.build_fabric_batch([hashlib.sha256(f"plan-{i}".encode()).hexdigest() for i in range(n)])
+
+    def go_value(self, name, pattern):
+        found = re.search(pattern, go_source(name))
+        self.assertIsNotNone(found, f"không tìm thấy trong {name}: {pattern}")
+        return found.group(1)
+
+    def test_fewest_sets_of_nearly_equal_size(self):
+        for n, sets in ((1, 1), (100, 1), (101, 2), (200, 2), (201, 3), (500, 5)):
+            with self.subTest(n=n):
+                sizes = [s["count"] for s in fi.plan_registration(self.batch(n))["sets"]]
+                self.assertEqual((len(sizes), sum(sizes)), (sets, n))
+                self.assertLessEqual(max(sizes), 100)
+                self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_parts_give_the_refs_of_the_file_and_nothing_is_output(self):
+        for n in (1, 101, 500):
+            with self.subTest(n=n):
+                batch = self.batch(n)
+                before, out = copy.deepcopy(batch), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                        mock.patch("builtins.open", side_effect=AssertionError("không được mở file")), \
+                        self.assertNoLogs(level=1):
+                    plan = fi.plan_registration(batch)
+                self.assertEqual((out.getvalue(), batch), ("", before))
+                self.assertEqual(set(plan), {"local_set_id", "sets"})
+                self.assertEqual(plan["local_set_id"], batch["set_id"])
+                self.assertEqual([r for s in plan["sets"] for r in s["refs"]], batch["refs"])
+                for s in plan["sets"]:
+                    self.assertEqual(s, fi.build_register_expected_ballots_args(s["args"][0], s["refs"]))
+
+    def test_set_ids_are_random_and_carry_nothing(self):
+        batch = self.batch(500)
+        first, second = ([s["args"][0] for s in fi.plan_registration(batch)["sets"]] for _ in range(2))
+        self.assertEqual(len(set(first + second)), 10)
+        for set_id in first + second:
+            self.assertRegex(set_id, fi.SET_ID_PATTERN)
+            for leak in (batch["expected_root_local_only"], batch["set_id"], batch["batch_id"]):
+                self.assertNotIn(leak, set_id)
+        # Số đếm ngắn có thể trùng ngẫu nhiên trong hex: chứng minh ID chỉ là đầu ra của nguồn ngẫu nhiên.
+        with mock.patch("secrets.token_hex", side_effect=[c * 32 for c in "abcde"]) as token:
+            ids = [s["args"][0] for s in fi.plan_registration(batch)["sets"]]
+        self.assertEqual(ids, ["set_" + c * 32 for c in "abcde"])
+        self.assertEqual(token.call_args_list, [mock.call(16)] * 5)
+
+    def test_wrong_file_is_refused_without_a_plan(self):
+        good = self.batch(3)
+        for label, change, error in (("thứ tự", {"refs": good["refs"][::-1]}, "quy tắc thứ tự"),
+                                     ("count", {"count": 2}, "count"),
+                                     ("root", {"expected_root_local_only": "0" * 64}, "expected_root_local_only"),
+                                     ("version", {"schema_version": 2}, "schema_version")):
+            with self.subTest(label), mock.patch("secrets.token_hex") as token:
+                with self.assertRaisesRegex(ValueError, error):
+                    fi.plan_registration({**good, **change})
+                token.assert_not_called()
+
+    def test_limit_and_pattern_equal_main_go(self):
+        self.assertEqual(fi.MAX_SET_REFS_SYNTHETIC_TEST,
+                         int(self.go_value("main.go", r"maxSetRefsSyntheticTest\s*=\s*(\d+)")))
+        self.assertEqual(fi.SET_ID_PATTERN,
+                         self.go_value("main.go", r"setIDPattern\s*=\s*regexp\.MustCompile\(`([^`]*)`\)"))
+
+    def test_go_fixtures_are_verbatim_python_output(self):
+        batch = fi.build_fabric_batch([hashlib.sha256(str(i).encode()).hexdigest() for i in range(3)])
+        constant = r"const %s = `([^`]*)`"
+        self.assertEqual(json.dumps(batch, indent=1), self.go_value("contract_test.go", constant % "pythonBatch"))
+        plan = self.go_value("contract_test.go", constant % "pythonPlan")
+        token = json.loads(plan)["sets"][0]["args"][0].removeprefix("set_")
+        with mock.patch("secrets.token_hex", return_value=token):
+            self.assertEqual(json.dumps(fi.plan_registration(batch), indent=1), plan)
 
 
 if __name__ == "__main__":
