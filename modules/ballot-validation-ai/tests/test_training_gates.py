@@ -148,6 +148,40 @@ class TestOofWithFakes(unittest.TestCase):
         self.check_splits(trained, held, 2)
 
 
+class TestBooleanPolicyNumbers(unittest.TestCase):
+    """WP-03: a boolean is not a policy number. All values are synthetic test values, not a policy proposal."""
+    NUMBERS = ("nfr10_target", "coverage_min", "selective_risk_max")
+    PROPER = {"nfr10_target": 0.5, "coverage_min": 0.5, "selective_risk_max": 0.5, "invalid_labels": [1, 2]}
+    BOOLEAN_NUMBERS = [(key, value) for key in NUMBERS for value in (True, False)]
+    BOOLEAN_LABELS = [("invalid_labels", labels) for value in (True, False)
+                      for labels in ([value], [value, 2, 3], [2, value, 3], [2, 3, value])]
+
+    def test_boolean_number_is_not_approved(self):
+        for key, value in self.BOOLEAN_NUMBERS:
+            with self.subTest(key=key, value=value), opened(**dict(self.PROPER, **{key: value})):
+                self.assertFalse(decision._approved_acceptance_policy())
+
+    def test_boolean_invalid_label_is_not_approved(self):
+        for key, value in self.BOOLEAN_LABELS:
+            with self.subTest(value=value), opened(**dict(self.PROPER, **{key: value})):
+                self.assertFalse(decision._approved_acceptance_policy())
+
+    def test_proper_numbers_stay_approved(self):
+        for key in self.NUMBERS:
+            for value in (0, 1, 0.5):
+                with self.subTest(key=key, value=value), opened(**dict(self.PROPER, **{key: value})):
+                    self.assertTrue(decision._approved_acceptance_policy())
+        for labels in ([1], [1, 2, 3, 4], [4, 1]):
+            with self.subTest(labels=labels), opened(**dict(self.PROPER, invalid_labels=labels)):
+                self.assertTrue(decision._approved_acceptance_policy())
+
+    def test_boolean_blocks_the_oof_gate_with_the_other_flags_open(self):
+        for key, value in self.BOOLEAN_NUMBERS + self.BOOLEAN_LABELS:
+            with self.subTest(key=key, value=value), opened(**dict(self.PROPER, **{key: value})), \
+                    self.assertRaises(PolicyNotApprovedError):
+                decision._require_oof_authorized()
+
+
 MISSING = object()
 APPROVED = dict(decision.CFG["decision"], **dict.fromkeys(FLAGS, True), invalid_labels=[1, 2, 3, 4],
                 nfr10_target=0.9, coverage_min=0.1)                          # test values only
