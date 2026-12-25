@@ -11,6 +11,7 @@ Quy tắc bắt buộc (PD-04(a)):
   4. Không bao giờ ghi/log khóa thô; bản ghi khóa chỉ lưu `kek_id` (16 ký tự đầu SHA-256 của khóa).
 Kho mở cam kết dùng các hàm này nằm ở opening_store.py.
 """
+import contextlib
 import hashlib
 import os
 import secrets as _py_secrets
@@ -100,11 +101,14 @@ def key_fingerprint(key_bytes):
     return hashlib.sha256(key_bytes).hexdigest()[:16]
 
 
-def _atomic_write_restricted(out_path, data_bytes):
-    """Ghi tệp nguyên tử, quyền 0600 ngay khi tạo. Tệp đích đã tồn tại thì FileExistsError, không ghi đè."""
-    parent = os.path.dirname(out_path)
-    if parent:
-        os.makedirs(parent, mode=0o700, exist_ok=True)
+def _atomic_write_restricted(out_path, data_bytes, overwrite=False):
+    """Hàm ghi nguyên tử duy nhất: file tạm 0600 tên ngẫu nhiên, fsync, đặt vào đích, fsync thư mục (POSIX).
+
+    overwrite=False: đích đã tồn tại thì FileExistsError, không ghi đè. Thư mục cha phải riêng tư (0700).
+    Lỗi trước khi đặt vào đích thì file cũ còn nguyên; fsync thư mục lỗi thì file mới vẫn nằm ở đích.
+    Windows: os.link cần hệ file có hard link (NTFS), và không fsync thư mục."""
+    parent = os.path.dirname(os.path.abspath(out_path))
+    ensure_private_dir(parent)
     tmp_path = f"{out_path}.tmp.{_py_secrets.token_hex(6)}"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if hasattr(os, "O_BINARY"):
@@ -115,6 +119,16 @@ def _atomic_write_restricted(out_path, data_bytes):
             fh.write(data_bytes)
             fh.flush()
             os.fsync(fh.fileno())
-        os.link(tmp_path, out_path)     # khác os.replace: báo lỗi nếu đích đã tồn tại
+        if overwrite:
+            os.replace(tmp_path, out_path)
+        else:
+            os.link(tmp_path, out_path)     # khác os.replace: báo lỗi nếu đích đã tồn tại
     finally:
-        os.unlink(tmp_path)
+        with contextlib.suppress(FileNotFoundError):    # os.replace đã mang file tạm đi
+            os.unlink(tmp_path)
+    if os.name == "posix":
+        fd = os.open(parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)

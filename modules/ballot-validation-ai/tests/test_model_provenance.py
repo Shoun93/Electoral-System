@@ -526,22 +526,25 @@ class TestManifestWrite(PipelineCase):
     run_main = TestRunProvenance.run_main
 
     def test_r4_killed_manifest_write_leaves_no_manifest(self):
-        real = open
+        real, died = os.fdopen, []
 
-        def half_then_die(path, *args, **kwargs):
-            f = real(path, *args, **kwargs)
-            if os.path.basename(path).startswith("manifest.json") and f.writable():
-                write_all = f.write
+        def half_then_die(fd, *args, **kwargs):
+            f = real(fd, *args, **kwargs)
+            write_all = f.write
 
-                def write_half(text):
-                    write_all(text[:len(text) // 2])
+            def write(data):
+                if isinstance(data, bytes) and data.startswith(b'{\n "run_id"'):     # manifest.json
+                    write_all(data[:len(data) // 2])
+                    died.append(True)
                     raise KeyboardInterrupt
+                return write_all(data)
 
-                f.write = write_half
+            f.write = write
             return f
 
-        with mock.patch.object(mf, "open", half_then_die, create=True), self.assertRaises(KeyboardInterrupt):
+        with mock.patch("os.fdopen", half_then_die), self.assertRaises(KeyboardInterrupt):
             self.run_main()
+        self.assertEqual(died, [True])
         runs = os.path.join(self.results, "runs")
         self.assertEqual([p for p in tree(runs)[1] if os.path.basename(p) == "manifest.json"], [])
         self.assertTrue(os.path.isfile(os.path.join(self.run_main(), "manifest.json")))

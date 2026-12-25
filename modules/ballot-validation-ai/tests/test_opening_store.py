@@ -61,7 +61,7 @@ class StoreCase(unittest.TestCase):
                  folder=None, secrets=None):
         """Thư mục run nhất quán, trừ những gì tham số cố ý làm sai."""
         run_dir = os.path.join(self.dir, folder or run_id)
-        os.mkdir(run_dir)
+        os.mkdir(run_dir, 0o700)          # như run_dir do main() tạo (umask 077)
         batch = dict(fi.build_fabric_batch(commits), **(batch or {}))
         chain = HashChain(difficulty=1)
         chain.add_record({"type": "model_anchor"})
