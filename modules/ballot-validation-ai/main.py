@@ -17,7 +17,7 @@ from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_ma
 from stray_cnn import load_inputs, oof_stray, predict_ensemble, stray_threshold
 from evaluate import invalid_to_valid_report, summarize
 from decision import (PolicyNotApprovedError, confidences, grid_search, is_pending, oof_c45,
-                      rank, screening_report)
+                      rank, review_by_mark_count, screening_report)
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
@@ -239,7 +239,7 @@ def _run(run_id, run_dir, results_dir):
     candidates = []
     for recall_target in CFG["stray_cnn"]["recall_targets"]:
         tau_stray = stray_threshold(s_tr, has_stray[tr], recall_target)
-        candidate = grid_search(H_tr, y[tr], groups[tr], p_marks_tr, extra=s_tr >= tau_stray)
+        candidate = grid_search(H_tr, y[tr], groups[tr], p_marks_tr, extra=s_tr >= tau_stray, seed=seed)
         candidate.update(recall_target=recall_target, tau_stray=tau_stray)
         candidates.append(candidate)
     best = max(candidates, key=lambda c: rank(c["oof"]))   # khóa cấu hình trước khi đọc Test
@@ -253,11 +253,13 @@ def _run(run_id, run_dir, results_dir):
     flag_tr, flag_te = s_tr >= best["tau_stray"], s_te >= best["tau_stray"]
     invalid_labels = CFG["decision"]["invalid_labels"]
 
-    proba_oof, leaf_oof = oof_c45(H_tr, y[tr], groups[tr], {"min_leaf": best["min_leaf"], "cf": best["cf"]})
+    proba_oof, leaf_oof = oof_c45(H_tr, y[tr], groups[tr], {"min_leaf": best["min_leaf"], "cf": best["cf"]},
+                                seed=seed)
     cc_oof, cd_oof = confidences(p_marks_tr, proba_oof)
     pred_oof = proba_oof.argmax(1)
     pend_oof = is_pending(cc_oof, cd_oof, best["tau_cnn"], best["tau_c45"],
-                          leaf_n=leaf_oof, leaf_min_n=best["leaf_min_n"], extra=flag_tr)
+                          leaf_n=leaf_oof, leaf_min_n=best["leaf_min_n"],
+                          extra=flag_tr | review_by_mark_count(pred_oof, p_marks_tr))
     if screening_report(y[tr], pred_oof, pend_oof, invalid_labels=invalid_labels) != best["oof"]:
         raise RuntimeError("OOF tái tính không khớp báo cáo lưới: dừng, không ghi kết quả")
 
@@ -267,7 +269,8 @@ def _run(run_id, run_dir, results_dir):
     metrics["hybrid_cnn_c45_observed_test"] = summarize("MÔ HÌNH LAI — Observed Test", y[te], pred_h)
     cc_te, cd_te = confidences(p_marks_te, p_h)
     pend_te = is_pending(cc_te, cd_te, best["tau_cnn"], best["tau_c45"],
-                         leaf_n=hybrid.leaf_size(H_te), leaf_min_n=best["leaf_min_n"], extra=flag_te)
+                         leaf_n=hybrid.leaf_size(H_te), leaf_min_n=best["leaf_min_n"],
+                         extra=flag_te | review_by_mark_count(pred_h, p_marks_te))
     sel = screening_report(y[te], pred_h, pend_te, invalid_labels=invalid_labels)
     sel.update(tau_cnn=best["tau_cnn"], tau_c45=best["tau_c45"], leaf_min_n=best["leaf_min_n"],
                tau_stray=best["tau_stray"], recall_target=best["recall_target"],

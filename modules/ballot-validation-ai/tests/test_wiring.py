@@ -22,7 +22,7 @@ import predict                                                               # n
 import preprocess                                                            # noqa: E402
 import secrets_store as sec                                                  # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
-from decision import confidences, is_pending, screening_report               # noqa: E402
+from decision import confidences, is_pending, review_by_mark_count, screening_report  # noqa: E402
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
 from stray_cnn import StrayNet                                               # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
@@ -90,13 +90,14 @@ class PipelineCase(unittest.TestCase):
             self.calls.append("stray")
             return np.linspace(0.1, 1, len(X)), [StrayNet()]
 
-        def fake_c45(H, y_, groups, hp):
+        def fake_c45(H, y_, groups, hp, seed=42):
             return np.eye(5)[y_], np.full(len(y_), 100)
 
-        def fake_grid(H, y_, groups, p_marks, extra=None):
+        def fake_grid(H, y_, groups, p_marks, extra=None, seed=42):
             proba, leaf = fake_c45(H, y_, groups, None)
             cc, cd = confidences(p_marks, proba)
-            pending = is_pending(cc, cd, 0.9, 0.5, leaf_n=leaf, extra=extra)
+            pending = is_pending(cc, cd, 0.9, 0.5, leaf_n=leaf,
+                                 extra=extra | review_by_mark_count(proba.argmax(1), p_marks))
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
 

@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from sklearn.metrics import classification_report
 
 from config import CFG, abspath
-from decision import _require_oof_authorized
+from decision import _require_oof_authorized, _validate_group_folds
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -113,7 +113,7 @@ def predict_cnn(model, X, batch_size=64):
 
 def load_cnn(path=None):
     path = abspath(path or CFG["cnn"]["save_path"])
-    model = BallotCNN(len(CFG["labels"])).to(DEVICE)
+    model = BallotCNN(len(CFG["labels"]), size=CFG["preprocess"]["img_size"]).to(DEVICE)
     model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
     model.eval()
     return model
@@ -185,13 +185,12 @@ def oof_mark_probs(C_tr, M_tr, cfg=None, k=5, seed=42, groups=None, strat=None, 
     _require_oof_authorized()
     if groups is None:
         raise ValueError("oof_mark_probs requires groups: an ungrouped split can put one ballot on both sides")
-    from sklearn.model_selection import StratifiedGroupKFold
     hp = dict(CFG["mark_cnn"], **(cfg or {}))
     probs = np.zeros(M_tr.shape, dtype=np.float32)
-    splits = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=seed).split(C_tr, strat, groups)
+    splits = _validate_group_folds(strat, groups, k, seed=seed)
     models = []
-    for tr_i, te_i in splits:
-        m = _fit_mark_cnn(C_tr[tr_i].reshape(-1, *C_tr.shape[2:]), M_tr[tr_i].reshape(-1), hp, seed)
+    for fold, (tr_i, te_i) in enumerate(splits):
+        m = _fit_mark_cnn(C_tr[tr_i].reshape(-1, *C_tr.shape[2:]), M_tr[tr_i].reshape(-1), hp, seed + fold)
         probs[te_i] = predict_marks(m, C_tr[te_i])
         models.append(m)
     return (probs, models) if return_models else probs
