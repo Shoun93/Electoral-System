@@ -11,6 +11,10 @@ venv/
 /modules/ballot-validation-ai/models/
 /modules/ballot-validation-ai/results/
 
+# Election server local runtime database and diagnostic images
+/modules/election-server/data/
+/modules/election-server/diag_*.png
+
 # Root output directories (history-only artifacts under results/ and models/)
 /results/
 /models/
