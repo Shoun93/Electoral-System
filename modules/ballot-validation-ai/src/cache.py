@@ -75,7 +75,7 @@ def load_mark_prob_cache(path, expected_key, expected_rows):
             return None
         return result
     except (OSError, ValueError, KeyError, EOFError, TypeError, zipfile.BadZipFile, zlib.error,
-            NotImplementedError):
+            RuntimeError):
         return None
 
 
