@@ -372,6 +372,43 @@ class TestExport(FakeRunCase):
             privacy.export_shareable(self.run_dir, os.path.join(os.path.dirname(os.path.abspath(__file__)), "export"))
 
 
+    def put_batch(self, **change):
+        """Ghi lại fabric_batch.json và khóa lại trong manifest, để chỉ còn luật đang thử chặn được."""
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        os.chmod(path, 0o600)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(self.batch, **change), f)
+        manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+        with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f)
+
+    def test_run_without_batch_file_is_not_exported(self):
+        os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
+        self.assert_not_exported()
+
+    def test_batch_with_a_file_map_is_not_exported(self):
+        for name, change in (("khóa định danh", {"name": "x"}), ("khóa là tên ảnh", {"PHIEU_RIENG_1.PNG": 1})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                with self.assertRaises(privacy.UnlinkabilityViolationError) as caught:
+                    self.export()
+                self.assertNotIn("PHIEU_RIENG", str(caught.exception))
+                self.assert_not_exported(privacy.UnlinkabilityViolationError)
+
+    def test_batch_and_set_ids_are_plain_tokens(self):
+        for field in ("batch_id", "set_id"):
+            for value in ("a/b", "a\\b", "a b", "a.b", "PHIEU_RIENG.png", "a\n", "lô", "a" * 129):
+                with self.subTest(field, value=value):
+                    self.put_batch(**{field: value})
+                    with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                        self.export()
+                    self.assertNotIn(value, str(caught.exception))
+                    self.assert_not_exported()
+        self.put_batch(batch_id="a" * 128, set_id="A_z-0")
+        self.assertTrue(os.path.isdir(self.export()))
+
+
 class TestInventory(FakeRunCase):
     def test_t_priv_01_t_priv_09_t_xa_14_every_file_is_classified(self):
         system_tmp = os.path.join(self.dir, "system_tmp")
