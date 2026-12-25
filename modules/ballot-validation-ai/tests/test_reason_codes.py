@@ -98,6 +98,46 @@ class TestR03Overvote(_CFGSandbox):
             rc.r03_overvote("b1", [1.5, 0.2])
 
 
+class TestBooleanThresholds(_CFGSandbox):
+    """Ngưỡng dưới đây là giá trị thử nghiệm tổng hợp, đặt trong bộ nhớ, KHÔNG phải đề xuất."""
+
+    R03 = {"approved": True, "mark_threshold": 0.5, "max_candidates": 1}
+    R10 = {"approved": True, "min_blur_variance": 1.0, "brightness_range": [0, 255], "min_contrast": 1.0}
+
+    def test_r03_boolean_threshold_is_missing_threshold(self):
+        for key in ("mark_threshold", "max_candidates"):
+            for value in (True, False):
+                with self.subTest(key=key, value=value):
+                    CFG["reason_codes"]["r03"] = {**self.R03, key: value}
+                    res = rc.r03_overvote("b1", [0.9, 0.9, 0.1])
+                    self.assertEqual(res.review_status, rc.REVIEW_REQUIRED)
+                    self.assertEqual(res.detail["status_reason"], "UNAPPROVED_OR_MISSING_THRESHOLD")
+                    if key == "mark_threshold":
+                        self.assertIsNone(res.detail["marked_count"])
+
+    def test_r10_boolean_threshold_is_missing_threshold(self):
+        image = np.zeros((64, 64), dtype=np.uint8)
+        for value in (True, False):
+            for key, bad in (("min_blur_variance", value), ("min_contrast", value),
+                             ("brightness_range", [value, 255]), ("brightness_range", [0, value])):
+                with self.subTest(key=key, bad=bad):
+                    CFG["reason_codes"]["r10"] = {**self.R10, key: bad}
+                    res = rc.r10_image_quality("b1", image)
+                    self.assertEqual(res.review_status, rc.REVIEW_REQUIRED)
+                    self.assertEqual(res.detail["status_reason"], "UNAPPROVED_OR_MISSING_THRESHOLD")
+
+    def test_zero_and_one_remain_numbers(self):
+        # Đối chứng: 0 và 1 bằng False/True nhưng vẫn là ngưỡng hợp lệ.
+        for max_candidates, status in ((0, rc.FLAGGED), (1, rc.PASS)):
+            CFG["reason_codes"]["r03"] = {**self.R03, "mark_threshold": 1, "max_candidates": max_candidates}
+            self.assertEqual(rc.r03_overvote("b1", [1.0, 0.1]).review_status, status)
+        for limit, status in ((0, rc.PASS), (1, rc.FLAGGED)):
+            CFG["reason_codes"]["r10"] = {"approved": True, "min_blur_variance": limit,
+                                          "brightness_range": [0, 1], "min_contrast": limit}
+            res = rc.r10_image_quality("b1", np.zeros((64, 64), dtype=np.uint8))
+            self.assertEqual(res.review_status, status)
+
+
 class TestReasonCodeStubs(_CFGSandbox):
     def test_r04_through_r08_are_review_required(self):
         for fn, code in [(rc.r04_stub, "R04"), (rc.r05_stub, "R05"), (rc.r06_stub, "R06"),
