@@ -38,8 +38,8 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
 
 - **Q-06 NOT_IMPLEMENTED.** Chưa có nhật ký kiểm toán giới hạn người đọc. Chaincode không có hàm đọc lịch sử, đọc theo
   dải khóa hay truy vấn tự do. `GetBallotCommit` chỉ trả `commit` và MSP đã ghi; `VerifyBallot` chỉ trả đúng/sai và
-  `ListUnbatchedRefs` trả các ref chưa vào lô, cả hai chỉ cho Org2/`counting_officer` và Org3/`supervisor`; `VerifyBatch`,
-  `VerifySet` chỉ trả đúng/sai và trạng thái tập.
+  `ListUnbatchedRefs` trả các ref chưa vào lô, cả hai chỉ cho Org2/`counting_officer` và Org3/`supervisor`; `VerifyBatch` chỉ
+  trả đúng/sai; `VerifySet` trả trạng thái tập và đúng/sai.
 - **Giới hạn ở mức sổ cái (PD-31, PM đã chấp nhận).** `recorderHash` và `approverHash` (mã băm định danh, là bút danh)
   nằm trong public state của `expectedset:<setID>`. Mọi thành viên kênh, kể cả Org1, đọc được chúng, và đọc được chứng
   thư người gửi giao dịch từ block trên peer của mình. Orderer và mọi thành viên kênh còn thấy các đối số công khai của giao dịch. Peer của Org2 và Org3 giữ
