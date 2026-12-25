@@ -102,9 +102,14 @@ class TestChaincodeBuildContext(unittest.TestCase):
         self.assertEqual([p for p in SECRETS if not _excluded(p, self.patterns)], [])
         self.assertEqual([p for p in self.patterns if p.startswith("!")], [])
 
+    def test_vendor_folder_is_excluded(self):
+        # Thư mục vendor còn lại sẽ mất gói `msp` vì mẫu **/msp, làm build lỗi: loại cả thư mục.
+        self.assertTrue(_excluded("vendor/modules.txt", self.patterns))
+
     def test_build_files_are_kept(self):
         needed = [os.path.relpath(p, CHAINCODE).replace(os.sep, "/")
                   for p in glob.glob(os.path.join(CHAINCODE, "**", "*.go"), recursive=True)]
+        needed = [p for p in needed if not p.startswith("vendor/")]
         needed += ["go.mod", "go.sum"]
         self.assertTrue(any(p.startswith("merkle/") for p in needed))
         self.assertEqual([p for p in needed if _excluded(p, self.patterns)], [])
