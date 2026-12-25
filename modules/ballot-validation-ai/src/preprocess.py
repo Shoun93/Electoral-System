@@ -117,6 +117,9 @@ def dataset_key():
     labels_csv = abspath(CFG["data"]["labels_csv"])
     with open(labels_csv, encoding="utf-8") as f:
         raw = [image_path(abspath(CFG["data"]["raw_dir"]), r["file"]) for r in csv.DictReader(f)]
+    for number, p in enumerate(raw, 1):                  # trước khi băm: không đọc file không dùng được
+        if not os.path.isfile(p) or os.path.getsize(p) > MAX_IMAGE_BYTES:
+            raise ValueError(f"Không đọc được ảnh ở dòng {number} của manifest")
     src = os.path.dirname(os.path.abspath(__file__))
     code = [os.path.join(src, n) for n in ("preprocess.py", "feature_c45.py")]
     for p in [labels_csv, abspath(CFG["data"]["boxes_json"]), *code, *raw]:
@@ -147,17 +150,17 @@ def build_processed():
             raise ValueError(f"Không đọc được ảnh ở dòng {number} của manifest")
         binary = binarize_fullres(img)
         if row["file"] not in layout:
-            raise ValueError(f"Thiếu ROI cho ảnh: {row['file']}")
+            raise ValueError(f"Thiếu ROI cho ảnh ở dòng {number} của manifest")
         lay = layout[row["file"]]
         boxes = lay.get("boxes")
         if not isinstance(boxes, list) or not boxes:
-            raise ValueError(f"ROI boxes không hợp lệ: {row['file']}")
+            raise ValueError(f"ROI boxes không hợp lệ ở dòng {number} của manifest")
         F.append(extract_features(binary, lay))
         X.append(to_cnn_input(binary))
         C.append(crop_boxes(binary, boxes))
         marked = {int(c) for c in row["o_co_danh_dau"].split("|") if c != ""}
         if any(index < 0 or index >= len(boxes) for index in marked):
-            raise ValueError(f"Chỉ số ô đánh dấu ngoài phạm vi: {row['file']}")
+            raise ValueError(f"Chỉ số ô đánh dấu ngoài phạm vi ở dòng {number} của manifest")
         M.append([int(k in marked) for k in range(len(boxes))])
         if row["label"] not in labels:
             raise ValueError(f"Nhãn không được khai báo: {row['label']}")
