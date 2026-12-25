@@ -7,7 +7,7 @@ from sklearn.metrics import accuracy_score, classification_report, confusion_mat
 
 from config import CFG
 
-VALID_IDX = 0   # vị trí của "valid" trong CFG["labels"]
+VALID_IDX = CFG["labels"].index("valid")   # vị trí của "valid" trong CFG["labels"]
 
 
 def summarize(name, y_true, y_pred):

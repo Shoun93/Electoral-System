@@ -8,9 +8,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 from c45 import C45Classifier
 from config import CFG
-from evaluate import clopper_pearson_upper
-
-VALID_IDX = 0
+from evaluate import VALID_IDX, clopper_pearson_upper
 
 
 class PolicyNotApprovedError(RuntimeError):
@@ -59,6 +57,16 @@ def is_pending(conf_cnn, conf_c45, tau_cnn, tau_c45, leaf_n=None, leaf_min_n=0, 
             raise ValueError("extra must match confidence length")
         pending |= flags
     return pending
+
+
+def review_by_mark_count(pred, p_marks):
+    """Cờ PENDING_REVIEW cho phiếu có nhãn kỹ thuật valid nhưng số ô có dấu (p > 0.5) ít hơn 1 hoặc nhiều hơn 3.
+
+    [Legal confirmation needed]: hai số 1 và 3 chưa được phê duyệt (A-008), không phải kết luận pháp lý.
+    Cờ chỉ được OR vào quyết định chờ duyệt: chuyển phiếu sang PENDING_REVIEW, không bao giờ đưa ra khỏi đó.
+    """
+    count = (np.asarray(p_marks) > 0.5).sum(axis=1)
+    return (np.asarray(pred) == VALID_IDX) & ((count < 1) | (count > 3))
 
 
 def screening_report(y, pred, pending, invalid_labels=None, valid_label=VALID_IDX):
@@ -192,7 +200,7 @@ def select_tau(y, pred, conf_cnn, conf_c45, leaf_n=None, leaf_min_n=0, step=None
     """Select thresholds only after both policy and OOF approvals are recorded."""
     _require_oof_authorized()
     step = CFG["decision"]["tau_step"] if step is None else step
-    if not isinstance(step, (int, float)) or not 0 < step <= 1:
+    if isinstance(step, bool) or not isinstance(step, (int, float)) or not 0 < step <= 1:
         raise ValueError("step must be in (0, 1]")
     grid_cnn = np.round(np.arange(0.5, 1.0 + 1e-9, step), 4)
     grid_c45 = np.round(np.arange(0.0, 1.0 + 1e-9, step), 4)
@@ -211,10 +219,12 @@ def select_tau(y, pred, conf_cnn, conf_c45, leaf_n=None, leaf_min_n=0, step=None
 
 def _validate_group_folds(y, groups, k, seed=42):
     y = _as_1d("y", y)
-    groups = _as_1d("groups", groups)
+    # object: list lẫn NaN và chuỗi không bị đổi thành chuỗi "nan" trước khi kiểm tra
+    groups = _as_1d("groups", groups, object)
     if len(y) != len(groups) or len(y) == 0:
         raise ValueError("y and groups must be non-empty and have equal length")
-    if any(value is None or not str(value).strip() for value in groups):
+    if any(value is None or (isinstance(value, (float, np.floating)) and np.isnan(value)) or not str(value).strip()
+           for value in groups):
         raise ValueError("group IDs must be non-empty")
     unique_groups = np.unique(groups.astype(str))
     if not isinstance(k, int) or k < 2 or len(unique_groups) < k:
@@ -244,7 +254,7 @@ def _validate_group_folds(y, groups, k, seed=42):
 def oof_c45(H, y, groups, hp, k=None, seed=42):
     _require_oof_authorized()
     k = CFG["decision"]["cv_folds"] if k is None else k
-    H, y, groups = np.asarray(H), _as_1d("y", y), _as_1d("groups", groups)
+    H, y, groups = np.asarray(H), _as_1d("y", y), _as_1d("groups", groups, object)
     if H.ndim != 2 or len(H) != len(y) or len(y) != len(groups):
         raise ValueError("H, y and groups must have consistent sample dimensions")
     splits = _validate_group_folds(y, groups, k, seed=seed)
@@ -265,7 +275,7 @@ def oof_c45(H, y, groups, hp, k=None, seed=42):
     return proba, leaf_n
 
 
-def grid_search(H, y, groups, p_marks, grid=None, extra=None):
+def grid_search(H, y, groups, p_marks, grid=None, extra=None, seed=42):
     """Legacy flat-OOF selection is intentionally disabled.
 
     Reusing the same OOF predictions to tune hyperparameters/thresholds and report
@@ -280,11 +290,14 @@ def grid_search(H, y, groups, p_marks, grid=None, extra=None):
     best = None
     for min_leaf in grid["grid_min_leaf"]:
         for cf in grid["grid_cf"]:
-            proba, leaf_n = oof_c45(H, y, groups, {"min_leaf": min_leaf, "cf": cf})
+            proba, leaf_n = oof_c45(H, y, groups, {"min_leaf": min_leaf, "cf": cf}, seed=seed)
             cc, cd = confidences(p_marks, proba)
+            flags = review_by_mark_count(proba.argmax(1), p_marks)
+            if extra is not None:
+                flags = flags | np.asarray(extra, bool)
             for leaf_min_n in grid["grid_leaf_min_n"]:
                 result = select_tau(y, proba.argmax(1), cc, cd, leaf_n=leaf_n, leaf_min_n=leaf_min_n,
-                                    extra=extra)
+                                    extra=flags)
                 result.update(min_leaf=min_leaf, cf=cf)
                 if best is None or rank(result["oof"]) > rank(best["oof"]):
                     best = result

@@ -101,7 +101,7 @@ class FakeRunCase(PipelineCase):
         self.test_rows = np.flatnonzero(order >= N_TRAIN)
 
     @staticmethod
-    def fake_oof(H, y, groups, hp):
+    def fake_oof(H, y, groups, hp, seed=42):
         return FakeModel().predict_proba(H), FakeModel().leaf_size(H)
 
     @staticmethod
