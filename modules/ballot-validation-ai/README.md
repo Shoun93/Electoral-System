@@ -46,8 +46,8 @@ Từ thư mục module:
 
 Bộ test kiểm tra logic split, group leakage, metric, policy gate, cache, manifest và nối dây
 main.py → predict.py (huấn luyện/OOF là hàm giả).
-Workflow GitHub Actions cài các dependency kiểm thử tối thiểu và chạy lệnh này
-trên pull request.
+Workflow GitHub Actions cài `requirements.lock` cùng torch bản CPU và chạy lệnh này trên pull request
+và khi đẩy vào `main`.
 
 ## 4. Điều kiện để chạy pipeline huấn luyện
 
@@ -87,6 +87,8 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - Kho mở cam kết (`<run_id>/ballot_salts_SECRET_LOCAL_ONLY.enc`) và bản ghi khóa của nó (`keys/<run_id>.dek.json`) không
   bao giờ bị ghi đè. `manifest.json` chỉ ghi SHA-256 của kho. Sao lưu hai file này ở hai nơi khác nhau.
   `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
+- `results_dir` cũng cần hard link; nếu không, run dừng **sau khi huấn luyện**. Chi tiết và giới hạn:
+  [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
 - Nhật ký mở kho, đổi khóa và hủy nằm trong `BALLOT_SECRETS_DIR/custodian_log/`.
 - Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
 - Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.

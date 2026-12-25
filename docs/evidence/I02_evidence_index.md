@@ -2,6 +2,8 @@
 
 **đánh giá kỹ thuật trên dữ liệu giả lập**
 
+> **Ghi chú 2026-12-26:** chỉ mục dưới đây là của commit `62f9999` và không được tạo lại. Trên `main` `3cef7c1`: bản sao sạch cho 121 PASS, 0 FAIL, 9 NOT RUN; [lượt CI #163](https://github.com/Shoun93/Electoral-System/actions/runs/51862883643) thành công. Xem [release notes](../release/RELEASE_NOTES.md).
+
 - Commit: `62f999988def89a522d296073d4a8e1b7428d380` (GitHub Actions PR merge commit for PR #52 head `26bf7632487aabed258d3b0670bc3b72c58c8a0d` on `main` `0ef20ed`)
 - CI run: GitHub Actions workflow `Phase 1 unit tests`, run `51527596381`, job `i02-evidence` (`159245963010`)
 - Environment: Linux x86_64, Python 3.11.18, go version go1.21.0 linux/amd64
