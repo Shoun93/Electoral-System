@@ -308,7 +308,7 @@ func TestCON01PythonPlanRegistersAndLocks(t *testing.T) {
 	}
 }
 
-// Mẫu xuất sổ cái mà công cụ Python đọc phải là đúng những gì chaincode ghi: đổi dạng bản ghi thì cả hai phía đều đỏ.
+// Mẫu xuất sổ cái phải đúng những gì chaincode ghi: đổi dạng bản ghi thì test này đỏ; công cụ Python được test trên mẫu nên chỉ theo sau khi mẫu được tạo lại.
 func TestB02LedgerExportSampleMatchesChaincode(t *testing.T) {
 	st, c, officer := b01Ledger()
 	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)

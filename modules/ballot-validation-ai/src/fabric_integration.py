@@ -124,6 +124,7 @@ def plan_registration(batch):
     Hàm không ghi, log, in hay xuất gì. Người gọi giữ danh sách nối ID cục bộ với các ID trên sổ cái; nơi lưu
     chưa được quyết định (D-13.3), và danh sách này không bao giờ được đưa vào file có thể chia sẻ.
     Chưa chia lô tối đa 20 ref, vì CommitBatch còn bị tắt cho đến B03.
+    Khóa một tập cần gốc của đúng các ref trong tập đó; `expected_root_local_only` tính trên cả file nên chỉ khớp khi có một tập.
     """
     verify_batch_parity(batch)
     refs = batch["refs"]
