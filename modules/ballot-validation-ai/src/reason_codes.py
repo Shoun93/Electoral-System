@@ -87,7 +87,7 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
     approved = cfg.get("approved") is True
     min_blur = _threshold(cfg.get("min_blur_variance"))
     brightness_range = _threshold(cfg.get("brightness_range"))  # [lo, hi]
-    if any(isinstance(v, bool) for v in brightness_range or ()):
+    if isinstance(brightness_range, (list, tuple)) and any(isinstance(v, bool) for v in brightness_range):
         brightness_range = None
     min_contrast = _threshold(cfg.get("min_contrast"))
 
