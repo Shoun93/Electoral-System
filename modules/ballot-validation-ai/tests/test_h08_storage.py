@@ -18,6 +18,7 @@ import cache                                                   # noqa: E402
 import manifest as mf                                          # noqa: E402
 import secrets_store as sec                                    # noqa: E402
 from hashchain import HashChain                                # noqa: E402
+from monitor import log_run                                    # noqa: E402
 from test_wiring import PipelineCase, main, tree               # noqa: E402
 
 
@@ -81,6 +82,14 @@ class TestCacheDigest(TempCase):
             result = cache.load_mark_prob_cache(self.path("c.npz"), "key", self.ROWS)   # không được ném lỗi
             if result is not None:                                               # byte phụ của zip
                 self.assertEqual(result["tr"].tolist(), np.linspace(0, 1, 15).reshape(3, 5).tolist())
+
+    def test_encrypted_flag_bit(self):
+        self.saved()
+        raw = bytearray(self.read("c.npz"))
+        raw[raw.index(b"PK\x01\x02") + 8] |= 1         # cờ "đã mã hóa" của mục đầu: zipfile ném RuntimeError
+        with open(self.path("c.npz"), "wb") as f:
+            f.write(raw)
+        self.assertIsNone(cache.load_mark_prob_cache(self.path("c.npz"), "key", self.ROWS))
 
 
 class TestChainLoad(TempCase):
@@ -285,6 +294,23 @@ class TestRegistryWriters(TempCase):
         anchor(-1)
         with self.assertRaises(mf.RegistryIntegrityError):
             mf.check_registry_anchor(self.dir)
+
+@unittest.skipUnless(os.name == "posix", "quyền POSIX")
+class TestLogRunFolder(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.umask, os.umask(0o022))
+
+    def test_new_folder_is_private(self):
+        log_run({"v": 1}, self.path("new/metrics_log.json"))
+        self.assertEqual(stat.S_IMODE(os.stat(self.path("new")).st_mode), 0o700)
+
+    def test_existing_loose_folder_stays_refused(self):
+        os.mkdir(self.path("loose"), 0o755)
+        with self.assertRaises(sec.SecretPathError):
+            log_run({"v": 1}, self.path("loose/metrics_log.json"))
+        self.assertEqual(os.listdir(self.path("loose")), [])
+        self.assertEqual(stat.S_IMODE(os.stat(self.path("loose")).st_mode), 0o755)
 
 
 class TestPipelineFiles(PipelineCase):

@@ -161,6 +161,25 @@ class TestA02PrivacyAndUnlinkability(unittest.TestCase):
             privacy.check_no_filename_pseudo_id_map({"note": "ballot_0042.png"}, known_filenames=["ballot_0042.png"])
         self.assertNotIn("ballot_0042", str(caught.exception))
 
+    def test_hashchain_values_and_block_keys_are_closed(self):
+        chain = HashChain(difficulty=1)
+        chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
+                          **{n + "_sha256": "cd" * 32 for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest")}})
+        chain.add_ballot_commitment("ab" * 32, batch_id="observed-test-1-abc")
+        genesis, anchor, ballot = good = [b.to_dict() for b in chain.blocks]
+        self.assertTrue(privacy.check_hashchain_no_plaintext(good))
+        data = ballot["data"]
+        bad = {"batch_id object": [genesis, {"data": dict(data, batch_id={"salt": "SECRET"})}],
+               "batch_id tên file": [genesis, {"data": dict(data, batch_id="SECRET.png")}],
+               "batch_id None": [genesis, {"data": dict(data, batch_id=None)}],
+               "nhãn tự do": [genesis, {"data": dict(anchor["data"], evaluation_label="SECRET")}],
+               "khóa thừa cạnh data": [genesis, dict(ballot, SECRET=1)],
+               "khóa thừa ở genesis": [dict(genesis, salt="SECRET")]}
+        for name, blocks in bad.items():
+            with self.subTest(name), self.assertRaises(privacy.UnlinkabilityViolationError) as caught:
+                privacy.check_hashchain_no_plaintext(blocks)
+            self.assertNotIn("SECRET", str(caught.exception))
+
     def test_hashchain_block_lists_are_closed(self):
         genesis = {"data": {"genesis": True}}
         ballot = {"type": "ballot_commitment", "commit": "ab" * 32}

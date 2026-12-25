@@ -413,6 +413,20 @@ class TestFailedWrite(StoreCase):
         self.assertIs(caught.exception, first)
         self.assertEqual(len(opstore.read_store(*opstore.store_paths(self.secrets, "run-2"), "run-2")), 20)
 
+    def test_interrupted_write(self):
+        real = sec._atomic_write_restricted
+        for run_id, placed in (("run-2", False), ("run-3", True)):
+            def write(path, data):
+                if placed or not path.endswith(opstore.DATA_NAME):
+                    real(path, data)
+                if path.endswith(opstore.DATA_NAME):
+                    raise KeyboardInterrupt
+            with self.subTest(placed=placed), mock.patch.object(sec, "_atomic_write_restricted", side_effect=write), \
+                    self.assertRaises(KeyboardInterrupt):
+                opstore.write_store(self.entries, run_id, self.secrets)
+            paths = opstore.store_paths(self.secrets, run_id)
+            self.assertEqual([os.path.exists(p) for p in paths], [placed, placed])
+
     def test_earlier_key_record_is_never_touched(self):
         os.unlink(self.data_path)                                     # còn lại bản ghi khóa của lần ghi trước
         before = file_sha256(self.record_path)
@@ -618,6 +632,21 @@ class TestCustody(StoreCase):
         with mock.patch.dict(os.environ, {"BALLOT_SALT_KEY": new_key.decode()}):
             self.assertTrue(self.verify(record_path=self.new_record)["ok"])
         self.assert_unchanged()
+
+    @unittest.skipUnless(os.name == "posix", "quyền POSIX")
+    def test_rewrap_into_loose_folder_is_refused_before_the_statement(self):
+        folder = os.path.dirname(self.new_record)
+        os.mkdir(folder)
+        os.chmod(folder, 0o755)
+        wrap = opstore.fernet_wrap(Fernet.generate_key())
+        with self.assertRaises(sec.SecretPathError):
+            self.rewrap(wrap)
+        self.assertEqual([e for e in self.log() if e.get("event") == "KEY_REWRAPPED"], [])
+        self.assertEqual(os.listdir(folder), [])
+        os.chmod(folder, 0o700)                                       # đối chứng
+        self.rewrap(wrap)
+        self.assertTrue(os.path.isfile(self.new_record))
+        self.assertEqual([e["event"] for e in self.log() if e.get("event") == "KEY_REWRAPPED"], ["KEY_REWRAPPED"])
 
     def test_rewrap_refusals_write_nothing(self):
         a, b = REQUEST["verifiers"]
