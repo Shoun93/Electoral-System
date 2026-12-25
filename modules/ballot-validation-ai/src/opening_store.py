@@ -169,8 +169,10 @@ def write_store(entries, run_id, secrets_dir):
     try:
         sec._atomic_write_restricted(data_path, token)
     except BaseException:
-        with contextlib.suppress(OSError):               # lỗi đầu tiên mới là lỗi cần báo
-            os.unlink(record_path)                       # chỉ tới đây khi chính lần gọi này đã tạo bản ghi
+        # Lỗi có thể đến sau khi file dữ liệu đã nằm đúng chỗ: khi đó đây là khóa duy nhất mở được nó.
+        if not os.path.lexists(data_path):
+            with contextlib.suppress(OSError):           # lỗi đầu tiên mới là lỗi cần báo
+                os.unlink(record_path)                   # chỉ tới đây khi chính lần gọi này đã tạo bản ghi
         raise
     return hashlib.sha256(token).hexdigest()
 

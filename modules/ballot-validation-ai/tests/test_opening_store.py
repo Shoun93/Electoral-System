@@ -400,6 +400,19 @@ class TestFailedWrite(StoreCase):
             except PermissionError:
                 self.fail("lỗi dọn dẹp che mất lỗi đầu tiên")
 
+    def test_key_record_stays_when_the_data_file_is_in_place(self):
+        real, first = sec._atomic_write_restricted, OSError("sau os.link")
+
+        def write(path, data):
+            real(path, data)
+            if path.endswith(opstore.DATA_NAME):
+                raise first
+        with mock.patch.object(sec, "_atomic_write_restricted", side_effect=write), \
+                self.assertRaises(OSError) as caught:
+            opstore.write_store(self.entries, "run-2", self.secrets)
+        self.assertIs(caught.exception, first)
+        self.assertEqual(len(opstore.read_store(*opstore.store_paths(self.secrets, "run-2"), "run-2")), 20)
+
     def test_earlier_key_record_is_never_touched(self):
         os.unlink(self.data_path)                                     # còn lại bản ghi khóa của lần ghi trước
         before = file_sha256(self.record_path)
