@@ -163,8 +163,6 @@ class TestRegistryChain(unittest.TestCase):
     def test_ac8_return_values(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "new", "metrics_log.json")
-            old = os.umask(0o077)      # như main(): thư mục log_run tạo mới phải riêng tư thì sổ mới được ghi
-            self.addCleanup(os.umask, old)
             self.assertEqual(log_run({"hybrid_acc": 0.9}, path),
                              [{"hybrid_acc": 0.9, "run_index": 0, "prev_sha256": mf._entries_sha256([])}])
             self.assertFalse(check_drift(path))

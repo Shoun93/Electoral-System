@@ -633,6 +633,21 @@ class TestCustody(StoreCase):
             self.assertTrue(self.verify(record_path=self.new_record)["ok"])
         self.assert_unchanged()
 
+    @unittest.skipUnless(os.name == "posix", "quyền POSIX")
+    def test_rewrap_into_loose_folder_is_refused_before_the_statement(self):
+        folder = os.path.dirname(self.new_record)
+        os.mkdir(folder)
+        os.chmod(folder, 0o755)
+        wrap = opstore.fernet_wrap(Fernet.generate_key())
+        with self.assertRaises(sec.SecretPathError):
+            self.rewrap(wrap)
+        self.assertEqual([e for e in self.log() if e.get("event") == "KEY_REWRAPPED"], [])
+        self.assertEqual(os.listdir(folder), [])
+        os.chmod(folder, 0o700)                                       # đối chứng
+        self.rewrap(wrap)
+        self.assertTrue(os.path.isfile(self.new_record))
+        self.assertEqual([e["event"] for e in self.log() if e.get("event") == "KEY_REWRAPPED"], ["KEY_REWRAPPED"])
+
     def test_rewrap_refusals_write_nothing(self):
         a, b = REQUEST["verifiers"]
         wrap = opstore.fernet_wrap(Fernet.generate_key())

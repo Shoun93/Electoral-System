@@ -39,7 +39,7 @@ def monitor(train_csv, prod_csv):
 
 def log_run(metrics, path):
     runs = read_registry(path) if os.path.exists(path) else []
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     return append_registry(path, runs, dict(metrics, run_index=len(runs)))
 
 

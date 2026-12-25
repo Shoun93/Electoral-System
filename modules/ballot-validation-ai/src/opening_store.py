@@ -393,6 +393,7 @@ class OpeningStore:
             dek = _read_dek(self.record_path, self.run_id, self.unwrap or fernet_unwrap(sec.require_env_key()))
         record = _key_record(self.run_id, dek, wrap)
         digest = hashlib.sha256(record).hexdigest()
+        sec.ensure_private_dir(os.path.dirname(new_record_path))      # từ chối trước khi ký và ghi biên bản
         statement = {"event": "KEY_REWRAPPED", "run_id": self.run_id, "time": _now().isoformat(),
                      "old_key_record_sha256": file_sha256(self.record_path), "new_key_record_sha256": digest, **request}
         log_event(self.log_dir, dict(statement, signatures={
