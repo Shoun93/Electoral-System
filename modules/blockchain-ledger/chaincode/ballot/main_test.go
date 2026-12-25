@@ -2367,6 +2367,59 @@ func TestB0215Verification(t *testing.T) {
 	}
 }
 
+// TestQ321BidirectionalMembership: refbatch của mỗi ref phải trỏ tới một lô thật sự chứa ref đó.
+func TestQ321BidirectionalMembership(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		lot1, lot2, set bool // kết quả cần có của VerifyBatch cho hai lô và của VerifySet
+		edit            func(t *testing.T, st *txState, r []string)
+	}{
+		{"T-Q321-01 hai chiều khớp nhau", true, true, true, func(*testing.T, *txState, []string) {}},
+		{"T-Q321-02 lô không chứa ref", true, true, false, func(t *testing.T, st *txState, r []string) {
+			legacyBatch(t, st, bid("1"), sid("S"), r[:1]) // refbatch của r[1] vẫn trỏ tới lô 1
+		}},
+		{"T-Q321-03 ref nằm ở lô khác", true, false, false, func(t *testing.T, st *txState, r []string) {
+			putState(t, st, "refbatch:"+r[2], bid("1"))
+		}},
+		{"T-Q321-04 thiếu refbatch", true, false, false, func(t *testing.T, st *txState, r []string) {
+			delete(st.state, "refbatch:"+r[2])
+		}},
+		{"T-Q321-05 ref đầu tiên trỏ sai", true, true, false, func(t *testing.T, st *txState, r []string) {
+			legacyBatch(t, st, bid("1"), sid("S"), r[1:2])
+			putState(t, st, "refbatch:"+r[0], bid("2"))
+		}},
+		{"T-Q321-05 mọi ref trỏ tới một lô chỉ có một ref", true, false, false, func(t *testing.T, st *txState, r []string) {
+			legacyBatch(t, st, bid("1"), sid("S"), r[:1])
+			putState(t, st, "refbatch:"+r[2], bid("1"))
+		}},
+		{"T-Q321-05 hai refbatch đổi chỗ", false, false, false, func(t *testing.T, st *txState, r []string) {
+			putState(t, st, "refbatch:"+r[1], bid("2"))
+			putState(t, st, "refbatch:"+r[2], bid("1"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, c, officer, r := b02Locked(t, 3)
+			must(t, c.batch(officer, bid("1"), sid("S"), refsArg(r[:2]...)))
+			must(t, c.batch(officer, bid("2"), sid("S"), refsArg(r[2:]...)))
+			closed := storedSet(st, sid("S"))
+			closed.Status = setClosed // chưa hàm nào đóng được tập: ghi thẳng vào stub
+			putState(t, st, "expectedset:"+sid("S"), closed)
+			tc.edit(t, st, r)
+			for id, want := range map[string]bool{bid("1"): tc.lot1, bid("2"): tc.lot2} {
+				if ok, err := c.VerifyBatch(officer, id); err != nil || ok != want {
+					t.Errorf("VerifyBatch(%s) = %v, %v; cần %v", id, ok, err, want)
+				}
+			}
+			before := ledgerCopy(st)
+			wantVerification(t, st, c, sid("S"), setClosed, tc.set)
+			wantVerification(t, st, c, sid("S"), setClosed, tc.set) // lần hai: cùng kết quả
+			if n := st.tx.puts + st.tx.dels + st.tx.privPuts + st.tx.setEvents; n != 0 || !reflect.DeepEqual(ledgerCopy(st), before) {
+				t.Errorf("VerifySet phải chỉ đọc; số lần thử ghi: %d", n)
+			}
+		})
+	}
+}
+
 func TestB0216MissingRefs(t *testing.T) {
 	st, c, officer, r := b02Locked(t, 2)
 	for _, who := range everyIdentity() {

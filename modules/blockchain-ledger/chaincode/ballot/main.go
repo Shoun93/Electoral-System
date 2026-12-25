@@ -764,26 +764,30 @@ func (c *BallotChaincode) VerifySet(ctx contractapi.TransactionContextInterface,
 	if err != nil || !recorded {
 		return result, err
 	}
-	checked := map[string]bool{}
+	batchRefs := map[string][]string{} // refs của các lô đã kiểm tra đúng
 	for _, ref := range set.Refs {
 		var batchID string
 		found, err := getJSON(ctx, "refbatch:"+ref, &batchID)
 		if err != nil || !found {
 			return result, err
 		}
-		if checked[batchID] {
-			continue
+		refs, known := batchRefs[batchID]
+		if !known {
+			var batch BatchRecord
+			found, err = getJSON(ctx, "batch:"+batchID, &batch)
+			if err != nil || !found || batch.SetID != setID {
+				return result, err
+			}
+			ok, err := c.VerifyBatch(ctx, batchID)
+			if err != nil || !ok {
+				return result, err
+			}
+			refs = batch.Refs
+			batchRefs[batchID] = refs
 		}
-		var batch BatchRecord
-		found, err = getJSON(ctx, "batch:"+batchID, &batch)
-		if err != nil || !found || batch.SetID != setID {
-			return result, err
+		if !slices.Contains(refs, ref) { // refbatch trỏ tới lô không chứa ref này (Q3.21)
+			return result, nil
 		}
-		ok, err := c.VerifyBatch(ctx, batchID)
-		if err != nil || !ok {
-			return result, err
-		}
-		checked[batchID] = true
 	}
 	result.Verified = true
 	return result, nil
