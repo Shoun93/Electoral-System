@@ -238,6 +238,56 @@ class TestReadGray(Folders):
             self.assertNotIn(SECRET, str(caught.exception))
 
 
+class TestUnusableManifestRows(Folders):
+    """Lỗi chỉ nêu số dòng của manifest, không nêu tên hay đường dẫn."""
+
+    def rows(self, name, marked=""):
+        patch = self.manifest(name)
+        with open(os.path.join(self.dir, "all.csv"), "w", encoding="utf-8") as f:
+            f.write(f"file,label,split,group_id,o_co_danh_dau\nok.png,blank,train,g0,\n{name},blank,train,g1,{marked}\n")
+        return patch
+
+    def assert_row_error(self, call):
+        with self.assertRaises(ValueError) as caught:
+            call()
+        text = str(caught.exception)
+        self.assertIn("dòng 2", text)
+        for word in (SECRET, self.dir):
+            self.assertNotIn(word, text)
+
+    def test_dataset_key_refuses_an_oversized_file_without_reading_it(self):
+        big = write(os.path.join(self.raw, f"{SECRET}.png"), self.png + b"\0")
+        real_open = builtins.open
+
+        def spy(path, *a, **k):
+            self.assertNotIn(path, (big, os.path.join(self.raw, "ok.png")), "ảnh đã được đọc")
+            return real_open(path, *a, **k)
+
+        with self.rows(f"{SECRET}.png"), mock.patch.object(preprocess, "MAX_IMAGE_BYTES", len(self.png)), \
+                mock.patch.object(builtins, "open", spy):
+            self.assert_row_error(preprocess.dataset_key)
+        with self.rows(f"{SECRET}.png"), mock.patch.object(preprocess, "MAX_IMAGE_BYTES", len(self.png) + 1):
+            self.assertEqual(len(preprocess.dataset_key()), 64)
+
+    def test_dataset_key_refuses_what_is_no_regular_file(self):
+        os.mkdir(os.path.join(self.raw, f"{SECRET}_dir"))
+        for name in (f"{SECRET}_missing.png", f"{SECRET}_dir", SECRET * 40):
+            with self.subTest(name[:20]), self.rows(name):
+                self.assert_row_error(preprocess.dataset_key)
+
+    def test_layout_errors_give_the_row_not_the_name(self):
+        name = f"{SECRET}.png"
+        write(os.path.join(self.raw, name), self.png)
+        good = {"boxes": [BOX] * 5, "left_band": BOX, "extra_zone": BOX}
+        cases = {"missing ROI": (None, ""), "wrong boxes": (dict(good, boxes=[]), ""),
+                 "index out of range": (good, "9")}
+        for label, (layout, marked) in cases.items():
+            with self.subTest(label), self.rows(name, marked):
+                with open(os.path.join(self.dir, "boxes.json"), "w") as f:
+                    json.dump({"ok.png": good, **({name: layout} if layout else {})}, f)
+                self.assert_row_error(preprocess.build_processed)
+
+
 class TestNoImread(unittest.TestCase):
     def test_production_code_does_not_call_imread(self):
         found = [str(path) for path in pathlib.Path(os.path.normpath(MODULE)).rglob("*.py")
