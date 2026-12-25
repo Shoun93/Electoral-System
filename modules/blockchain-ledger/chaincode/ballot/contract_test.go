@@ -33,6 +33,8 @@ const pythonBatch = `{
  "expected_root_local_only": "8be871f13785b4c81a1700459c76ac2b3ae2caebb7876c376e223c6adff98c47"
 }`
 
+const ledgerSetID = "set_0123456789abcdef0123456789abcdef"
+
 type batchSchema struct {
 	AdditionalProperties *bool
 	Required             []string
@@ -155,11 +157,14 @@ func TestCON01PythonBatchFeedsTheChaincode(t *testing.T) {
 	must(t, json.Unmarshal([]byte(pythonBatch), &raw))
 
 	st, c, officer := b01Ledger()
-	must(t, c.RegisterExpectedBallots(officer, batch.SetID, string(raw.Refs)))
-	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), batch.SetID))
-	var stored ExpectedSetRecord
-	must(t, json.Unmarshal(st.state["expectedset:"+batch.SetID], &stored))
-	if stored.SetID != batch.SetID || stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) || len(stored.Refs) != batch.Count {
+	// set_id trong file không có dạng ngẫu nhiên mà sổ cái yêu cầu, nên trên sổ cái tập mang một setID khác.
+	for _, ref := range batch.Refs {
+		putState(t, st, "ballotcommit:"+ref, BallotCommitRecord{ref, mspCountingBoard})
+	}
+	must(t, c.RegisterExpectedBallots(officer, ledgerSetID, string(raw.Refs)))
+	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), ledgerSetID, batch.Count, *batch.Root))
+	stored := storedSet(st, ledgerSetID)
+	if stored.SetID != ledgerSetID || stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) || len(stored.Refs) != batch.Count {
 		t.Errorf("tập trên sổ cái khác artifact: %+v", stored)
 	}
 	root, err := merkle.Root(stored.Refs)
@@ -233,31 +238,24 @@ func badRefs(ref string) map[string]string {
 	}
 }
 
-// Chaincode tự từ chối ref sai định dạng, ref trùng và tập rỗng, nhưng KHÔNG kiểm thứ tự (LIMIT 1 trong schema).
+// Chaincode tự từ chối ref sai định dạng, ref trùng, tập rỗng và refs không tăng dần.
 func TestCON01WhatTheChaincodeEnforcesItself(t *testing.T) {
 	batch, err := checkBatch(loadSchema(t), pythonBatch)
 	must(t, err)
 	st, c, officer := b01Ledger()
 	a, b := batch.Refs[0], batch.Refs[1]
-	rejected := map[string]string{"rỗng": "[]", "null": "null", "trùng": refsArg(a, a), "không phải danh sách": `"` + a + `"`}
+	rejected := map[string]string{"rỗng": "[]", "null": "null", "trùng": refsArg(a, a), "không phải danh sách": `"` + a + `"`, "sai thứ tự": refsArg(b, a)}
 	for name, ref := range badRefs(a) {
 		rejected["ref "+name] = refsArg(ref)
 	}
 	for name, refs := range rejected {
 		t.Run(name, func(t *testing.T) {
-			mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "S", refs) })
+			mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, ledgerSetID, refs) })
 		})
 	}
 
-	must(t, c.RegisterExpectedBallots(officer, "S", refsArg(b, a)))
-	var stored ExpectedSetRecord
-	must(t, json.Unmarshal(st.state["expectedset:S"], &stored))
-	if !reflect.DeepEqual(stored.Refs, []string{b, a}) {
-		t.Fatalf("chaincode phải giữ nguyên thứ tự nhận được: %v", stored.Refs)
-	}
-	sorted, err := merkle.Root([]string{a, b})
-	must(t, err)
-	if got, err := merkle.Root(stored.Refs); err != nil || got == sorted {
-		t.Errorf("đăng ký sai thứ tự phải ra gốc khác: %s %v", got, err)
+	must(t, c.RegisterExpectedBallots(officer, ledgerSetID, refsArg(a, b)))
+	if stored := storedSet(st, ledgerSetID); !reflect.DeepEqual(stored.Refs, []string{a, b}) {
+		t.Fatalf("chaincode phải giữ đúng refs đã nhận: %v", stored.Refs)
 	}
 }
