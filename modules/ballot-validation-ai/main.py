@@ -17,7 +17,7 @@ from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
 from stray_cnn import load_inputs, oof_stray, predict_ensemble, stray_threshold
 from evaluate import invalid_to_valid_report, summarize
-from decision import (PolicyNotApprovedError, confidences, feasible, grid_search, is_pending, oof_c45,
+from decision import (PolicyNotApprovedError, confidences, grid_search, is_pending, oof_c45,
                       rank, screening_report)
 from hashchain import HashChain, sha256_file
 import manifest as mf
@@ -282,7 +282,6 @@ def _run(run_id, run_dir, results_dir):
                tau_stray=best["tau_stray"], recall_target=best["recall_target"],
                min_leaf=best["min_leaf"], cf=best["cf"], threshold_source="OOF_TRAIN_ONLY",
                evaluation_partition="OBSERVED_TEST_DESCRIPTIVE_ONLY", acceptance_status="NOT_AN_ACCEPTANCE_RESULT")
-    sel["acceptance_feasible"] = feasible(sel)
     metrics["hybrid_selective_observed_test"] = sel
     # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
     mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
