@@ -4,11 +4,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,12 +45,14 @@ const (
 const (
 	maxSetRefsSyntheticTest   = 100
 	maxBatchRefsSyntheticTest = 20
+	maxRefsJSONLen            = maxSetRefsSyntheticTest * 80 // một ref dạng gọn cần 67 byte
 )
 
 // Dạng ID "mờ": client sinh ngẫu nhiên, để khóa công khai không mang địa điểm, nhãn hay số đếm.
 var (
 	setIDPattern   = regexp.MustCompile(`^set_[0-9a-f]{32}$`)
 	batchIDPattern = regexp.MustCompile(`^batch_[0-9a-f]{32}$`)
+	confPattern    = regexp.MustCompile(`^(0(\.\d{1,4})?|1(\.0{1,4})?)$`)
 )
 
 // BallotCommitRecord: PUBLIC. Chỉ chứa cam kết, không chứa pred/conf/imageSha256/ballotID gốc.
@@ -196,6 +200,9 @@ func strictlyAscending(refs []string) bool {
 
 // parseRefs: ít nhất một ref, mỗi ref là SHA-256 hex, tăng dần nghiêm ngặt. Lỗi không lặp lại dữ liệu nhận được.
 func parseRefs(refsJSON string) ([]string, error) {
+	if len(refsJSON) > maxRefsJSONLen {
+		return nil, fmt.Errorf("refsJSON dài quá %d byte", maxRefsJSONLen)
+	}
 	var refs []string
 	if err := json.Unmarshal([]byte(refsJSON), &refs); err != nil {
 		return nil, errors.New("refs phải là danh sách JSON các chuỗi")
@@ -212,6 +219,15 @@ func parseRefs(refsJSON string) ([]string, error) {
 		return nil, errors.New("refs phải tăng dần nghiêm ngặt, không lặp")
 	}
 	return refs, nil
+}
+
+// contiguous: refs là một đoạn liền nhau, khác rỗng, của setRefs.
+func contiguous(setRefs, refs []string) bool {
+	if len(refs) == 0 {
+		return false
+	}
+	i := slices.Index(setRefs, refs[0])
+	return i >= 0 && i+len(refs) <= len(setRefs) && slices.Equal(setRefs[i:i+len(refs)], refs)
 }
 
 // matchesSnapshot: refs tăng dần và đúng với count, root đã lưu.
@@ -324,6 +340,7 @@ func computeCommit(salt []byte, pseudoID, pred string, conf float64, imageSHA st
 	return hex.EncodeToString(h[:])
 }
 
+// RecordModelAnchor chỉ giới hạn theo MSP (Org1), không theo role: role là quyết định còn mở (Q3.5, D-13.4).
 func (c *BallotChaincode) RecordModelAnchor(ctx contractapi.TransactionContextInterface, modelSHA, manifestSHA string) error {
 	msp, err := requireMSP(ctx, mspCommission)
 	if err != nil {
@@ -374,15 +391,25 @@ func (c *BallotChaincode) RecordBallot(ctx contractapi.TransactionContextInterfa
 		Conf        string `json:"conf"`
 		ImageSha256 string `json:"imageSha256"`
 	}
-	if err := json.Unmarshal(recordJSON, &rec); err != nil {
-		return errors.New("transient 'record' không đúng định dạng")
+	// Sau object chỉ được còn khoảng trắng.
+	dec := json.NewDecoder(bytes.NewReader(recordJSON))
+	dec.DisallowUnknownFields()
+	bad := errors.New("transient 'record' không đúng định dạng")
+	if err := dec.Decode(&rec); err != nil {
+		return bad
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return bad
 	}
 	if !validPred[rec.Pred] {
 		return errors.New("nhãn không thuộc tập cho phép")
 	}
+	if !confPattern.MatchString(rec.Conf) {
+		return errors.New("conf phải là số trong [0,1], tối đa 4 chữ số thập phân")
+	}
 	confF, err := strconv.ParseFloat(rec.Conf, 64)
-	if err != nil || !(confF >= 0 && confF <= 1) {
-		return errors.New("conf phải là số trong [0,1]")
+	if err != nil {
+		return err
 	}
 	if err := requireSHA256("imageSha256", rec.ImageSha256); err != nil {
 		return err
@@ -421,6 +448,9 @@ func (c *BallotChaincode) RecordBallot(ctx contractapi.TransactionContextInterfa
 
 // GetBallotCommit: đọc công khai — chỉ trả về cam kết, không có pred/conf/imageSha256.
 func (c *BallotChaincode) GetBallotCommit(ctx contractapi.TransactionContextInterface, commit string) (*BallotCommitRecord, error) {
+	if err := requireSHA256("commit", commit); err != nil {
+		return nil, err
+	}
 	b, err := ctx.GetStub().GetState("ballotcommit:" + commit)
 	if err != nil {
 		return nil, err
@@ -451,6 +481,9 @@ func (c *BallotChaincode) VerifyBallot(ctx contractapi.TransactionContextInterfa
 	if !allowed {
 		return false, fmt.Errorf("MSP/role %s/%s không được phép xác minh phiếu", msp, role)
 	}
+	if err := requireHex("pseudoID", pseudoID, pseudoIDSize); err != nil {
+		return false, err
+	}
 	priv, err := ctx.GetStub().GetPrivateData(privateColl, "ballotpriv:"+pseudoID)
 	if err != nil {
 		return false, err
@@ -461,6 +494,9 @@ func (c *BallotChaincode) VerifyBallot(ctx contractapi.TransactionContextInterfa
 	var rec BallotPrivateRecord
 	if err := json.Unmarshal(priv, &rec); err != nil {
 		return false, err
+	}
+	if rec.PseudoID != pseudoID {
+		return false, nil
 	}
 	salt, err := hex.DecodeString(rec.CommitSalt)
 	if err != nil {
@@ -645,6 +681,9 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 	if err != nil {
 		return err
 	}
+	if len(refs) > maxBatchRefsSyntheticTest {
+		return fmt.Errorf("số refs phải từ 1 đến %d", maxBatchRefsSyntheticTest)
+	}
 	key := "batch:" + batchID
 	var old BatchRecord
 	found, err := getJSON(ctx, key, &old)
@@ -677,8 +716,7 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 		return fmt.Errorf("tập %s có ref chưa có ballotcommit", setID)
 	}
 	// Đoạn liền nhau: không ai tự chọn được, ví dụ, riêng các phiếu cùng một nhãn vào một lô.
-	i := slices.Index(set.Refs, refs[0])
-	if i < 0 || i+len(refs) > len(set.Refs) || !slices.Equal(set.Refs[i:i+len(refs)], refs) {
+	if !contiguous(set.Refs, refs) {
 		return fmt.Errorf("refs không phải một đoạn liền nhau của tập %s", setID)
 	}
 	for _, r := range refs {
@@ -689,9 +727,6 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 		if used != nil {
 			return errors.New("một ref đã thuộc một lô khác")
 		}
-	}
-	if len(refs) > maxBatchRefsSyntheticTest {
-		return fmt.Errorf("số refs phải từ 1 đến %d", maxBatchRefsSyntheticTest)
 	}
 	recorder, err := identityHash(ctx)
 	if err != nil {
@@ -714,6 +749,9 @@ func (c *BallotChaincode) commitBatch(ctx contractapi.TransactionContextInterfac
 
 // VerifyBatch: tái tính từ bản ghi lô và sổ cái, không nhận lá từ client. True KHÔNG có nghĩa là tập đã đóng.
 func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterface, batchID string) (bool, error) {
+	if err := requireID("batchID", batchIDPattern, batchID); err != nil {
+		return false, err
+	}
 	var rec BatchRecord
 	found, err := getJSON(ctx, "batch:"+batchID, &rec)
 	if err != nil {
@@ -727,12 +765,15 @@ func (c *BallotChaincode) VerifyBatch(ctx contractapi.TransactionContextInterfac
 	if err != nil || !found || !matchesSnapshot(rec.Refs, rec.Count, rec.Root) {
 		return false, err
 	}
+	if (set.Status != setLocked && set.Status != setClosed) || !contiguous(set.Refs, rec.Refs) {
+		return false, nil
+	}
 	for _, ref := range rec.Refs {
 		var owner string
 		if _, err := getJSON(ctx, "refbatch:"+ref, &owner); err != nil {
 			return false, err
 		}
-		if owner != batchID || !slices.Contains(set.Refs, ref) {
+		if owner != batchID {
 			return false, nil
 		}
 	}

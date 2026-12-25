@@ -360,3 +360,30 @@ func TestB02LedgerExportSampleMatchesChaincode(t *testing.T) {
 		}
 	}
 }
+
+// pythonRecords: pseudoID, commit và transient "record" nguyên văn từ fabric_integration.build_record_ballot_payload
+// (salt = 32 byte 'k'), gồm mọi nhãn và các conf ở biên. conf = -0.0 cho "-0.0000" và bị từ chối; không có ở đây.
+var pythonRecords = [][3]string{
+	{"169b5b823c62b64ca7e5f8456a13c8d5", "53fd483256b3a0b6a39e664f13b2c219dafbe25a97c86c436d4395b859905fff",
+		`{"conf":"0.0000","imageSha256":"a4e167a76a05add8a8654c169b07b0447a916035aef602df103e8ae0fe2ff390","pred":"valid"}`},
+	{"f64551fcd6f07823cb87971cfb914464", "569464a29a77abc07f8403044f2d73140db0c42da0bf319ff7ec03b319ae608f",
+		`{"conf":"1.0000","imageSha256":"4cd9b7672d7fbee8fb51fb1e049f690342035f543a8efe734b7b5ffb0c154a45","pred":"blank"}`},
+	{"3946ca64ff78d93ca61090a437cbb6b3", "c112a4f9a5af79c21399453a1653941593ee552687713b5d2c308b2793961948",
+		`{"conf":"0.5000","imageSha256":"420fce314175df402adbeae3cfbbb85665b72d8b9bc2346f463e32a82f64b114","pred":"erased"}`},
+	{"43bb00d0ce7790a53b91256b370c887b", "e350855f3cc62917f21f501b4aa53c306d88e1554813a00f379341de54b712ea",
+		`{"conf":"1.0000","imageSha256":"9a83c6cb1126d93de4a30715b28f1f4b26b983c57fb39e6d826d7e893ae4ee74","pred":"wrong_mark"}`},
+	{"ab71fc4c8a1c4d62b9202b36ee7c07dd", "1a1b130abf416fd5a34e551359b569a876b9a8c98769580d706c63217a8e259d",
+		`{"conf":"0.0000","imageSha256":"6ed5045938d710d075142228a0a53aeda721a451b46d04894f98e747211a1d38","pred":"multi_mark"}`},
+	{"536c351ae15e5f5e3dc37bcc5dea8ab6", "4023d29fada88d89295ea4de90b2292757bbc71fe4af361b48a0e56130f63874",
+		`{"conf":"0.1235","imageSha256":"0016cf5ed68e5a5349722594ae8f592653c761881562607a2337678a70d22260","pred":"PENDING_REVIEW"}`},
+}
+
+func TestH09PythonRecordsAreAccepted(t *testing.T) {
+	st, c, officer := b01Ledger()
+	for _, r := range pythonRecords {
+		st.transient = map[string][]byte{"salt": []byte(testSalt), "record": []byte(r[2])}
+		if err := c.RecordBallot(officer, r[0], r[1]); err != nil {
+			t.Errorf("%s: %v", r[2], err)
+		}
+	}
+}
