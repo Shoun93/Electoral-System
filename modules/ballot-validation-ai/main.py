@@ -205,8 +205,8 @@ def _run(run_id, run_dir, results_dir):
     mark_inputs = {
         "C_train": C[tr], "M_train": M[tr], "groups_train": groups[tr], "labels_train": y[tr],
         "C_val": C[va], "C_test": C[te], "files": files, "split": data["split"],
-        # Đổi mã huấn luyện thì cache cũng hết hiệu lực.
-        "train_code": np.asarray(_file_sha256(abspath("src/train_cnn.py"))),
+        # Đổi mã huấn luyện hoặc mã chia fold thì cache cũng hết hiệu lực.
+        "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("train_cnn", "decision")]),
     }
     marks, mark_ckpt = _cached_ensemble(cache_dir, "mark", mark_inputs, dict(CFG["mark_cnn"]), seed, folds,
                                         expected_rows, compute_marks)
@@ -225,7 +225,8 @@ def _run(run_id, run_dir, results_dir):
         return {"tr": s_tr_[:, None], "va": predict_ensemble(models, XS[va])[:, None],
                 "te": predict_ensemble(models, XS[te])[:, None]}, models
     stray_inputs = {"source": np.asarray(source_key), "split": data["split"], "train": tr, "val": va, "test": te,
-                    "has_stray": has_stray, "train_code": np.asarray(_file_sha256(abspath("src/stray_cnn.py")))}
+                    "has_stray": has_stray,
+                    "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("stray_cnn", "decision")])}
     stray_cfg = {"epochs": CFG["stray_cnn"]["epochs"]}
     stray, stray_ckpt = _cached_ensemble(cache_dir, "stray", stray_inputs, stray_cfg, seed, stray_folds,
                                          expected_rows, compute_stray)

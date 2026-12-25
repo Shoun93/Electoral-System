@@ -191,7 +191,8 @@ class TestMarkCountRule(unittest.TestCase):
                 with self.subTest(count=count, label=label):
                     self.assertEqual(decision.review_by_mark_count([label], marks(count)).tolist(),
                                      [label == 0 and count in (0, 4, 5)])
-        self.assertEqual(decision.review_by_mark_count([0], np.full((1, 5), 0.5)).tolist(), [True])   # 0.5 chưa là dấu
+        # 0.5 chưa là dấu: còn 1 ô (không chờ duyệt); nếu tính cả 0.5 thì thành 4 ô (chờ duyệt)
+        self.assertEqual(decision.review_by_mark_count([0], [[0.9, 0.5, 0.5, 0.5, 0.0]]).tolist(), [False])
 
     def test_docstring_keeps_the_legal_marker(self):
         for text in ("[Legal confirmation needed]", "A-008"):
@@ -237,6 +238,28 @@ class TestPipelineSeedAndRouting(PipelineCase):
         te = {r["status"] for r in out["predictions.csv"] if r["pred"] == "valid"}
         self.assertEqual(te, {"AUTO_CLASSIFIED"})
         self.assertIn("False", {r["pending"] for r in out["oof_predictions.csv"] if r["pred"] == "valid"})
+
+
+class TestCacheFollowsTheFoldCode(PipelineCase):
+    def recomputed(self, changed=None):
+        """Ensemble nào được tính lại khi mã trong src/`changed` khác đi so với lần chạy trước."""
+        real = main._file_sha256
+
+        def sha(path):
+            return "0" * 64 if changed and os.path.basename(path) == changed else real(path)
+
+        with self.pipeline():
+            main.main()
+            self.calls.clear()
+            with mock.patch.object(main, "_file_sha256", sha):
+                main.main()
+        return self.calls[:]
+
+    def test_a_change_of_fold_or_training_code_drops_the_cache(self):
+        for changed, expected in ((None, []), ("decision.py", ["mark", "stray"]), ("train_cnn.py", ["mark"]),
+                                  ("stray_cnn.py", ["stray"])):
+            with self.subTest(changed):
+                self.assertEqual(self.recomputed(changed), expected)
 
 
 class TestLoadCnnSize(unittest.TestCase):
