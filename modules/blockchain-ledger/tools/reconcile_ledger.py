@@ -15,7 +15,8 @@ MSP, recorderHash, approverHash, approvalTxId hay CID.
 
 Giới hạn: CLEAN không có nghĩa là set đã đóng hay đã chia lô hết. Không kiểm giới hạn 100 ref/set và 20 ref/lô vì
 chỉ là giá trị thử tổng hợp. CLOSED, SUPERSEDED và đề xuất thay thế chờ B03: hiện bị báo lệch. Công cụ tin bản
-export: ai sửa được cả state lẫn history thì qua được. Mới kiểm bằng mẫu tổng hợp; bản export Fabric thật: NOT RUN.
+export: ai sửa được cả state lẫn history thì qua được. approvalTxId chỉ kiểm là khác rỗng, vì stub test không ghi
+mã giao dịch thật. Mới kiểm bằng mẫu tổng hợp; bản export Fabric thật: NOT RUN.
 """
 import hashlib
 import json
@@ -34,6 +35,7 @@ FIELDS = {"ballotcommit": {"commit": str, "recorder": str},
                           "approverHash": str, "approvalTxId": str, "supersedes": str, "reasonCode": str},
           "batch": {"batchId": str, "setId": str, "refs": list, "count": int, "root": str, "recorderHash": str},
           "model": {"modelSha256": str, "manifestSha256": str, "recorder": str}}
+RECORDERS = {"ballotcommit": "Org2MSP", "model": "Org1MSP"}       # MSP mà main.go ghi
 LINKS = ("refowner", "refbatch")                   # giá trị là một chuỗi
 STATUSES = ("PROPOSED", "LOCKED", "REJECTED")
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -44,6 +46,8 @@ FORMATS = {"set_id": SET_ID, "batch_id": BATCH_ID, "ref": HASH, "recorded": HASH
 
 def shown(field, value):
     """Chỉ chép chuỗi đúng dạng. Giá trị khác có thể là CID bị chèn vào sổ."""
+    if type(value) is int and not 0 <= value <= 9999:
+        return "<invalid>"
     if isinstance(value, str) and field in FORMATS and not FORMATS[field].fullmatch(value):
         return "<invalid>"
     return value
@@ -76,9 +80,11 @@ def load(data):
     except (ValueError, RecursionError):
         raise BadExport("không phải JSON UTF-8 hoàn chỉnh") from None
     need(isinstance(export, dict), "export phải là một object")
+    need(set(export) <= {"schema_version", "key_count", "state", "history"}, "export có trường lạ")
     need(type(export.get("schema_version")) is int and export["schema_version"] == 1, "schema_version phải là số nguyên 1")
     state, history = export.get("state"), export.get("history")
     need(isinstance(state, dict) and isinstance(history, dict), "thiếu state hoặc history")
+    need(all(key.startswith("batch:") for key in history), "history chỉ được có khóa batch:")
     need(type(export.get("key_count")) is int and export["key_count"] == len(state),
          "key_count khác số khóa trong state: export thiếu hoặc thừa dữ liệu")
     tables = {name: {} for name in (*FIELDS, *LINKS)}
@@ -134,8 +140,22 @@ def reconcile(tables, history, found):
                 bad("missing_ballotcommit", **where, ref=ref)
 
     for commit, rec in ballots.items():
+        if not HASH.fullmatch(commit):
+            bad("id_format", ref=commit)
         if rec["commit"] != commit:
             bad("record_key", ref=commit)
+        if rec["recorder"] != RECORDERS["ballotcommit"]:
+            bad("recorder", ref=commit)
+
+    for model_sha, rec in models.items():
+        if not HASH.fullmatch(model_sha):
+            bad("id_format", prefix="model")
+        if rec["modelSha256"] != model_sha:
+            bad("record_key", prefix="model")
+        if not HASH.fullmatch(rec["manifestSha256"]):
+            bad("bad_hash", prefix="model")
+        if rec["recorder"] != RECORDERS["model"]:
+            bad("recorder", prefix="model")
 
     active = {set_id: rec for set_id, rec in sets.items() if rec["status"] != "REJECTED"}
     sets_of_ref = {}
@@ -174,7 +194,7 @@ def reconcile(tables, history, found):
             bad("refowner", set_id=set_id, ref=ref)
 
     for key in history:                                          # lô từng tồn tại nhưng không còn trong state
-        if key.startswith("batch:") and key[len("batch:"):] not in batches:
+        if key[len("batch:"):] not in batches:
             bad("history", batch_id=key[len("batch:"):])
 
     report, batches_of_ref, covered = [], {}, {}
@@ -211,7 +231,7 @@ def reconcile(tables, history, found):
             batches_of_ref.setdefault(ref, []).append(batch_id)
             if batch_of_ref.get(ref) != batch_id:
                 bad("refbatch", **where, ref=ref)
-        report.append({"batch_id": shown("batch_id", batch_id), "set_id": shown("set_id", set_id), "count": rec["count"],
+        report.append({"batch_id": shown("batch_id", batch_id), "set_id": shown("set_id", set_id), "count": shown("count", rec["count"]),
                        "recorded_root": shown("recorded", rec["root"]), "recomputed_root": root})
     for ref, in_batches in batches_of_ref.items():
         if len(in_batches) > 1:
@@ -223,7 +243,7 @@ def reconcile(tables, history, found):
     return {"report_version": 2, "result": "MISMATCH" if found else "CLEAN",
             "mismatches": sorted(found, key=lambda m: json.dumps(m, sort_keys=True)), "batches": report,
             # Không phải sai lệch, nhưng người đọc cần biết phần nào của sổ chưa nằm trong lô nào.
-            "sets": [{"set_id": shown("set_id", s), "status": shown("status", r["status"]), "count": r["count"],
+            "sets": [{"set_id": shown("set_id", s), "status": shown("status", r["status"]), "count": shown("count", r["count"]),
                       "refs_in_batches": len(covered.get(s, set()) & set(r["refs"]))} for s, r in sorted(active.items())],
             "sets_without_batch": [shown("set_id", s) for s in sorted(active) if s not in covered],
             "ballots_outside_sets": sum(c not in sets_of_ref for c in ballots)}
@@ -239,8 +259,13 @@ def main(argv):
         digest = hashlib.sha256(data).hexdigest()
         report = {**reconcile(*load(data)), "input_sha256": digest}
         out = (json.dumps(report, indent=1, sort_keys=True) + "\n").encode()
-        with open(argv[1], "xb") as f:                           # "x": không ghi đè report cũ hay chính export
-            f.write(out)
+        f = open(argv[1], "xb")                                  # "x": không ghi đè report cũ hay chính export
+        try:
+            with f:
+                f.write(out)
+        except OSError:
+            os.remove(argv[1])                                   # file mới tạo, ghi dở: không để lại report
+            raise
     except (BadExport, OSError) as e:
         print(f"NOT RECONCILED: {e}", file=sys.stderr)
         return 2

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 MODULE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 REPO = os.path.join(MODULE_DIR, "..", "..")
@@ -448,6 +449,115 @@ class TestReconcile(unittest.TestCase):
                              "không phải object": b"[]", "không phải UTF-8": b"\xff\xfe"}.items():
             with self.subTest(name):
                 self.assert_refused(export)
+
+    def test_batch_of_rejected_set_and_later_ref_without_refbatch(self):
+        ref = json.loads(SAMPLE)["state"]["batch:" + A1]["refs"][1]
+        self.check([
+            ("lô của set đã từ chối", "set_not_locked", {"batch_id": B1},
+             lambda e: aset(e, B).update(status="REJECTED", approverHash="", approvalTxId="")),
+            ("thiếu refbatch của ref sau", "refbatch", {"batch_id": A1, "ref": ref},
+             lambda e: e["state"].pop("refbatch:" + ref)),
+        ])
+
+    def test_unrecorded_ref_of_unlocked_set_is_clean(self):
+        for set_id in (C, D):
+            export = self.run_edited(lambda e: e["state"].pop("ballotcommit:" + aset(e, set_id)["refs"][-1]))
+            code, report, _ = self.run_tool(export)
+            with self.subTest(set_id):
+                self.assertEqual((code, json.loads(report)["mismatches"]), (0, []))
+
+    def test_wrong_owner_is_reported_for_both_sets(self):
+        ref = json.loads(SAMPLE)["state"]["expectedset:" + A]["refs"][0]
+        report = self.assert_mismatch(self.run_edited(lambda e: e["state"].update({"refowner:" + ref: B})),
+                                      "refowner", set_id=A, ref=ref)
+        self.assertIn({"kind": "refowner", "set_id": B, "ref": ref}, report["mismatches"])
+
+    def test_same_bytes_under_two_hash_seeds(self):
+        def no_owners(e):
+            for ref in aset(e, A)["refs"]:
+                del e["state"]["refowner:" + ref]
+
+        export = self.run_edited(no_owners)
+        reports = []
+        for seed in ("1", "2"):
+            with unittest.mock.patch.dict(os.environ, PYTHONHASHSEED=seed):
+                reports.append(self.run_tool(export)[1])
+        self.assertEqual(reports[0], reports[1])
+        self.assertEqual(len(json.loads(reports[0])["mismatches"]), 5)
+
+    def test_characters_after_or_uppercase_in_ids_and_hashes(self):
+        good = json.loads(SAMPLE)["state"]["expectedset:" + A]
+        upper = "set_" + A[4:].upper()
+
+        def add_set(e, set_id):
+            e["state"]["expectedset:" + set_id] = dict(aset(e, D), setId=set_id)
+
+        cases = [(name, "id_format", {"set_id": "<invalid>"}, lambda e, s=s: add_set(e, s))
+                 for name, s in (("đuôi sau ID set", D + "0"), ("ID set chữ hoa", upper))]
+        cases.append(("đuôi sau ID lô", "id_format", {"batch_id": "<invalid>"}, lambda e: add_batch(e, A1 + "0")))
+        cases += [(field + " có đuôi", "approval", {"set_id": A},
+                   lambda e, f=field: aset(e, A).update({f: good[f] + "0"}))
+                  for field in ("recorderHash", "approverHash")]
+        cases.append(("recorderHash của lô có đuôi", "approval", {"batch_id": A1},
+                      lambda e: edit_batch(e, A1, recorderHash=good["recorderHash"] + "0")))
+        self.check(cases)
+
+    def test_ballot_and_model_records(self):
+        state = json.loads(SAMPLE)["state"]
+        ballot = next(k for k in state if k.startswith("ballotcommit:"))
+        model = next(k for k in state if k.startswith("model:"))
+
+        def rekey(e, key, new, field):
+            e["state"][new] = dict(e["state"].pop(key), **{field: new.partition(":")[2]})
+
+        self.check([
+            ("khóa phiếu không phải hex", "id_format", {"ref": "<invalid>"},
+             lambda e: rekey(e, ballot, ballot + "0", "commit")),
+            ("MSP của phiếu", "recorder", {"ref": ballot.partition(":")[2]},
+             lambda e: e["state"][ballot].update(recorder="Org1MSP")),
+            ("khóa model không phải hex", "id_format", {"prefix": "model"},
+             lambda e: rekey(e, model, model + "0", "modelSha256")),
+            ("khóa model khác modelSha256", "record_key", {"prefix": "model"},
+             lambda e: e["state"][model].update(modelSha256="a" * 64)),
+            ("manifestSha256", "bad_hash", {"prefix": "model"},
+             lambda e: e["state"][model].update(manifestSha256="A" * 64)),
+            ("MSP của model", "recorder", {"prefix": "model"},
+             lambda e: e["state"][model].update(recorder="Org2MSP")),
+        ])
+
+    def test_unknown_envelope_field_or_history_key_refused(self):
+        for name, edit in {"trường lạ ở ngoài": lambda e: e.update({CID: 1}),
+                           "khóa history lạ": lambda e: e["history"].update({CID: []})}.items():
+            export = ledger_export()
+            edit(export)
+            with self.subTest(name):
+                self.assert_refused(export)
+                self.assertNotIn("officer-secret", self.run_tool(export)[2])
+
+    def test_count_out_of_range_is_not_echoed(self):
+        for count, expected in ((0, 0), (9999, 9999), (10000, "<invalid>"), (-1, "<invalid>")):
+            def edit(e):
+                aset(e, A).update(count=count)
+                edit_batch(e, A1, count=count)
+
+            report = json.loads(self.run_tool(self.run_edited(edit))[1])
+            with self.subTest(count):
+                self.assertEqual((report["sets"][1]["count"], report["batches"][0]["count"]), (expected, expected))
+                self.assertEqual([m["recorded"] for m in report["mismatches"] if m["kind"] == "count"],
+                                 [expected, expected])
+
+    @unittest.skipUnless(os.name == "posix", "cần RLIMIT_FSIZE để làm hỏng lần ghi")
+    def test_partial_report_is_removed(self):
+        import resource
+
+        src, out = os.path.join(self.dir, "e.json"), os.path.join(self.dir, "r.json")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(SAMPLE)
+        p = subprocess.run([sys.executable, "-B", TOOL, src, out], capture_output=True,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (10, 10)))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn(b"NOT RECONCILED", p.stderr)
+        self.assertFalse(os.path.exists(out))
 
     def test_existing_report_is_not_overwritten(self):
         src, out = os.path.join(self.dir, "e.json"), os.path.join(self.dir, "r.json")
