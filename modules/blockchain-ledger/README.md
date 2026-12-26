@@ -12,8 +12,10 @@ cho đến B03).
 | Cây Merkle (Python) | `modules/ballot-validation-ai/src/merkle.py` | ✅ Cùng vector với Go |
 | Chaincode (MSP, ghi một lần, private data, verify) | `chaincode/ballot/main.go` | ⚠️ `go vet`, `go test` với stub giả trong CI. Chưa có kiểm thử tự động trên mạng Fabric |
 | Collection riêng | `chaincode/ballot/collections.json` | ⚠️ Chưa triển khai |
-| Triển khai mạng | `network/deploy.sh` | ⚠️ Chưa chạy |
-| Đồng thuận PBFT (SmartBFT) | chưa có | ❌ Chưa làm. Cần cấu hình orderer BFT theo phiên bản Fabric đang dùng |
+| Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
+| Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ⚠️ NOT RUN. Mới qua `bash -n`, `shellcheck` và test tĩnh |
+| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI không chạy test Node |
+| Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
 
 Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã hiện tại.
 
@@ -97,6 +99,116 @@ FABRIC_SAMPLES=~/fabric-samples ../../network/deploy.sh    # cần mạng 3 tổ
 ```
 
 Trước khi dùng thật, hãy kiểm tra lại đường dẫn trong `deploy.sh` theo phiên bản fabric-samples.
+
+## Đồng thuận và endorsement
+
+- **Raft** (`etcdraft`, đang dùng theo test-network) chịu được orderer **ngừng** khi còn đa số, không chịu được orderer
+  **độc hại** ([ordering_service.md][ord]). test-network mặc định chỉ có một orderer, nên orderer đó ngừng là mạng ngừng ghi.
+- **SmartBFT** có từ Fabric 3.0 ([ordering_service.md][ord]; cấu hình mẫu bốn node trong [bft_configuration.md][bft]). Trong
+  repo này nó chưa được cấu hình, triển khai hay kiểm thử.
+- **PBFT** chưa được hiện thực.
+- `OutOf(2, ...)` và `AND(...)` là **chính sách endorsement** (tổ chức nào phải ký kết quả giao dịch), không phải đồng
+  thuận: chúng không sắp thứ tự giao dịch.
+
+| Bài báo được viết | Bài báo không được viết |
+|---|---|
+| Thiết kế dùng Hyperledger Fabric; cấu hình dự kiến chạy dùng orderer Raft | Hệ thống đạt đồng thuận PBFT hoặc BFT, hay chịu được orderer độc hại |
+| Chaincode yêu cầu endorsement theo chính sách `OutOf`/`AND` (test stub) | Endorsement nhiều tổ chức là đồng thuận BFT |
+| Đã viết script CCaaS, client đo và kịch bản lỗi, **chưa chạy** | Bất kỳ số TPS, độ trễ, kích thước world state hay kết quả chịu lỗi nào |
+| Fabric 3.x có orderer BFT (SmartBFT) | Nguyên mẫu này đã dùng hoặc đã kiểm thử SmartBFT |
+
+## Triển khai CCaaS (NOT RUN)
+
+Chaincode chạy thành server riêng khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME`; kết nối peer–chaincode
+**không TLS** (`tls_required: false`), nên salt và nhãn (transient) đi dạng rõ trên mạng Docker. Chỉ dùng dữ liệu tổng hợp.
+Gói chaincode là `metadata.json` (`type: ccaas`) và `code.tar.gz` chứa `connection.json` ([cc_service.md][ccs],
+[builder][build] có sẵn trong [image peer][img] và khai trong [core.yaml][core]).
+
+Cần: Linux, Docker, GNU tar, Fabric 3.1.5 binary và image, fabric-samples. Lệnh chạy từ đầu:
+
+```bash
+export REPO=/path/to/Electoral-System FABRIC_SAMPLES=$HOME/fabric-samples
+export TN=$FABRIC_SAMPLES/test-network
+cd "$HOME"
+curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
+bash install-fabric.sh --fabric-version 3.1.5 docker samples binary
+cd "$TN"
+./network.sh up createChannel -c electionchannel -ca
+(cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
+"$REPO/modules/blockchain-ledger/network/deploy_ccaas.sh"      # đối số tùy chọn: sequence, mặc định 1
+```
+
+- Script cài một gói riêng cho mỗi tổ chức (địa chỉ container khác nhau, nên package ID khác nhau). Không dùng mẫu
+  `{{.peername}}` như [deployCCAAS.sh][dep], vì [compose của Org3][org3] khai `peername` là `peer0org1`.
+- Nâng cấp: chạy với sequence kế tiếp. Chạy lại cùng sequence đã commit sẽ dừng lỗi ở bước approve (suy đoán, chưa kiểm).
+- Script không xóa gì của mạng. Container chaincode cũ còn lại; người vận hành tự dọn.
+- Sau khi stop/start peer hoặc khởi động lại máy, kiểm tra container `ballot-ccaas-org*` còn chạy.
+
+## Đo hiệu năng và kịch bản lỗi (NOT RUN)
+
+Client Node (>= 22.12) dùng `@hyperledger/fabric-gateway` 1.13.0, khóa phiên bản trong `package-lock.json`. Gọi chương
+trình `peer` cho mỗi giao dịch sẽ đo cả thời gian khởi động chương trình. Bảng [tương thích][compat] của thư viện ghi
+Fabric 2.4.4+ được hỗ trợ, chỉ kiểm thử với 2.5: **chưa xác nhận với 3.1.5**.
+
+Chaincode đòi thuộc tính `role` trong chứng thư. Đăng ký hai danh tính (tự đặt mật khẩu, không commit):
+
+```bash
+export PATH=$FABRIC_SAMPLES/bin:$PATH
+P=$TN/organizations/peerOrganizations
+read -rs OFFICER_PW; read -rs SUPERVISOR_PW
+CA2=$TN/organizations/fabric-ca/org2/ca-cert.pem
+FABRIC_CA_CLIENT_HOME=$P/org2.example.com fabric-ca-client register --caname ca-org2 --id.name officer1 \
+  --id.secret "$OFFICER_PW" --id.type client --id.attrs 'role=counting_officer:ecert' --tls.certfiles "$CA2"
+fabric-ca-client enroll -u "https://officer1:$OFFICER_PW@localhost:8054" --caname ca-org2 \
+  -M "$P/org2.example.com/users/officer1@org2.example.com/msp" --tls.certfiles "$CA2"
+CA3=$TN/addOrg3/fabric-ca/org3/tls-cert.pem
+FABRIC_CA_CLIENT_HOME=$P/org3.example.com fabric-ca-client register --caname ca-org3 --id.name supervisor1 \
+  --id.secret "$SUPERVISOR_PW" --id.type client --id.attrs 'role=supervisor:ecert' --tls.certfiles "$CA3"
+fabric-ca-client enroll -u "https://supervisor1:$SUPERVISOR_PW@localhost:11054" --caname ca-org3 \
+  -M "$P/org3.example.com/users/supervisor1@org3.example.com/msp" --tls.certfiles "$CA3"
+```
+
+```bash
+cd "$REPO/modules/blockchain-ledger/benchmark"
+npm ci && npm test
+export TEST_NETWORK=$TN
+node bench.js --out "$HOME/ballot-bench"                   # --sizes --sets --repetitions --warmup --concurrency --seed
+node faults.js --case org2-down --stop-container peer0.org2.example.com --out "$HOME/ballot-bench"
+node faults.js --case org3-down --stop-container peer0.org3.example.com --out "$HOME/ballot-bench"
+node faults.js --case org1-read --out "$HOME/ballot-bench"
+node faults.js --case org2-only --out "$HOME/ballot-bench"
+```
+
+- **"Batch size" 10, 20, 50, 100 là số phiếu trong một expected set** (RecordBallot, RegisterExpectedBallots,
+  LockExpectedSet). Đo `CommitBatch` **BLOCKED (B03)**: hàm đang tắt và giới hạn của nó là 20.
+- Đầu ra JSON theo từng run và từng hàm: submitted, committed, lỗi theo mã; TPS trên số đã commit; p50/p95/p99
+  (nearest rank, chỉ giao dịch đã commit) của endorse, submit-to-commit, tổng; kích thước thư mục LevelDB trước/sau
+  (`du`, gồm mọi kênh, không phải kích thước logic); warm-up, concurrency, seed, run ID, CPU, image, và cấu hình khối
+  đọc từ kênh bằng [`GetChannelConfig`][cscc]. Thư mục `--out` phải ở ngoài Git.
+- Lỗi ở bước `submit` hoặc `commit-status` nghĩa là **không biết** giao dịch có commit hay không.
+
+| Case | Mong đợi (PASS) | Ghi chú |
+|---|---|---|
+| `org2-down` | `RecordBallot` không commit khi peer Org2 dừng | gateway là peer Org3 |
+| `org3-down` | `RecordBallot` không commit khi peer Org3 dừng | gateway là peer Org2 |
+| `org2-only` | `RecordBallot` chỉ được Org2 endorse không commit | gateway có thể từ chối sớm, hoặc giao dịch bị đánh dấu không hợp lệ |
+| `org1-read` | `VerifyBallot` của Org1 bị từ chối, của Org3 trả `true` | Là kiểm tra MSP/role **trong chaincode**; không kiểm `memberOnlyRead` của collection |
+
+Mỗi case ghi `observed` và `verdict`. Trước khi gây lỗi, một lần ghi đối chứng phải thành công; nếu không, hoặc kết quả
+không rõ, verdict là `INCONCLUSIVE`. Không có `--stop-container`, client in lệnh `docker stop/start` và chờ Enter. Nếu ngắt client khi một peer đang dừng, tự chạy `docker start` cho peer đó.
+
+Nguồn (mã và tài liệu trên GitHub, Fabric `v3.1.5`; fabric-samples ở commit `5789681`; chưa đối chiếu bằng mạng thật) là các liên kết trong những mục trên.
+
+[ord]: https://github.com/hyperledger/fabric/blob/v3.1.5/docs/source/orderer/ordering_service.md
+[bft]: https://github.com/hyperledger/fabric/blob/v3.1.5/docs/source/bft_configuration.md
+[ccs]: https://github.com/hyperledger/fabric/blob/v3.1.5/docs/source/cc_service.md
+[build]: https://github.com/hyperledger/fabric/blob/v3.1.5/ccaas_builder/cmd/build/main.go
+[img]: https://github.com/hyperledger/fabric/blob/v3.1.5/images/peer/Dockerfile
+[core]: https://github.com/hyperledger/fabric/blob/v3.1.5/sampleconfig/core.yaml
+[cscc]: https://github.com/hyperledger/fabric/blob/v3.1.5/core/scc/cscc/configure.go
+[dep]: https://github.com/hyperledger/fabric-samples/blob/5789681b4f4d24e58fa40f19a69f5496892374b6/test-network/scripts/deployCCAAS.sh
+[org3]: https://github.com/hyperledger/fabric-samples/blob/5789681b4f4d24e58fa40f19a69f5496892374b6/test-network/addOrg3/compose/compose-org3.yaml
+[compat]: https://github.com/hyperledger/fabric-gateway/blob/v1.13.0/docs/compatibility.md
 
 ## Chạy trên Docker
 
