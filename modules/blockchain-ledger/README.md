@@ -12,6 +12,7 @@ cho đến B03).
 | Cây Merkle (Python) | `modules/ballot-validation-ai/src/merkle.py` | ✅ Cùng vector với Go |
 | Chaincode (MSP, ghi một lần, private data, verify) | `chaincode/ballot/main.go` | ⚠️ `go vet`, `go test` với stub giả trong CI. Chưa có kiểm thử tự động trên mạng Fabric |
 | Collection riêng | `chaincode/ballot/collections.json` | ⚠️ Chưa triển khai |
+| Hàm chuẩn bị B03, B04, Q3.22 | `chaincode/ballot/b03prep/` | ⚠️ Unit test. Chaincode không import; chưa hoạt động ([thiết kế](../../docs/design/ledger_b03_b04_prep.md)) |
 | Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
 | Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ⚠️ NOT RUN. Mới qua `bash -n`, `shellcheck` và test tĩnh |
 | Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI không chạy test Node |
@@ -82,7 +83,8 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
   `expectedset:` (refs, count, root, trạng thái, mã băm định danh), `batch:` (setID, refs, count, root, mã băm định danh),
   `refbatch:`, `model:`. Lô 0 phiếu: `AttestEmptySet` đang tắt, chưa hỗ trợ.
 - **Giới hạn Q3.22 của B02:** `VerifySet` không nhận ra một bản ghi lô thừa trong một số trường hợp; xem
-  [release notes](../../docs/release/RELEASE_NOTES.md) mục 6.
+  [release notes](../../docs/release/RELEASE_NOTES.md) mục 6. Hàm `b03prep.StrayBatches` tìm được bản ghi đó nhưng
+  không giao dịch nào gọi nó, nên giới hạn vẫn còn.
 - **Đầu vào:** `RecordBallot` từ chối trường lạ, dữ liệu thừa và `conf` ngoài [0, 1] hoặc quá 4 chữ số thập phân.
   `RecordModelAnchor` chỉ giới hạn theo MSP Org1, chưa theo role.
 - **Đối soát ngoại tuyến:** `tools/reconcile_ledger.py <export.json> <report.json> [--max-bytes N]` (mặc định 100 MiB). Công
@@ -258,7 +260,7 @@ curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/ins
 bash install-fabric.sh docker samples binary          # tải fabric-samples + image + binary
 cd fabric-samples/test-network
 ./network.sh up createChannel -c electionchannel -ca   # mạng 2 tổ chức (Org1, Org2)
-./addOrg3/addOrg3.sh up -c electionchannel -ca        # thêm Org3 (cần để đủ 3 tổ chức)
+(cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)   # thêm Org3 (cần để đủ 3 tổ chức)
 cd /path/to/electoral-system/modules/blockchain-ledger
 FABRIC_SAMPLES=$HOME/fabric-samples ./network/deploy.sh   # triển khai chaincode, chạy một lần
 ```

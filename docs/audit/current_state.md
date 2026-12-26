@@ -2,6 +2,8 @@
 
 > **Đính chính 2026-12-23 (D-008, đọc trên `48909f2`): tài liệu lịch sử, HISTORICAL/UNVERIFIED.** Bản này mô tả kho ngày 2026-11-16. Các từ "Hoàn thành", "Chạy được" và "PASS" chỉ nói về lần chạy lúc đó, không có log lưu lại. Pipeline hiện bị khóa. Không dùng làm bằng chứng nghiệm thu. Trạng thái hiện tại: [release notes](../release/RELEASE_NOTES.md).
 
+> **Ghi chú 2026-12-26:** lần chạy này dùng dữ liệu cũ hơn phiên bản 3.0 và `BallotCNN` cũ. Mục 7 về CNN toàn ảnh: xem [chẩn đoán](ballotcnn_stall_2026-12-26.md) (chưa chạy trên tập đầy đủ).
+
 Ngày: 16/11/2026. Nhánh: `feat/ba-giai-doan-1-selective` (HEAD `a31d9ad`). Repo chính `main` tại `9fcdaa9`.
 Phạm vi: đọc code, chạy lại pipeline AI trên dữ liệu 2500 ảnh, phân tích chỉ đọc. Không đổi logic mã.
 

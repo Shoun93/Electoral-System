@@ -2,9 +2,9 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mọi số đo đã công bố là của dữ liệu phiên bản 2.0 và mã cũ hơn; dữ liệu hiện tại là 3.0, chưa đo mô hình nào trên đó. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo và nested group-aware OOF được xử lý.
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo được xử lý và nested group-aware OOF được nối vào `main.py` (hàm đã có, khóa bằng ba cờ, chưa chạy).
 
 ## Các module
 
@@ -12,7 +12,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 |---|---|---|---|
 | Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Pipeline huấn luyện đang khóa fail-closed; chưa nghiệm thu (dữ liệu giả lập) | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng (bước chọn ngưỡng đang khóa), ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
-| Đồng thuận PBFT | — | ❌ Chưa làm | SmartBFT cần 4 orderer và cấu hình `bft-config/` |
+| Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
 | Tổng hợp kết quả | — | 🔜 Kế hoạch | Tổng hợp từ nhiều trạm kiểm phiếu, đối chiếu với sổ cái |
 | Giao diện web | — | 🔜 Kế hoạch | Tra cứu kết quả công khai |
@@ -36,8 +36,9 @@ Electoral-System/
 └── modules/
     ├── ballot-validation-ai/     # pipeline AI + hash-chain cục bộ + MLOps tối thiểu
     └── blockchain-ledger/
-        ├── chaincode/ballot/     # chaincode Go: main.go, merkle/, collections.json, Dockerfile
-        └── network/deploy.sh     # script triển khai chaincode lên test-network
+        ├── chaincode/ballot/     # chaincode Go: main.go, merkle/, b03prep/ (chưa nối), collections.json, Dockerfile
+        ├── benchmark/            # client đo và kịch bản lỗi (NOT RUN)
+        └── network/              # deploy.sh, deploy_ccaas.sh (NOT RUN)
 ```
 
 ## Hướng dẫn chạy từng bước
@@ -144,7 +145,7 @@ Bước này chưa được kiểm thử đầy đủ. Đối chiếu [`modules/
 ```bash
 cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca
-./addOrg3/addOrg3.sh up -c electionchannel -ca
+(cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
 
 cd /path/to/electoral-system                  # thay bằng đường dẫn repo của bạn
 FABRIC_SAMPLES="$HOME/fabric-samples" modules/blockchain-ledger/network/deploy.sh
@@ -164,7 +165,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
+Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. Image không chứa `data/`, nên lượt chạy đó còn phải mount dữ liệu giả lập. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -202,7 +203,8 @@ modules/ballot-validation-ai/
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
 │   ├── train_cnn.py        # CNN toàn ảnh (đối chứng) và CNN phát hiện dấu theo ô
 │   ├── stray_cnn.py        # CNN phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
-│   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt
+│   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt, nested group-aware OOF
+│   ├── ablation.py         # báo cáo so sánh bộ phân loại trên mảng dự đoán có sẵn
 │   ├── cache.py            # cache xác suất CNN theo checksum
 │   ├── manifest.py         # thư mục run, manifest, sổ đăng ký Test
 │   ├── baselines.py        # majority, Naive Bayes, kNN
@@ -256,7 +258,7 @@ Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không
 | CNN toàn ảnh 224×224 (đối chứng, không học) | 0.200 | 0.067 | 0.000 | 0.000 |
 
 - CNN phát hiện dấu theo ô đạt accuracy 1.0 trên tập test (cấp ô).
-- CNN toàn ảnh không học: val_acc cố định 0.20. Chưa điều tra nguyên nhân. Đối chứng này chưa có giá trị.
+- CNN toàn ảnh không học trong lần chạy đó: val_acc cố định 0.20. [Chẩn đoán 2026-12-26](docs/audit/ballotcnn_stall_2026-12-26.md): sụp sau bước Adam đầu đã tái hiện trên batch nhỏ và `LayerNorm` chặn cú nhảy loss; đây là giải thích có cơ sở nhất cho 0.20, **chưa chứng minh**. Chạy trên tập đầy đủ: NOT RUN. Đối chứng này chưa có giá trị.
 - Ngưỡng chuyển `PENDING_REVIEW` (cấu hình chọn trên OOF Train phẳng; quy trình này đã bị khóa): Invalid Screening Recall 1.000, Coverage 0.856, Referral Rate 0.144, **Selective Risk 0.068 (vượt ngưỡng 0.02)**. Không đạt nghiệm thu.
 
 **Đọc kết quả thận trọng** (các số và luật dưới đây đều từ dữ liệu phiên bản 2.0)**:** trên dữ liệu giả lập, 8 đặc trưng thủ công gần như tách hoàn toàn các lớp, nên C4.5 đơn thuần đã đạt kết quả gần tối đa. Lợi ích của CNN chỉ kiểm chứng được trên ảnh scan thật (nhiễu, bóng, tẩy xóa, chữ ký không đều). Lớp `wrong_mark` là lớp khó nhất; 19 phiếu `wrong_mark` trên tập test rơi vào một lá C4.5 không tách được (xem audit).
@@ -290,7 +292,7 @@ Tóm tắt thiết kế:
 - **Tập và lô (B02):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID, refsJSON)` ghi một đoạn liền nhau của tập (nhiều lô rời nhau cho một tập), đối chiếu với sổ cái và tự tính root/count; `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi.
 - **⛔ Đang tắt cho đến B03:** `CommitBatch`, `AttestEmptySet` và `ProposeSupersedeExpectedSet` luôn trả lỗi `DISABLED_PENDING_B03_Q04`, nên bản này không đóng được lô nào. **Khóa tập không phải là phê duyệt** tập cuối cùng.
 - Chi tiết thiết kế đầy đủ: [`modules/blockchain-ledger/README.md`](modules/blockchain-ledger/README.md).
-- **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, đồng thuận Raft hiện tại. PBFT (SmartBFT) chưa làm.
+- **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, chỉ cấu hình Raft. PBFT và SmartBFT chưa làm.
 
 ### Trạng thái
 
@@ -303,8 +305,9 @@ Tóm tắt thiết kế:
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` (NOT RUN) |
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
-| PBFT (SmartBFT) | ❌ Chưa làm |
-| Kịch bản nút độc hại, DoS, đo TPS và độ trễ | ❌ Chưa làm |
+| PBFT, SmartBFT | ❌ Chưa làm |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo |
+| Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)
 
@@ -317,7 +320,7 @@ curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/ins
 bash install-fabric.sh docker samples binary
 cd fabric-samples/test-network
 ./network.sh up createChannel -c electionchannel -ca
-./addOrg3/addOrg3.sh up -c electionchannel -ca
+(cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
 
 # Triển khai chaincode (script trên main còn cũ; xem mục Trạng thái)
 cd /path/to/Electoral-System
@@ -338,7 +341,7 @@ mkdir -p ../electoral-local
 docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
 ```
 
-Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
+Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. Image không chứa `data/`, nên lượt chạy đó còn phải mount dữ liệu giả lập. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
 
 ## 4. Giới hạn
 
@@ -347,7 +350,7 @@ Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. P
 - **Raft** không chịu được nút độc hại. Chỉ PBFT mới có khả năng đó, và PBFT chưa làm.
 - **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, mã băm định danh của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
-- Chưa có web demo, chưa đo TPS, độ trễ, khả năng chịu lỗi.
+- Chưa có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có, NOT RUN).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
 
 ## Tài liệu
