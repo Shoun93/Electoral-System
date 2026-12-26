@@ -389,12 +389,12 @@ class TestPredictOutputs(PredictCase):
             os.symlink(os.path.join(self.dir, "repo"), self.annotated)
             with self.subTest("annotated là symlink vào repo"):
                 self.assert_refused(image, "--annotate")
-            with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
-                predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
-                                                     predict_proba=lambda H: np.eye(5)[[0]]),
-                                    ([MarkCNN()], [StrayNet()]),
-                                    {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
-            self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
+                with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
+                    predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
+                                                         predict_proba=lambda H: np.eye(5)[[0]]),
+                                        ([MarkCNN()], [StrayNet()]),
+                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
+                self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX
     def test_t_ls_07_outside_targets_are_private(self):
