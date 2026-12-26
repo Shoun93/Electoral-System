@@ -848,7 +848,7 @@ CSV_COLS = ["file", "label", "split", "loai_loi", "so_o_danh_dau", "o_co_danh_da
 # Cột KHÔNG được dùng làm đặc trưng cho model (suy từ nhãn hoặc từ quá trình sinh).
 FORBIDDEN_FEATURES = ["label", "loai_loi", "so_o_danh_dau", "o_co_danh_dau", "difficulty", "case_type",
                       "group_id", "split", "n_votes", "n_struck", "n_strays", "erasure_ratio", "outside_ratio",
-                      "mark_size"]      # None chỉ ở phiếu wrong_mark không có phiếu bầu
+                      "mark_size"]      # None khi phiếu không có nét phiếu bầu (blank, một số erased và wrong_mark), nên lộ nhãn
 
 
 # =============================================================================
