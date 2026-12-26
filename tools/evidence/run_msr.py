@@ -22,7 +22,10 @@ GO_DIR = "modules/blockchain-ledger/chaincode/ballot"
 MSR_IDS = "59b72a6fe6d31e717058f0938ef08f214adf9b6bc4c6ef6fade173dba71cef6b"
 NOT_RUN = {"T-ACF-07", "T-ACF-10", "T-ACF-11", "T-CI-01", "T-DCF-09", "T-DOC-01", "T-DOC-02", "T-XA-04", "T-XA-12"}
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
-SECRET_PATTERNS = ("*.pt", "*.joblib", "*hybrid_c45.json", "*c45_model.json", "*.enc", "*key*", "results/*", "*/results/*")     # T-SEC-08
+SECRET_PATTERNS = ("*.pt", "*.joblib", "*hybrid_c45.json", "*c45_model.json", "*.enc", "results/*", "*/results/*",     # T-SEC-08
+                   "*id_rsa*", "*id_dsa*", "*id_ecdsa*", "*id_ed25519*", "*_sk", "*.keyring")
+# Từ thường có chứa "key" nhưng không phải khóa. Từ lạ vẫn bị báo: thà báo nhầm còn hơn để lọt.
+NOT_KEY = re.compile(r"keyboard|keyring|keyword|monkey|turkey|donkey")
 
 
 def python_results(text, exit_code):
@@ -44,7 +47,23 @@ def go_results(text):
 def tracked_secrets(files, header):
     """Các file đang được Git theo dõi mà T-SEC-08 cấm."""
     return [f for f in files if any(fnmatch.fnmatchcase(f.lower(), p) for p in SECRET_PATTERNS)
+            or "key" in NOT_KEY.sub("_", f.lower())
             or f.startswith("docs/") and f.lower().endswith(".csv") and "file" in [h.strip().lower() for h in header(f)]]
+
+
+def tracked_names(listing):
+    """Tên file trong kết quả `git ls-files -z`."""
+    return [name for name in listing.split("\0") if name]
+
+
+def inside_git_tree(path):
+    """`path` (có thể chưa tồn tại), sau khi giải liên kết, nằm trong một git work tree."""
+    path = os.path.realpath(path)
+    while not os.path.exists(os.path.join(path, ".git")):
+        if path == os.path.dirname(path):
+            return False
+        path = os.path.dirname(path)
+    return True
 
 
 def outcome(tests, results):
@@ -74,13 +93,18 @@ def self_check():
     assert go_results("--- PASS: TestA (0.00s)\n    --- SKIP: TestA/x (0.00s)\n") == {"go:TestA": "SKIP"}
     files = ["a/main.py", "a/mô_hình.PT", "my_Key.txt", "a/results/x.txt", "docs/a.csv", "docs/b.csv"]
     assert tracked_secrets(files, lambda f: ["File"] if "a.csv" in f else ["id"]) == files[1:5]
+    found = ["a.key", "x.key_PROPOSED_FALLBACK_NOT_KMS", "my_Key.txt", "apikey.txt", "h/id_rsa", "msp/priv_sk"]
+    assert tracked_secrets(found + ["keyboard.md", "monkey.py", "test_keyring_docs.md"], lambda f: []) == found
+    assert tracked_names("a\0b c\0") == ["a", "b c"]
+    assert inside_git_tree(os.path.join(ROOT, "chưa", "có")) == os.path.exists(os.path.join(ROOT, ".git"))
     assert outcome(["a", "b"], {"a": "PASS"}) == "MISSING" and outcome(["a"], {"a": "PASS"}) == "PASS"
     assert extra_summary({"m1.C.test_a": "PASS", "m2.C.test_b": "PASS", "go:TestX": "PASS", "temp-files": "PASS"},
                          {"m1.C.test_a"}) == {"go": {"PASS": 1, "FAIL": 0, "SKIP": 0}, "m2": {"PASS": 1, "FAIL": 0, "SKIP": 0}}
 
 
 def git(*args):
-    return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True,
+                          encoding="utf-8", errors="replace").stdout
 
 
 def main(out):
@@ -88,10 +112,9 @@ def main(out):
     out = os.path.abspath(out)
     if git("status", "--porcelain"):
         sys.exit("Kho Git có thay đổi chưa commit: kết quả sẽ không gắn được với một commit.")
-    os.makedirs(out)
-    if subprocess.run(["git", "-C", out, "rev-parse"], capture_output=True).returncode == 0:
-        os.rmdir(out)
+    if inside_git_tree(out):        # trước khi tạo bất cứ thứ gì
         sys.exit("Thư mục kết quả nằm trong kho Git.")
+    os.makedirs(out)
     with open(os.path.join(ROOT, "tools", "evidence", "msr_tests.csv"), encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     if hashlib.sha256("\n".join(sorted(r["test_id"] for r in rows)).encode()).hexdigest() != MSR_IDS \
@@ -122,7 +145,7 @@ def main(out):
             return next(csv.reader(f), [])
 
     left = [n for _, _, names in os.walk(temp) for n in names if n.endswith(".enc") or ".key" in n]      # T-FC-11
-    forbidden = tracked_secrets(tracked.stdout.split("\0"), header)
+    forbidden = tracked_secrets(tracked_names(tracked.stdout), header)
     results = {**python_results(python.stderr, python.returncode), **go_results(go.stdout),
                "temp-files": "FAIL" if left else "PASS", "tracked-files": "FAIL" if forbidden else "PASS"}
     logs["tracked-files.log"] += f"\n# T-SEC-08, forbidden: {forbidden}\n# T-FC-11, left in the temporary folder: {left}\n"
@@ -137,7 +160,7 @@ def main(out):
     lines = ["# I02: evidence index of the release-scope tests", "", f"**{LABEL}**", "",
              f"- Commit: `{commit}`",
              f"- Environment: {platform.system()} {platform.machine()}, Python {platform.python_version()}, "
-             + subprocess.run(["go", "version"], capture_output=True, text=True).stdout.strip()
+             + subprocess.run(["go", "version"], capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
              + (f", `GOFLAGS={os.environ['GOFLAGS']}`" if os.environ.get("GOFLAGS") else ""),
              *(["- Limit: `GOFLAGS` replaces the committed `go.mod` for the Go commands. Compare with the CI run of the same commit."]
                if "-modfile" in os.environ.get("GOFLAGS", "") else []),
