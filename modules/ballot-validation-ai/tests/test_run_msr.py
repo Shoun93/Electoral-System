@@ -41,6 +41,18 @@ class TestOutputFolder(unittest.TestCase):
                 self._main(os.path.join(new, "out"))
             self.assertFalse(os.path.lexists(new), "created before the refusal")
 
+    def test_bare_repository_and_linked_work_tree_are_refused(self):
+        bare, tree = os.path.join(self.temp, "bare"), os.path.join(self.temp, "tree")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+        os.mkdir(tree)
+        with open(os.path.join(tree, ".git"), "w", encoding="utf-8") as stream:     # .git là file, như worktree phụ
+            stream.write(f"gitdir: {self.temp}/da_xoa\n")    # trỏ hỏng: git không nhận, dấu .git vẫn tính
+        for parent in (bare, tree):
+            new = os.path.join(parent, "new")
+            with self.subTest(parent), self.assertRaises(SystemExit):
+                self._main(os.path.join(new, "out"))
+            self.assertFalse(os.path.lexists(new), "created before the refusal")
+
     def test_existing_folder_is_refused(self):
         with self.assertRaises(FileExistsError):
             self._main(self.temp)
@@ -62,7 +74,9 @@ class TestRunnerDetails(unittest.TestCase):
 
     def test_secret_names(self):
         secret = ["server.key", "a/x.key_PROPOSED_FALLBACK_NOT_KMS", "my_Key.txt", "keys/a.txt", "apikey.txt",
-                  "serverKey.pem", "monkey_key.txt", "home/id_rsa", "id_ed25519.bak", "msp/priv_sk", "gpg/sec.keyring"]
+                  "serverKey.pem", "monkey_key.txt", "home/id_rsa", "id_ed25519.bak", "msp/priv_sk", "gpg/sec.keyring",
+                  "home/id_dsa", "home/id_ecdsa", "keyring.gpg", "etc/ceph/keyring", "keyboard.pem", "monkeys.p12",
+                  "keystore.txt", "keywords.pem"]
         other = ["keyboard.md", "a/monkey.py", "test_keyring_docs.md", "keyword_list.txt", "turkey.csv", "donkey.md"]
         self.assertEqual(msr.tracked_secrets(secret + other, lambda f: []), secret)
 

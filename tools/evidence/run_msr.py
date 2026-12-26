@@ -24,7 +24,9 @@ NOT_RUN = {"T-ACF-07", "T-ACF-10", "T-ACF-11", "T-CI-01", "T-DCF-09", "T-DOC-01"
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
 SECRET_PATTERNS = ("*.pt", "*.joblib", "*hybrid_c45.json", "*c45_model.json", "*.enc", "results/*", "*/results/*",     # T-SEC-08
                    "*id_rsa*", "*id_dsa*", "*id_ecdsa*", "*id_ed25519*", "*_sk", "*.keyring")
-# Từ thường có chứa "key" nhưng không phải khóa. Từ lạ vẫn bị báo: thà báo nhầm còn hơn để lọt.
+# Từ thường có chứa "key" nhưng không phải khóa. Chỉ bỏ qua trong file văn bản và mã: keyring, keyboard.pem vẫn bị
+# báo. Từ lạ cũng bị báo: thà báo nhầm còn hơn để lọt.
+TEXT_SUFFIXES = (".md", ".py", ".txt", ".csv")
 NOT_KEY = re.compile(r"keyboard|keyring|keyword|monkey|turkey|donkey")
 
 
@@ -47,7 +49,7 @@ def go_results(text):
 def tracked_secrets(files, header):
     """Các file đang được Git theo dõi mà T-SEC-08 cấm."""
     return [f for f in files if any(fnmatch.fnmatchcase(f.lower(), p) for p in SECRET_PATTERNS)
-            or "key" in NOT_KEY.sub("_", f.lower())
+            or "key" in (NOT_KEY.sub("_", f.lower()) if f.lower().endswith(TEXT_SUFFIXES) else f.lower())
             or f.startswith("docs/") and f.lower().endswith(".csv") and "file" in [h.strip().lower() for h in header(f)]]
 
 
@@ -57,8 +59,12 @@ def tracked_names(listing):
 
 
 def inside_git_tree(path):
-    """`path` (có thể chưa tồn tại), sau khi giải liên kết, nằm trong một git work tree."""
+    """`path` (có thể chưa tồn tại), sau khi giải liên kết, nằm trong git work tree hoặc kho Git bare."""
     path = os.path.realpath(path)
+    while not os.path.isdir(path):
+        path = os.path.dirname(path)
+    if subprocess.run(["git", "-C", path, "rev-parse"], capture_output=True).returncode == 0:     # cả kho bare
+        return True
     while not os.path.exists(os.path.join(path, ".git")):
         if path == os.path.dirname(path):
             return False
@@ -93,7 +99,8 @@ def self_check():
     assert go_results("--- PASS: TestA (0.00s)\n    --- SKIP: TestA/x (0.00s)\n") == {"go:TestA": "SKIP"}
     files = ["a/main.py", "a/mô_hình.PT", "my_Key.txt", "a/results/x.txt", "docs/a.csv", "docs/b.csv"]
     assert tracked_secrets(files, lambda f: ["File"] if "a.csv" in f else ["id"]) == files[1:5]
-    found = ["a.key", "x.key_PROPOSED_FALLBACK_NOT_KMS", "my_Key.txt", "apikey.txt", "h/id_rsa", "msp/priv_sk"]
+    found = ["a.key", "x.key_PROPOSED_FALLBACK_NOT_KMS", "my_Key.txt", "apikey.txt", "h/id_rsa", "msp/priv_sk",
+             "keyring.gpg", "etc/ceph/keyring", "keyboard.pem"]
     assert tracked_secrets(found + ["keyboard.md", "monkey.py", "test_keyring_docs.md"], lambda f: []) == found
     assert tracked_names("a\0b c\0") == ["a", "b c"]
     assert inside_git_tree(os.path.join(ROOT, "chưa", "có")) == os.path.exists(os.path.join(ROOT, ".git"))

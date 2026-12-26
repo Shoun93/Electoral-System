@@ -186,6 +186,9 @@ class TestRootImage(unittest.TestCase):
         final = self.final[-1]
         self.assertIn(f"\nWORKDIR /app/{MODULE}\n", final)
         self.assertIn("\nCOPY dataset /app/dataset\n", final)
+        self.assertIn("\nCOPY --from=build /opt/venv /opt/venv\n", final)
+        self.assertIn("\nENV PATH=/opt/venv/bin:$PATH\n", final)
+        self.assertIn(" fonts-dejavu-core ", final)
         config = yaml.safe_load(_read(REPO, f"{MODULE}/configs/config.yaml"))
         results = os.path.normpath(f"/app/{MODULE}/{config['results_dir']}")
         processed = os.path.dirname(os.path.normpath(f"/app/{MODULE}/{config['data']['processed_npz']}"))
