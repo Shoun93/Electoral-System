@@ -93,9 +93,11 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
         # Hook chỉ đọc đầu ra ReLU sau lớp 128: đơn vị "chết" là đơn vị bằng 0 với mọi ảnh validation.
         alive = []
         hook = model.classifier[3].register_forward_hook(lambda _m, _i, out: alive.append((out > 0).any(0)))
-        with torch.no_grad():
-            pred = model(Xv.to(DEVICE)).argmax(1).cpu()
-        hook.remove()
+        try:
+            with torch.no_grad():
+                pred = model(Xv.to(DEVICE)).argmax(1).cpu()
+        finally:
+            hook.remove()
         acc = (pred == yv).float().mean().item()
         dead = 1 - alive[0].float().mean().item()
         history.append({"epoch": ep, "train_loss": total / len(Xt), "val_accuracy": acc, "dead_unit_share": dead})

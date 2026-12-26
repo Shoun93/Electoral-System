@@ -115,5 +115,68 @@ class TestReaders(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "figures")))
 
 
+class TestRefusedBeforeDrawing(unittest.TestCase):
+    setUp, load, refused = TestReaders.setUp, TestReaders.load, TestReaders.refused
+
+    def test_what_cannot_be_drawn_is_refused_by_the_reader(self):
+        self.refused("report", report(), {
+            "reversed interval": lambda v: v["models"]["hybrid"]["accuracy"].update(interval=[0.9, 0.1]),
+            "no bootstrap": lambda v: v.pop("bootstrap"),
+            "no level": lambda v: v["bootstrap"].pop("level")})
+        self.refused("benchmark", BENCHMARK, {
+            "repeated pair": lambda v: v["runs"][1].update(repetition=1)})
+
+    def test_a_point_value_outside_its_percentile_interval_is_accepted(self):
+        value = json.loads(json.dumps(report()))
+        value["models"]["hybrid"]["accuracy"].update(value=1.0, interval=[0.2, 0.4])
+        self.load("report", value)
+
+    def test_a_failed_drawing_leaves_no_folder_to_block_a_rerun(self):
+        path, out = os.path.join(self.dir, "in.json"), os.path.join(self.dir, "figures")
+        self.load("history", HISTORY)
+        figure, matplotlib = mock.MagicMock(), mock.MagicMock()
+        matplotlib.pyplot.subplots.return_value = (figure, [mock.MagicMock(), mock.MagicMock()])
+        figure.savefig.side_effect = RuntimeError("fake drawing failed")
+        with mock.patch.dict(sys.modules, {"matplotlib": matplotlib, "matplotlib.pyplot": matplotlib.pyplot}):
+            with self.assertRaisesRegex(RuntimeError, "fake drawing failed"):
+                plot_results.main(["history", path, "--out", out])
+            self.assertFalse(os.path.exists(out))
+            figure.savefig.side_effect = lambda target, **kwargs: target.write(b"picture")
+            plot_results.main(["history", path, "--out", out])
+        self.assertEqual(sorted(os.listdir(out)), ["cnn_history.pdf", "cnn_history.png"])
+
+
+class TestBenchmarkTexts(unittest.TestCase):
+    """plt là giả: chỉ xem chữ và kiểu điểm được yêu cầu vẽ."""
+
+    def draw(self, lang="en"):
+        axes = [[mock.MagicMock(), mock.MagicMock()]]
+        for ax in axes[0]:
+            ax.dataLim.ymax = 10.0
+            ax.get_legend_handles_labels.return_value = ([], [])
+        plt, figure = mock.MagicMock(), mock.MagicMock()
+        plt.subplots.return_value = (figure, axes)
+        list(plot_results._benchmark_figures(plt, BENCHMARK, plot_results.TEXT[lang]))
+        return axes[0], figure
+
+    def test_failures_and_empty_runs_are_written_on_the_figure(self):
+        for lang, note, footer in (
+                ("en", "failed: 11\n0 committed\nin 1 rep.\nsent: 10",
+                 "failed: RecordBallot endorse:UNAVAILABLE: 11; sets skipped: 0"),
+                ("vi", "lỗi: 11\n0 commit\nở 1 lần lặp\nđã gửi: 10",
+                 "lỗi: RecordBallot endorse:UNAVAILABLE: 11; tập bị bỏ qua: 0")):
+            with self.subTest(lang):
+                axes, figure = self.draw(lang)
+                for ax in axes:
+                    self.assertEqual([call.args[0] for call in ax.annotate.call_args_list], [note])
+                self.assertEqual(figure.supxlabel.call_args.args[0].split("\n")[1], footer)
+
+    def test_p95_marker_does_not_hide_p50(self):
+        (_, latency), _ = self.draw()
+        fills = {call.kwargs["label"].split()[0]: call.kwargs["markerfacecolor"]
+                 for call in latency.plot.call_args_list if "markerfacecolor" in call.kwargs}
+        self.assertEqual(fills, {"p50": "black", "p95": "none"})
+
+
 if __name__ == "__main__":
     unittest.main()

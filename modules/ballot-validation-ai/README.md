@@ -109,8 +109,11 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
   MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
 - StrayNet huấn luyện trên **CPU**, kể cả khi có GPU: `stray_cnn._fit` không chuyển mô hình sang GPU.
 - Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
-  `fit`). Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối), ngoại suy khoảng nửa giờ, **chưa tính
-  bất kỳ huấn luyện nào**. Đây là ngoại suy; thời gian của toàn lượt chạy chưa đo.
+  `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
+  Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối). Trên loại CPU này: **khoảng nửa giờ đến 1,5 giờ,
+  là ngoại suy, chưa tính bất kỳ huấn luyện nào**. Thời gian của toàn lượt chạy chưa đo.
+- Bộ nhớ (ước tính cho 1750 dòng Train): khoảng 450 MB cho ảnh dùng để phát hiện dấu ngoài ô, thêm khoảng 360 MB cho
+  mỗi fold ngoài.
 
 ## 5. Khóa, đường dẫn và file nội bộ
 

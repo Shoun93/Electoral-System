@@ -8,6 +8,7 @@
 report.json của src/ablation.py, cnn_history.json của main.py, benchmark-*.json của bench.js.
 """
 import argparse
+import io
 import json
 import math
 import os
@@ -22,14 +23,16 @@ TEXT = {
            "epoch": "Epoch", "history": "Ballot CNN training", "metrics": "Accuracy and macro F1 with intervals",
            "benchmark": "Ledger benchmark", "tps": "Committed transactions per second", "latency": "Latency (ms)",
            "batch": "Ballots per expected set", "raft": "Raft, one host test network", "rep": "repetition",
-           "median": "median", "failed": "failed", "none": "0 committed", "skipped": "sets skipped", "sent": "submitted",
+           "median": "median", "failed": "failed", "none": "0 committed", "in": "in {} rep.", "skipped": "sets skipped",
+           "sent": "sent",
            "partition": "partition"},
     "vi": {"accuracy": "Độ chính xác", "macro_f1": "Macro F1", "matrix": "Ma trận nhầm lẫn", "true": "Nhãn thực tế",
            "predicted": "Nhãn dự đoán", "loss": "Loss huấn luyện trung bình", "dead": "Tỉ lệ đơn vị chết",
            "epoch": "Epoch", "history": "Huấn luyện CNN toàn phiếu", "metrics": "Độ chính xác và macro F1 kèm khoảng",
            "benchmark": "Benchmark sổ cái", "tps": "Giao dịch đã commit mỗi giây", "latency": "Độ trễ (ms)",
            "batch": "Số phiếu mỗi tập dự kiến", "raft": "Raft, mạng thử nghiệm trên một máy", "rep": "lần lặp",
-           "median": "trung vị", "failed": "lỗi", "none": "0 commit", "skipped": "tập bị bỏ qua", "sent": "đã gửi",
+           "median": "trung vị", "failed": "lỗi", "none": "0 commit", "in": "ở {} lần lặp", "skipped": "tập bị bỏ qua",
+           "sent": "đã gửi",
            "partition": "phân vùng"},
 }
 
@@ -49,12 +52,15 @@ def _check_report(data):
     _need(isinstance(data.get("partition_role"), str) and data["partition_role"].strip(), "partition_role")
     labels, models = data.get("labels"), data.get("models")
     _need(isinstance(labels, list) and labels and isinstance(models, dict) and models, "labels, models")
+    _number(data["bootstrap"]["level"], "bootstrap.level", high=1)
     for model in models.values():
         for name in ("accuracy", "macro_f1"):
             metric = model[name]
             _need(isinstance(metric["interval"], list) and len(metric["interval"]) == 2, f"{name} interval")
             for value in [metric["value"]] + metric["interval"]:
                 _number(value, name, high=1)
+            # Giá trị điểm được phép nằm ngoài khoảng percentile; khoảng đảo ngược thì không vẽ được.
+            _need(metric["interval"][0] <= metric["interval"][1], f"{name} interval is reversed")
         matrix = model["confusion_matrix"]
         _need(len(matrix) == len(labels) and all(len(row) == len(labels) for row in matrix), "confusion_matrix")
         for value in (v for row in matrix for v in row):
@@ -91,6 +97,8 @@ def _check_benchmark(data):
                 _number(phase["tps"], "tps")
                 for p in ("p50", "p95"):
                     _number(phase["latencyMs"]["total"][p], p)
+    pairs = [(run["batchSize"], run["repetition"]) for run in data["runs"]]
+    _need(len(pairs) == len(set(pairs)), "repeated (batchSize, repetition)")
 
 
 CHECKS = {"report": _check_report, "history": _check_history, "benchmark": _check_benchmark}
@@ -183,7 +191,7 @@ def _benchmark_figures(plt, data, text):
     for (left, right), phase in zip(axes, phases):
         series = [(left, "", lambda p: p["tps"], "-", "black"),
                   (right, "p50 ", lambda p: p["latencyMs"]["total"]["p50"], "-", "black"),
-                  (right, "p95 ", lambda p: p["latencyMs"]["total"]["p95"], ":", "white")]
+                  (right, "p95 ", lambda p: p["latencyMs"]["total"]["p95"], ":", "none")]                # rỗng: p50 trùng giá trị vẫn thấy
         for ax, prefix, value_of, line, fill in series:
             medians = []
             for x, size in enumerate(sizes):
@@ -208,7 +216,8 @@ def _benchmark_figures(plt, data, text):
             empty = sum(not r["committed"] for r in results)
             if empty:
                 sent = sum(r["submitted"] for r in results if not r["committed"])
-                notes.append(f"{text['none']}: {empty} × {text['rep']}\n({text['sent']}: {sent})")
+                # Dòng ngắn: ghi chú của hai cỡ tập cạnh nhau không đè lên nhau.
+                notes += [text["none"], text["in"].format(empty), f"{text['sent']}: {sent}"]
             for ax in (left, right):
                 if notes:
                     ax.annotate("\n".join(notes), (x, 0), (0, 4), xycoords=("data", "axes fraction"),
@@ -251,11 +260,17 @@ def main(argv=None):
     matplotlib.use("Agg")
     from matplotlib import pyplot as plt
 
-    os.mkdir(args.out, 0o700)
+    images = {}                 # vẽ hết vào bộ nhớ trước: vẽ lỗi thì không để lại thư mục chặn lần chạy lại
     for name, figure in FIGURES[args.kind](plt, data, TEXT[args.lang]):
         for extension in ("png", "pdf"):
-            figure.savefig(os.path.join(args.out, f"{name}.{extension}"), dpi=300)
+            buffer = io.BytesIO()
+            figure.savefig(buffer, format=extension, dpi=300)
+            images[f"{name}.{extension}"] = buffer.getvalue()
         plt.close(figure)
+    os.mkdir(args.out, 0o700)
+    for name, content in images.items():
+        with open(os.path.join(args.out, name), "xb") as f:
+            f.write(content)
 
 
 if __name__ == "__main__":

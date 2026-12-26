@@ -324,45 +324,95 @@ class TestDeadUnits(unittest.TestCase):
     """Không huấn luyện: mô hình, optimizer và loss đều là giả."""
 
     class Fake(train_cnn.nn.Module):
+        """Đầu ra khác nhau theo lớp, theo ảnh và theo chế độ. Chỉ 64 đơn vị cuối là chết."""
+        fail_in_eval = False
+        made = []
+
         def __init__(self, num_classes=5, size=2):
             super().__init__()
-            identity = train_cnn.nn.Identity
-            self.classifier = train_cnn.nn.Sequential(identity(), identity(), identity(), train_cnn.nn.ReLU())
+            nn, outer = train_cnn.nn, type(self)
+
+            class Linear(nn.Module):                 # mọi đơn vị dương: hook ở đây thì không thấy đơn vị chết
+                def forward(self, x):
+                    return x.new_ones(len(x), 128)
+
+            class Norm(nn.Module):
+                def forward(self, x):
+                    if outer.fail_in_eval and not self.training:
+                        raise RuntimeError("fake forward failed")
+                    out = -x.new_ones(x.shape)
+                    out[:, :32] = 1                  # dương với mọi ảnh
+                    out[0, 32:64] = 1                # chỉ dương với một ảnh: chưa chết
+                    if self.training:
+                        out[:, 64:96] = 1            # chỉ dương ở chế độ train
+                    return out
+
+            self.classifier = nn.Sequential(nn.Identity(), Linear(), Norm(), nn.ReLU())
+            outer.made.append(self)
 
         def forward(self, x):
-            # 128 đơn vị: 32 đơn vị dương với mọi ảnh, phần còn lại luôn âm
-            out = -x.new_ones(len(x), 128)
-            out[:, :32] = 1
-            return self.classifier(out)
+            return self.classifier(x)
 
         def parameters(self, recurse=True):
             return iter([])
 
-    def test_history_is_recorded_without_touching_the_random_state(self):
-        import tempfile
+    def train(self, tmp):
         torch = train_cnn.torch
+        self.Fake.made.clear()
         loss = mock.Mock(item=mock.Mock(return_value=2.5))
         x, y = np.zeros((4, 2, 2), np.float32), np.arange(4)
-        with tempfile.TemporaryDirectory() as tmp, opened(), \
-                mock.patch.object(train_cnn, "BallotCNN", self.Fake), mock.patch.object(torch.optim, "Adam"), \
+        with opened(), mock.patch.object(train_cnn, "BallotCNN", self.Fake), mock.patch.object(torch.optim, "Adam"), \
                 mock.patch.object(train_cnn.nn, "CrossEntropyLoss", return_value=lambda *a: loss), \
                 mock.patch.object(torch, "save"), mock.patch.object(torch, "load", return_value={}), \
                 mock.patch("sys.stdout", io.StringIO()) as out:
-            path = os.path.join(tmp, "cnn_history.json")
             train_cnn.train_cnn(x, y, x, y, cfg={"epochs": 2, "batch_size": 4, "augment": False,
-                                                 "save_path": os.path.join(tmp, "m.pt"), "history_path": path}, seed=5)
+                                                 "save_path": os.path.join(tmp, "m.pt"),
+                                                 "history_path": os.path.join(tmp, "cnn_history.json")}, seed=5)
+        return out.getvalue()
+
+    def hooks(self):
+        self.assertEqual(len(self.Fake.made), 1)
+        return [len(layer._forward_hooks) for layer in self.Fake.made[0].classifier]
+
+    def test_history_is_recorded_without_touching_the_random_state(self):
+        import tempfile
+        torch = train_cnn.torch
+        with tempfile.TemporaryDirectory() as tmp:
+            printed = self.train(tmp)
             state = torch.get_rng_state()
             torch.manual_seed(5)
             for _ in range(2):
                 torch.randperm(4)                    # chỉ có hai lần xáo, như trước WP-H
             self.assertTrue(torch.equal(state, torch.get_rng_state()))
-            with open(path, encoding="utf-8") as f:
+            with open(os.path.join(tmp, "cnn_history.json"), encoding="utf-8") as f:
                 history = json.load(f)
         self.assertEqual(history["evaluation_label"], privacy.EVALUATION_LABEL)
         self.assertEqual((history["partition_role"], history["units"]), ("VALIDATION", 128))
         self.assertEqual(history["epochs"], [{"epoch": e, "train_loss": 2.5, "val_accuracy": 0.25,
-                                              "dead_unit_share": 0.75} for e in (1, 2)])
-        self.assertEqual(out.getvalue().count("dead=0.7500"), 2)
+                                              "dead_unit_share": 0.5} for e in (1, 2)])
+        self.assertEqual(printed.count("dead=0.5000"), 2)
+        self.assertEqual(self.hooks(), [0, 0, 0, 0])
+
+    def test_hook_is_removed_when_the_validation_forward_fails(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.Fake, "fail_in_eval", True):
+            with self.assertRaisesRegex(RuntimeError, "fake forward failed"):
+                self.train(tmp)
+        self.assertEqual(self.hooks(), [0, 0, 0, 0])
+
+
+class TestLabelArraysFile(unittest.TestCase):
+    def test_an_existing_file_is_not_overwritten(self):
+        import tempfile
+        y = np.arange(4) % 2
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "one.npz")
+            with open(path, "wb") as f:
+                f.write(b"kept")
+            with self.assertRaises(FileExistsError):
+                main._write_label_arrays(path, "ROLE", y, y, {"c45_manual": y}, {})
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"kept")
 
 
 if __name__ == "__main__":
