@@ -26,7 +26,7 @@ Dữ liệu giả lập dùng chung: [`dataset/generate_dataset.py`](dataset/gen
 ```
 Electoral-System/
 ├── README.md
-├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02 (chưa chạy test Node benchmark/)
+├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02, test Node, unit test trên Windows
 ├── Dockerfile                          # container cho pipeline Python (build từ gốc repo; chưa build kiểm chứng)
 ├── .dockerignore
 ├── KND – Hệ thống Bầu cử Điện tử.html  # bản thiết kế giao diện cũ ngoài phạm vi (xem docs/release/RELEASE_NOTES.md)
@@ -113,7 +113,7 @@ cd modules/ballot-validation-ai
 python -m unittest discover -s tests -v
 ```
 
-Kiểm tra: dòng cuối là `OK`.
+Kiểm tra: dòng cuối là `OK` (trên Windows có thể kèm số test bị bỏ qua). Trên Windows, đặt `PYTHONUTF8=1` trước khi chạy.
 
 ### Bước 5 — Pipeline AI (đang khóa)
 
@@ -329,7 +329,7 @@ Tóm tắt thiết kế:
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT, SmartBFT | ❌ Chưa làm |
-| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI không chạy test Node của `benchmark/` |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI chỉ chạy test Node với gateway giả |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)

@@ -25,6 +25,7 @@ import fabric_integration as fi
 import merkle
 import opening_store as opstore
 import privacy
+from platform_support import SYMLINKS
 
 N_TRAIN, N_TEST = 300, 200                                            # sau khi tách validation còn >= 200 dòng train
 FORBIDDEN_FIELDS = {"file", "filename", "path", "group_id", "groups", "row", "row_index", "name", "cccd", "dob",
@@ -466,7 +467,7 @@ class TestInventory(FakeRunCase):
         for place, top in places.items():
             for path in tree(top)[1]:
                 if place != "results" or not path.startswith(runs + os.sep):
-                    name = os.path.relpath(path, top)
+                    name = os.path.relpath(path, top).replace(os.sep, "/")
                     inventory[f"{place}/{name}"] = privacy.classify(place, name)
         self.assertEqual({n for n, c in inventory.items() if c == privacy.SHAREABLE},
                          {"run/fabric_batch.json", "export/fabric_batch.json", "export/export_manifest.json"})
@@ -609,18 +610,21 @@ class TestPredictPrivacy(PredictCase):
         with open(bad, "w") as f:
             f.write("x")
         broken = os.path.join(self.raw, "TEN_RIENG_2.png")
-        os.symlink(os.path.join(self.dir, "TEN_RIENG_3.png"), broken)
+        images = [bad]
+        if SYMLINKS:
+            os.symlink(os.path.join(self.dir, "TEN_RIENG_3.png"), broken)
+            images.append(broken)
         with tempfile.TemporaryFile() as err:                         # OpenCV in thẳng ra fd 2
             saved = os.dup(2)
             os.dup2(err.fileno(), 2)
             try:
-                printed = self.run_cli(bad, "--synthetic-debug-console") + self.run_cli(broken, "--synthetic-debug-console")
+                printed = "".join(self.run_cli(image, "--synthetic-debug-console") for image in images)
             finally:
                 os.dup2(saved, 2)
                 os.close(saved)
             err.seek(0)
             self.assertNotIn("TEN_RIENG", printed + err.read().decode())
-        self.assertEqual(printed.count("LỖI: không đọc được ảnh"), 2)
+        self.assertEqual(printed.count("LỖI: không đọc được ảnh"), len(images))
 
     def test_t_priv_07_no_option_creates_a_file_map(self):
         out = io.StringIO()

@@ -35,11 +35,12 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | WP-D1 (#74) | `LayerNorm(128)` trong `BallotCNN`, chặn cú nhảy loss sau bước Adam đầu. Checkpoint `BallotCNN` cũ không nạp được | Chỉ tối ưu module trên tối đa 64 ảnh tổng hợp. Chưa chứng minh nguyên nhân của 0.200 cũ; lượt đầy đủ: **NOT RUN** ([chẩn đoán](../audit/ballotcnn_stall_2026-12-26.md)) |
 | WP-D2 (#75) | `nested_group_oof` (`src/decision.py`) và báo cáo so sánh `src/ablation.py`. Lúc merge, `main.py` chưa nối hàm này (nối ở WP-H, hàng dưới) | Stub và mảng tổng hợp. **Khóa bằng ba cờ; chưa chạy trên dữ liệu của dự án** |
 | WP-E1 (#76) | Gói Go `b03prep`: hàm thuần cho B03, B04 và Q3.22; chaincode không import ([thiết kế](../design/ledger_b03_b04_prep.md)) | Unit. Fabric: **NOT RUN** |
-| WP-E2 (#77) | `network/deploy_ccaas.sh`, client đo và kịch bản lỗi trong `modules/blockchain-ledger/benchmark/` ([README sổ cái](../../modules/blockchain-ledger/README.md)) | `shellcheck`, test tĩnh và test Node với gateway giả (CI không chạy test Node). Fabric: **NOT RUN**, không có số đo |
+| WP-E2 (#77) | `network/deploy_ccaas.sh`, client đo và kịch bản lỗi trong `modules/blockchain-ledger/benchmark/` ([README sổ cái](../../modules/blockchain-ledger/README.md)) | `shellcheck`, test tĩnh và test Node với gateway giả (job `node-tests` từ WP-O). Fabric: **NOT RUN**, không có số đo |
 | WP-F (#78) | `Dockerfile` gốc hai giai đoạn, `.dockerignore` gốc, [lệnh đọc hash và digest còn thiếu](../audit/supply_chain_pins_pending.md); `run_msr.py` từ chối thư mục kết quả trong mọi kho Git và bắt thêm tên file bí mật | Unit và test tĩnh. `docker build`: **NOT RUN** |
 | WP-H (sau RC1) | `main.py` chọn cấu hình bằng `nested_group_oof` và `select_final`; ghi `ablation_outer_oof.npz`, `ablation_observed_test.npz`, `cnn_history.json`; script vẽ hình `tools/paper/plot_results.py` | Hàm giả và mảng tổng hợp. **Vẫn khóa bằng ba cờ; chưa bao giờ chạy.** Lượt đầy đủ: **NOT RUN**. Không nằm trong RC1 |
 | WP-K (sau RC1) | Phép chọn theo chính sách D-18 (mục 8): NFR-10 so với screening recall, ưu tiên coverage khi đã đạt, so ngưỡng trên tỉ số chưa làm tròn; thêm báo cáo `blank`, Invalid → Valid của fold ngoài, CNN dấu ở mức ô | Mảng tổng hợp và mô hình giả. **Vẫn khóa, chưa chạy; `config.yaml` mới có `selective_risk_max: 0.02`** |
 | WP-L (sau RC1) | Thứ tự D-18b (B2) khi trượt giới hạn; dòng `ĐẠT`/`KHÔNG ĐẠT` trong `metrics.json` và trên màn hình | Mảng tổng hợp và mô hình giả. **Vẫn khóa; chưa chạy** |
+| WP-O (sau RC1) | `.gitattributes` (checkout dùng LF); CI kiểm `SHA256SUMS` đủ file và đúng hash; job `node-tests` và `windows-tests`; test bỏ phần symlink, FIFO hoặc bash khi Windows không có | Kiểm trên Linux, Windows chỉ mới mô phỏng. **Hai job mới chưa chạy trên GitHub; unit test trên Windows: NOT RUN** |
 
 ### Bản ứng viên RC1 (2026-12-26): NOT release-ready, chỉ dữ liệu giả lập
 
@@ -131,7 +132,7 @@ PD-23 = B′, không phải C: không WP nào bị loại theo A02-X, nên khôn
 
 Danh sách 130 test của I02 không gồm các test mới của A04, A05, WP-06A, B02 và các gói sau đó; chúng chạy trong cùng lượt nhưng ngoài bảng. Trên bản sao sạch của `9183552` (2026-12-26): 526 test Python OK, I02 121 PASS, 9 NOT RUN, 0 FAIL (mô hình giả, dữ liệu giả lập). Trên `46e5014` (cùng cây mã với `1ca5ea4`): 526 test Python, 121 PASS, 0 FAIL, 9 NOT RUN, lượt CI `51902397851`. [Chỉ mục I02](../evidence/I02_evidence_index.md) đã cam kết vẫn là bản của `62f9999`.
 
-**Khoảng trống bằng chứng.** Mã hiện tại chưa chạy trên Fabric thật, với pipeline thật, mô hình thật, Windows hay macOS. Các lần chạy được nhắc trong tài liệu cũ là HISTORICAL/UNVERIFIED. Kiểm tra vai trò và việc ghi private data mới có bằng chứng với stub giả. **Chính sách endorsement, tranh chấp MVCC và việc giới hạn peer nào giữ private data chưa có bằng chứng nào** (B-015). CI chạy test Go và bộ I02 với `go.mod` và `requirements.lock` của kho; lượt chạy tại chỗ dùng bản `go.mod` thay thế. Image Docker, GPU, huấn luyện, OOF, dữ liệu 3.0 đủ bộ, script CCaaS và client đo đều **NOT RUN**; CI không chạy test Node. Một số test kiểm ít hơn định nghĩa; cột *Limit* của Chỉ mục I02 ghi các giới hạn đã biết. Giới hạn về hex chữ hoa của T-MRK-01 không còn từ #52.
+**Khoảng trống bằng chứng.** Mã hiện tại chưa chạy trên Fabric thật, với pipeline thật, mô hình thật hay macOS; pipeline và `main.py` trên Windows: NOT RUN; unit test trên Windows chỉ có khi job `windows-tests` chạy (chưa có kết quả). Các lần chạy được nhắc trong tài liệu cũ là HISTORICAL/UNVERIFIED. Kiểm tra vai trò và việc ghi private data mới có bằng chứng với stub giả. **Chính sách endorsement, tranh chấp MVCC và việc giới hạn peer nào giữ private data chưa có bằng chứng nào** (B-015). CI chạy test Go và bộ I02 với `go.mod` và `requirements.lock` của kho; lượt chạy tại chỗ dùng bản `go.mod` thay thế. Image Docker, GPU, huấn luyện, OOF, dữ liệu 3.0 đủ bộ, script CCaaS và client đo trên Fabric đều **NOT RUN**; job `node-tests` chỉ chạy test Node với gateway giả. Một số test kiểm ít hơn định nghĩa; cột *Limit* của Chỉ mục I02 ghi các giới hạn đã biết. Giới hạn về hex chữ hoa của T-MRK-01 không còn từ #52.
 
 Nguồn: Chỉ mục I02; Sổ quyết định; `M01_scope_and_exclusions.md` của gói kế hoạch v2.3.2 (kho lưu nội bộ).
 
@@ -286,6 +287,7 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 - `main` không được đưa lên kênh nào nếu chưa có lệnh riêng của PM. Khi được phép: dùng **kênh mới**, chaincode `--sequence 1`. Không nâng cấp kênh có dữ liệu cũ.
 - `modules/blockchain-ledger/network/deploy.sh` chưa từng được chạy kiểm chứng. Ví dụ `RecordBallot` sai cú pháp ở cuối script đã được thay bằng lời nhắc đọc README (#44).
 - Ảnh chỉ được đọc qua một hàm (`read_gray` trong `src/preprocess.py`, #65): từ chối file hơn 20 MiB hoặc hơn 50 triệu pixel (giới hạn kỹ thuật, không phải quy tắc về phiếu), chỉ nhận PNG, JPEG, BMP, TIFF, không in đường dẫn. `predict.py` không còn đọc WebP, GIF, PGM, JPEG 2000. Còn lại: một TIFF nhỏ có rất nhiều tag vẫn có thể dùng khoảng 2 GiB (ghi nhận khi rà soát, không có test); một số thông báo lỗi vẫn in giá trị một ô của manifest (ví dụ nhãn lạ); Windows NOT RUN.
+- Windows: mã ghi văn bản tiếng Việt mà không nêu encoding, nên phải đặt `PYTHONUTF8=1` (job `windows-tests` đặt sẵn); đây là việc còn phải sửa trong `src/` và `tools/`.
 - **`results_dir` phải nằm trên hệ thống file hỗ trợ hard link**, như `BALLOT_SECRETS_DIR`. Nếu không, run dừng khi ghi `hashchain.json`, **sau khi đã huấn luyện**. Lúc đó kho mở cam kết đã được ghi, lượt đọc Observed Test đã vào sổ, và thư mục run còn dở. Thư mục run và thư mục cha mới tạo có quyền riêng tư (0700). Tiến trình bị giết giữa link và unlink để lại file `*.tmp.*`; nếu file đó nằm trong thư mục run thì `export_shareable` từ chối run đó. NFS, Windows, mất điện: NOT RUN.
 - `network/deploy_ccaas.sh` (CCaaS) và client đo, kịch bản lỗi trong `benchmark/`: **NOT RUN trên Fabric**. Kết nối peer–chaincode không TLS, chỉ cho dữ liệu tổng hợp. `addOrg3.sh` phải chạy bên trong thư mục `addOrg3/`. Chỉ cấu hình Raft; không khẳng định BFT hay PBFT.
 - `dataset/generate_dataset.py` (phiên bản 3.0) từ chối thư mục `data/` đã có nội dung. Dữ liệu 3.0 không so sánh được với 2.0.
@@ -324,6 +326,8 @@ git ls-files -z -- .github Dockerfile dataset docs/contracts docs/evidence docs/
 ```
 
 Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là khớp.
+
+Job `unit-tests` của CI chạy lại lệnh tạo ở trên rồi `git diff --exit-code docs/release/SHA256SUMS`, nên bắt được cả file thiếu trong danh sách, mục cũ và hash sai (`-c` chỉ kiểm các file đã liệt kê).
 
 ## 12. Việc còn lại trước khi phát hành
 

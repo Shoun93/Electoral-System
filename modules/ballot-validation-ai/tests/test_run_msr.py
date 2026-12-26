@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import uuid
 from unittest import mock
+from platform_support import SYMLINKS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 RUNNER = os.path.join(REPO, "tools", "evidence", "run_msr.py")
@@ -33,10 +34,13 @@ class TestOutputFolder(unittest.TestCase):
         subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
         link = os.path.join(self.temp, "link")
         os.mkdir(os.path.join(other, "sub"))
-        os.symlink(os.path.join(other, "sub"), link)    # trỏ vào giữa kho: chỉ thấy .git sau khi giải liên kết
+        refused = [os.path.join(other, "new")]
+        if SYMLINKS:
+            os.symlink(os.path.join(other, "sub"), link)    # trỏ vào giữa kho: chỉ thấy .git sau khi giải liên kết
+            refused.append(os.path.join(link, "via_link"))
         in_repo = os.path.join(REPO, "msr_out_" + uuid.uuid4().hex)
         self.addCleanup(shutil.rmtree, in_repo, True)
-        for new in (in_repo, os.path.join(other, "new"), os.path.join(link, "via_link")):
+        for new in (in_repo, *refused):
             with self.subTest(new), self.assertRaises(SystemExit):
                 self._main(os.path.join(new, "out"))
             self.assertFalse(os.path.lexists(new), "created before the refusal")

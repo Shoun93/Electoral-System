@@ -7,6 +7,7 @@ must check them.
 """
 import glob
 import os
+import posixpath
 import re
 import shutil
 import tempfile
@@ -24,7 +25,8 @@ SECRET_PATTERNS = ("**/.env*", "**/*.key*", "**/*.pem", "**/*SECRET*", "**/*.enc
                    f"{MODULE}/data", f"{MODULE}/models", f"{MODULE}/results")
 ACTIONS = {"actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
            "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
-           "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"}
+           "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff",
+           "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"}
 # The only install allowed without hashes: one exact torch build, no dependencies, from the PyTorch CPU index.
 TORCH_INSTALL = re.compile(r"(python -m )?pip install (--no-cache-dir )?--no-deps torch==2\.16\.0\+cpu "
                            r"--index-url https://download\.pytorch\.org/whl/cpu")
@@ -190,8 +192,8 @@ class TestRootImage(unittest.TestCase):
         self.assertIn("\nENV PATH=/opt/venv/bin:$PATH\n", final)
         self.assertIn(" fonts-dejavu-core ", final)
         config = yaml.safe_load(_read(REPO, f"{MODULE}/configs/config.yaml"))
-        results = os.path.normpath(f"/app/{MODULE}/{config['results_dir']}")
-        processed = os.path.dirname(os.path.normpath(f"/app/{MODULE}/{config['data']['processed_npz']}"))
+        results = posixpath.normpath(f"/app/{MODULE}/{config['results_dir']}")
+        processed = posixpath.dirname(posixpath.normpath(f"/app/{MODULE}/{config['data']['processed_npz']}"))
         made = re.search(r"(?m)^RUN install -d -o 10001 -g 10001 -m 0700 (.+)$", final)
         self.assertIsNotNone(made, "the data folders are not prepared")
         self.assertEqual(set(made.group(1).split()),

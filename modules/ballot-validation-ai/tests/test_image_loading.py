@@ -23,6 +23,7 @@ import main                                                                  # n
 import preprocess                                                            # noqa: E402
 import stray_cnn                                                             # noqa: E402
 from test_wiring import PipelineCase                                         # noqa: E402
+from platform_support import SYMLINKS
 
 BOX = [10, 10, 40, 40]
 SECRET = "bi_mat_42"
@@ -55,9 +56,13 @@ class Folders(unittest.TestCase):
         self.outside = write(os.path.join(self.dir, "x.png"), self.png)
         write(os.path.join(self.raw, "ok.png"), self.png)
         write(os.path.join(self.raw, "a", "sub.png"), self.png)
-        os.symlink(self.outside, os.path.join(self.raw, "out_link.png"))
-        os.symlink(os.path.join(self.raw, "ok.png"), os.path.join(self.raw, "in_link.png"))
-        self.bad = ("../x.png", self.outside, os.path.join(self.raw, "ok.png"), "out_link.png", "a/../../x.png")
+        self.bad = ("../x.png", self.outside, os.path.join(self.raw, "ok.png"), "a/../../x.png")
+        self.links_inside = ()
+        if SYMLINKS:
+            os.symlink(self.outside, os.path.join(self.raw, "out_link.png"))
+            os.symlink(os.path.join(self.raw, "ok.png"), os.path.join(self.raw, "in_link.png"))
+            self.bad += ("out_link.png",)
+            self.links_inside = ("in_link.png",)
 
     def manifest(self, name):
         data = dict(preprocess.CFG["data"], raw_dir=self.raw, labels_csv=os.path.join(self.dir, "all.csv"),
@@ -120,7 +125,7 @@ class TestPathGuard(Folders):
         self.assertNotIn(self.dir, str(caught.exception))
 
     def test_names_inside_the_folder_work(self):
-        for name in ("ok.png", "a/sub.png", "in_link.png", "a/../ok.png"):
+        for name in ("ok.png", "a/sub.png", "a/../ok.png", *self.links_inside):
             with self.subTest(name), self.manifest(name):
                 self.assertIsNotNone(preprocess.read_gray(preprocess.image_path(self.raw, name)))
                 self.assertEqual(len(preprocess.dataset_key()), 64)

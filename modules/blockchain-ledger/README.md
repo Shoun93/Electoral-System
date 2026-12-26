@@ -15,7 +15,7 @@ cho đến B03).
 | Hàm chuẩn bị B03, B04, Q3.22 | `chaincode/ballot/b03prep/` | ⚠️ Unit test. Chaincode không import; chưa hoạt động ([thiết kế](../../docs/design/ledger_b03_b04_prep.md)) |
 | Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
 | Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ⚠️ NOT RUN. Mới qua `bash -n`, `shellcheck` và test tĩnh |
-| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI không chạy test Node |
+| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI chạy test này (job `node-tests`) |
 | Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
 
 Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã hiện tại.
