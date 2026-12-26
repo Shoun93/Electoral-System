@@ -33,6 +33,29 @@ const pythonBatch = `{
  "expected_root_local_only": "8be871f13785b4c81a1700459c76ac2b3ae2caebb7876c376e223c6adff98c47"
 }`
 
+// pythonPlan là kết quả nguyên văn của một lần fabric_integration.plan_registration trên pythonBatch.
+const pythonPlan = `{
+ "local_set_id": "set-observed-test-3-8be871f13785b4c8",
+ "sets": [
+  {
+   "schema_version": 1,
+   "function": "RegisterExpectedBallots",
+   "args": [
+    "set_6688250f3f7acba610cefd619b29260c",
+    "[\"5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9\",\"6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b\",\"d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35\"]"
+   ],
+   "refs": [
+    "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+   ],
+   "count": 3
+  }
+ ]
+}`
+
+const ledgerSetID = "set_0123456789abcdef0123456789abcdef"
+
 type batchSchema struct {
 	AdditionalProperties *bool
 	Required             []string
@@ -155,11 +178,14 @@ func TestCON01PythonBatchFeedsTheChaincode(t *testing.T) {
 	must(t, json.Unmarshal([]byte(pythonBatch), &raw))
 
 	st, c, officer := b01Ledger()
-	must(t, c.RegisterExpectedBallots(officer, batch.SetID, string(raw.Refs)))
-	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), batch.SetID))
-	var stored ExpectedSetRecord
-	must(t, json.Unmarshal(st.state["expectedset:"+batch.SetID], &stored))
-	if stored.SetID != batch.SetID || stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) || len(stored.Refs) != batch.Count {
+	// set_id trong file không có dạng ngẫu nhiên mà sổ cái yêu cầu, nên trên sổ cái tập mang một setID khác.
+	for _, ref := range batch.Refs {
+		putState(t, st, "ballotcommit:"+ref, BallotCommitRecord{ref, mspCountingBoard})
+	}
+	must(t, c.RegisterExpectedBallots(officer, ledgerSetID, string(raw.Refs)))
+	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), ledgerSetID, batch.Count, *batch.Root))
+	stored := storedSet(st, ledgerSetID)
+	if stored.SetID != ledgerSetID || stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) || len(stored.Refs) != batch.Count {
 		t.Errorf("tập trên sổ cái khác artifact: %+v", stored)
 	}
 	root, err := merkle.Root(stored.Refs)
@@ -233,31 +259,131 @@ func badRefs(ref string) map[string]string {
 	}
 }
 
-// Chaincode tự từ chối ref sai định dạng, ref trùng và tập rỗng, nhưng KHÔNG kiểm thứ tự (LIMIT 1 trong schema).
+// Chaincode tự từ chối ref sai định dạng, ref trùng, tập rỗng và refs không tăng dần.
 func TestCON01WhatTheChaincodeEnforcesItself(t *testing.T) {
 	batch, err := checkBatch(loadSchema(t), pythonBatch)
 	must(t, err)
 	st, c, officer := b01Ledger()
 	a, b := batch.Refs[0], batch.Refs[1]
-	rejected := map[string]string{"rỗng": "[]", "null": "null", "trùng": refsArg(a, a), "không phải danh sách": `"` + a + `"`}
+	rejected := map[string]string{"rỗng": "[]", "null": "null", "trùng": refsArg(a, a), "không phải danh sách": `"` + a + `"`, "sai thứ tự": refsArg(b, a)}
 	for name, ref := range badRefs(a) {
 		rejected["ref "+name] = refsArg(ref)
 	}
 	for name, refs := range rejected {
 		t.Run(name, func(t *testing.T) {
-			mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, "S", refs) })
+			mustReject(t, st, func() error { return c.RegisterExpectedBallots(officer, ledgerSetID, refs) })
 		})
 	}
 
-	must(t, c.RegisterExpectedBallots(officer, "S", refsArg(b, a)))
-	var stored ExpectedSetRecord
-	must(t, json.Unmarshal(st.state["expectedset:S"], &stored))
-	if !reflect.DeepEqual(stored.Refs, []string{b, a}) {
-		t.Fatalf("chaincode phải giữ nguyên thứ tự nhận được: %v", stored.Refs)
+	must(t, c.RegisterExpectedBallots(officer, ledgerSetID, refsArg(a, b)))
+	if stored := storedSet(st, ledgerSetID); !reflect.DeepEqual(stored.Refs, []string{a, b}) {
+		t.Fatalf("chaincode phải giữ đúng refs đã nhận: %v", stored.Refs)
 	}
-	sorted, err := merkle.Root([]string{a, b})
+}
+
+// Kế hoạch đăng ký của Python đi thẳng vào chaincode: tham số dùng nguyên văn, tập khóa được.
+func TestCON01PythonPlanRegistersAndLocks(t *testing.T) {
+	batch, err := checkBatch(loadSchema(t), pythonBatch)
 	must(t, err)
-	if got, err := merkle.Root(stored.Refs); err != nil || got == sorted {
-		t.Errorf("đăng ký sai thứ tự phải ra gốc khác: %s %v", got, err)
+	var plan struct {
+		LocalSetID string `json:"local_set_id"`
+		Sets       []struct {
+			Function string
+			Args     []string
+		}
+	}
+	must(t, json.Unmarshal([]byte(pythonPlan), &plan))
+	if plan.LocalSetID != batch.SetID || len(plan.Sets) != 1 || plan.Sets[0].Function != "RegisterExpectedBallots" || len(plan.Sets[0].Args) != 2 {
+		t.Fatalf("kế hoạch không đúng dạng: %+v", plan)
+	}
+	st, c, officer := b01Ledger()
+	for _, ref := range batch.Refs {
+		putState(t, st, "ballotcommit:"+ref, BallotCommitRecord{ref, mspCountingBoard})
+	}
+	setID := plan.Sets[0].Args[0]
+	must(t, c.RegisterExpectedBallots(officer, setID, plan.Sets[0].Args[1]))
+	must(t, c.LockExpectedSet(ctxAs(st, mspSupervisor, roleSupervisor), setID, batch.Count, *batch.Root))
+	if stored := storedSet(st, setID); stored.Status != setLocked || !reflect.DeepEqual(stored.Refs, batch.Refs) {
+		t.Errorf("tập trên sổ cái khác kế hoạch: %+v", stored)
+	}
+}
+
+// Mẫu xuất sổ cái phải đúng những gì chaincode ghi: đổi dạng bản ghi thì test này đỏ; công cụ Python được test trên mẫu nên chỉ theo sau khi mẫu được tạo lại.
+func TestB02LedgerExportSampleMatchesChaincode(t *testing.T) {
+	st, c, officer := b01Ledger()
+	supervisor := ctxAs(st, mspSupervisor, roleSupervisor)
+
+	a := setupLockedSet(t, st, c, sid("a"), 5)
+	must(t, c.batch(officer, bid("a1"), sid("a"), refsArg(a[:3]...)))
+	must(t, c.batch(officer, bid("a2"), sid("a"), refsArg(a[3:]...)))
+	b := setupLockedSet(t, st, c, sid("b"), 3)
+	must(t, c.batch(officer, bid("b1"), sid("b"), refsArg(b[:2]...)))
+
+	d := recordBallots(t, st, c, "d", 2) // d[0] đăng ký lại, d[1] để tự do
+	must(t, c.RegisterExpectedBallots(officer, sid("d"), refsArg(d...)))
+	must(t, c.reject(supervisor, sid("d")))
+	p := []string{d[0], recordBallots(t, st, c, "p", 1)[0]}
+	sort.Strings(p)
+	must(t, c.RegisterExpectedBallots(officer, sid("c"), refsArg(p...)))
+
+	must(t, c.RecordModelAnchor(ctxAs(st, mspCommission, ""), imageOf("model"), imageOf("manifest")))
+
+	state, history := map[string]interface{}{}, map[string]interface{}{}
+	for k, raw := range st.state {
+		var v interface{}
+		must(t, json.Unmarshal(raw, &v))
+		state[k] = v
+		if strings.HasPrefix(k, "batch:") {
+			history[k] = []interface{}{v}
+		}
+	}
+	raw, err := os.ReadFile("../../../../testdata/ledger_export_b02.json")
+	must(t, err)
+	var sample struct {
+		SchemaVersion  int `json:"schema_version"`
+		KeyCount       int `json:"key_count"`
+		State, History map[string]interface{}
+	}
+	must(t, json.Unmarshal(raw, &sample))
+	if sample.SchemaVersion != 1 || sample.KeyCount != len(state) {
+		t.Errorf("schema_version %d, key_count %d, sổ cái có %d khóa", sample.SchemaVersion, sample.KeyCount, len(state))
+	}
+	for name, pair := range map[string][2]map[string]interface{}{"state": {state, sample.State}, "history": {history, sample.History}} {
+		got, want := pair[0], pair[1]
+		if len(got) != len(want) {
+			t.Errorf("%s: %d khóa, mẫu có %d", name, len(got), len(want))
+		}
+		for k, v := range got {
+			if !reflect.DeepEqual(v, want[k]) {
+				t.Errorf("%s[%s] khác mẫu", name, k)
+			}
+		}
+	}
+}
+
+// pythonRecords: pseudoID, commit và transient "record" nguyên văn từ fabric_integration.build_record_ballot_payload
+// (salt = 32 byte 'k'), gồm mọi nhãn và các conf ở biên. conf = -0.0 cho "-0.0000" và bị từ chối; không có ở đây.
+var pythonRecords = [][3]string{
+	{"169b5b823c62b64ca7e5f8456a13c8d5", "53fd483256b3a0b6a39e664f13b2c219dafbe25a97c86c436d4395b859905fff",
+		`{"conf":"0.0000","imageSha256":"a4e167a76a05add8a8654c169b07b0447a916035aef602df103e8ae0fe2ff390","pred":"valid"}`},
+	{"f64551fcd6f07823cb87971cfb914464", "569464a29a77abc07f8403044f2d73140db0c42da0bf319ff7ec03b319ae608f",
+		`{"conf":"1.0000","imageSha256":"4cd9b7672d7fbee8fb51fb1e049f690342035f543a8efe734b7b5ffb0c154a45","pred":"blank"}`},
+	{"3946ca64ff78d93ca61090a437cbb6b3", "c112a4f9a5af79c21399453a1653941593ee552687713b5d2c308b2793961948",
+		`{"conf":"0.5000","imageSha256":"420fce314175df402adbeae3cfbbb85665b72d8b9bc2346f463e32a82f64b114","pred":"erased"}`},
+	{"43bb00d0ce7790a53b91256b370c887b", "e350855f3cc62917f21f501b4aa53c306d88e1554813a00f379341de54b712ea",
+		`{"conf":"1.0000","imageSha256":"9a83c6cb1126d93de4a30715b28f1f4b26b983c57fb39e6d826d7e893ae4ee74","pred":"wrong_mark"}`},
+	{"ab71fc4c8a1c4d62b9202b36ee7c07dd", "1a1b130abf416fd5a34e551359b569a876b9a8c98769580d706c63217a8e259d",
+		`{"conf":"0.0000","imageSha256":"6ed5045938d710d075142228a0a53aeda721a451b46d04894f98e747211a1d38","pred":"multi_mark"}`},
+	{"536c351ae15e5f5e3dc37bcc5dea8ab6", "4023d29fada88d89295ea4de90b2292757bbc71fe4af361b48a0e56130f63874",
+		`{"conf":"0.1235","imageSha256":"0016cf5ed68e5a5349722594ae8f592653c761881562607a2337678a70d22260","pred":"PENDING_REVIEW"}`},
+}
+
+func TestH09PythonRecordsAreAccepted(t *testing.T) {
+	st, c, officer := b01Ledger()
+	for _, r := range pythonRecords {
+		st.transient = map[string][]byte{"salt": []byte(testSalt), "record": []byte(r[2])}
+		if err := c.RecordBallot(officer, r[0], r[1]); err != nil {
+			t.Errorf("%s: %v", r[2], err)
+		}
 	}
 }

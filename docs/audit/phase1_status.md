@@ -5,6 +5,10 @@
 This records code safeguards. It does not claim model acceptance, Independent Test
 validation, or completion of later Blockchain, deployment, or MLOps work.
 
+> **Note 2026-12-26 (WP-D2; implemented, PM acceptance pending):** the sentences below that say nested group-aware
+> selection is not implemented are out of date. `nested_group_oof` exists in `src/decision.py`. It is locked by the
+> same three flags, `main.py` does not call it, and it was never run on project data. Flat OOF selection stays disabled.
+
 ## Implemented safeguards
 
 - Group-aware Train/Validation split validates required fields, dimensions, group

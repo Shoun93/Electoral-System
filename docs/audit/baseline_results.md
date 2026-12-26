@@ -2,6 +2,8 @@
 
 > **Đính chính 2026-12-23 (D-008, đọc trên `48909f2`): tài liệu lịch sử, HISTORICAL/UNVERIFIED.** Số liệu có từ trước Phase 1, trên tập test đã bị xem nhiều lần. `go build` và `go vet` PASS ở mục 8 đạt trong một bản sao có thay nguồn thư viện, không phải trên kho nguyên trạng. Không dùng làm bằng chứng nghiệm thu. Trạng thái hiện tại: [release notes](../release/RELEASE_NOTES.md).
 
+> **Ghi chú 2026-12-26:** các số dưới đây là của dữ liệu bộ sinh phiên bản 2.0, không so sánh được với phiên bản 3.0 (chưa đo mô hình nào trên 3.0). `BallotCNN` đã được thêm `LayerNorm` sau các lần chạy này; xem [chẩn đoán](ballotcnn_stall_2026-12-26.md), nguyên nhân của 0.200 chưa chứng minh.
+
 Dữ liệu: 2500 ảnh giả lập, seed 42. Train 1750 (val 250 tách từ Train), Test 500. Nguồn số liệu: `results/metrics.json` của lần chạy gần nhất (cấu hình chọn bởi lưới mở rộng).
 
 **Cảnh báo về tập Test:** trong phiên này, Test đã được xem nhiều lần để so sánh cấu hình và tiêu chí. Các số dưới đây **không** là bằng chứng nghiệm thu. Cần tập giữ lại mới để đánh giá cuối.

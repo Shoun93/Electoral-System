@@ -9,6 +9,8 @@ import hashlib
 import json
 import time
 
+import secrets_store as sec
+
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -16,6 +18,9 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+_FIELDS = {"index", "timestamp", "data", "prev_hash", "nonce", "difficulty", "hash"}
 
 
 class Block:
@@ -31,7 +36,7 @@ class Block:
     def compute_hash(self):
         payload = json.dumps({"index": self.index, "timestamp": self.timestamp, "data": self.data,
                               "prev_hash": self.prev_hash, "nonce": self.nonce},
-                             sort_keys=True, ensure_ascii=False).encode()
+                             sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
         return hashlib.sha256(payload).hexdigest()
 
     def mine(self):
@@ -71,8 +76,12 @@ class HashChain:
             return False, 0
         prev_hash = "0"
         for i, b in enumerate(self.blocks):
+            try:
+                computed = b.compute_hash()
+            except ValueError:          # NaN/Infinity trong file đã nạp
+                return False, i
             if (b.index != i or b.prev_hash != prev_hash or b.difficulty != self.difficulty
-                    or not b.hash.startswith("0" * self.difficulty) or b.compute_hash() != b.hash):
+                    or not b.hash.startswith("0" * self.difficulty) or computed != b.hash):
                 return False, i
             prev_hash = b.hash
         return True, None
@@ -85,15 +94,32 @@ class HashChain:
         self.blocks[idx].data[key] = new_value
 
     def save(self, path):
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump([b.to_dict() for b in self.blocks], f, ensure_ascii=False, indent=1)
+        """Ghi nguyên tử; không ghi đè file đã có."""
+        text = json.dumps([b.to_dict() for b in self.blocks], ensure_ascii=False, indent=1)
+        sec._atomic_write_restricted(path, text.encode("utf-8"))
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path, min_difficulty=1, check=True):
+        """ValueError nếu file không phải một chuỗi đúng cấu trúc, độ khó thấp hơn min_difficulty, hoặc (check=True)
+        chuỗi không verify được. check=False chỉ bỏ bước verify, cho báo cáo đối chiếu cần nạp cả chuỗi đã hỏng."""
         with open(path, encoding="utf-8") as f:
             items = json.load(f)
-        chain = cls(difficulty=items[0]["difficulty"] if items else 3)
+        if not isinstance(items, list) or not items:
+            raise ValueError("hashchain: không phải danh sách block, hoặc rỗng")
+        for d in items:
+            if not (isinstance(d, dict) and set(d) == _FIELDS and isinstance(d["data"], dict)
+                    and isinstance(d["prev_hash"], str) and isinstance(d["hash"], str)):
+                raise ValueError("hashchain: block sai trường hoặc sai kiểu")
+            if type(d["difficulty"]) is not int or not min_difficulty <= d["difficulty"] <= 64:  # SHA-256: 64 ký tự
+                raise ValueError("hashchain: difficulty không hợp lệ hoặc thấp hơn mức tối thiểu")
+        first = items[0]["data"]
+        if set(first) != {"genesis"} or first["genesis"] is not True:
+            raise ValueError("hashchain: block đầu không phải genesis")
+        chain = cls.__new__(cls)        # không đào block genesis thừa
+        chain.difficulty = items[0]["difficulty"]
         chain.blocks = [Block(d["index"], d["data"], d["prev_hash"], d["difficulty"],
                               timestamp=d["timestamp"], nonce=d["nonce"], hash_=d["hash"])
                         for d in items]
+        if check and not chain.verify():
+            raise ValueError("hashchain: chuỗi không verify được")
         return chain

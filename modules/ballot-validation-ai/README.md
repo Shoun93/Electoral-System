@@ -2,6 +2,7 @@
 
 Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu theo ô + C4.5,
 kèm đánh giá selective classification và hash-chain cục bộ.
+`main.py` đã nối phép chọn nested group-aware OOF; phép chọn vẫn khóa và **chưa từng chạy** trên dữ liệu của dự án.
 
 > **Trạng thái:** đã có Phase 1 safeguards; pipeline huấn luyện đang khóa (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
@@ -16,13 +17,30 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/feature_c45.py, src/c45.py: đặc trưng cấu trúc và bộ phân loại C4.5.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
 - src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
-- src/decision.py: confidence, PENDING_REVIEW và các chỉ số selective.
+- src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
+  (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật; đang khóa).
+- src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
+  input.npz thư_mục_ngoài_git`); không huấn luyện, không đọc ảnh, không ghi đè.
 - src/evaluate.py: báo cáo phân lớp, cận trên Clopper–Pearson, Invalid → Valid Auto.
 - src/manifest.py: thư mục run bất biến, manifest, sổ đăng ký Test.
 - src/cache.py: cache xác suất CNN theo checksum dữ liệu, cấu hình, checkpoint,
   seed, folds và schema; ghi cache atomic.
 - src/hashchain.py, src/merkle.py: hash-chain cục bộ và Merkle batch.
+- tools/paper/plot_results.py (ở gốc kho): vẽ hình từ `report.json` của `ablation.py`, từ `cnn_history.json` và từ
+  file JSON của client đo. Cần `tools/paper/requirements.txt` (matplotlib). Không huấn luyện, không đọc ảnh.
 - tests/: unit tests không cần sinh dataset hoặc huấn luyện mô hình.
+
+File mà một lượt chạy `main.py` được phê duyệt sẽ ghi thêm trong thư mục run:
+
+| File | Nội dung |
+|---|---|
+| `ablation_outer_oof.npz` | Nhãn và dự đoán của các fold ngoài trên Train (mô hình lai, C4.5 đặc trưng thủ công) |
+| `ablation_observed_test.npz` | Nhãn và dự đoán trên Observed Test, chỉ mô tả |
+| `cnn_history.json` | Mỗi epoch của `BallotCNN`: loss Train, accuracy Validation, tỷ lệ đơn vị không hoạt động |
+
+Trong `metrics.json`, `nested_outer_estimate` là ước lượng của **quy trình chọn**, không phải của mô hình triển khai.
+`final_selection_used_for_selection_not_an_estimate`, `invalid_to_valid_oof` và các dòng của `oof_predictions.csv` thuộc
+lượt đã dùng để chọn, không phải ước lượng (`oof_predictions.csv` không có cột ghi điều này).
 
 ## 2. Quy ước đánh giá
 
@@ -30,12 +48,32 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - Invalid Referral Rate: phần INVALID được chuyển PENDING_REVIEW.
 - Invalid Interception Rate: gồm tự động phát hiện và chuyển xác minh; không được
   gọi là automatic recall.
-- Danh sách nhãn INVALID phải được cấu hình sau khi PM phê duyệt. Không suy diễn
-  blank là INVALID hoặc PENDING_REVIEW.
-- Coverage 0.80 và 0.34 chưa được phê duyệt. Vai trò nghiệm thu của mục tiêu NFR-10
-  0.98 cần PM xác nhận. Selective Risk tối đa 0.02 là mục tiêu đã ghi nhận.
+- INVALID ở đây là **tập sàng lọc kỹ thuật** để tính chỉ số, không phải phân loại pháp lý: `business_status` vẫn
+  `PENDING_REVIEW`, `legal_label` vẫn `LEGAL_UNRESOLVED`. Không suy diễn blank là INVALID hoặc PENDING_REVIEW.
+
+Chính sách kỹ thuật D-18, **PM quyết định ngày 2026-12-26 cho dữ liệu giả lập; không phải kết luận pháp lý, không phải
+nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_risk_max: 0.02`**; `invalid_labels`, `nfr10_target`, `coverage_min` là null và các cờ đóng (người có thẩm quyền điền trên nhánh chạy).
+
+| Mục | Giá trị |
+|---|---|
+| Tập INVALID (`invalid_labels`) | `erased`, `wrong_mark`, `multi_mark` (chỉ số 2, 3, 4). `blank` báo riêng |
+| NFR-10 (`nfr10_target`) | Invalid Interception Rate (screening recall) ≥ 0.98. Automatic Invalid Recall luôn báo bên cạnh, không có mục tiêu |
+| `coverage_min` | 0.72 (PM chọn; không có nguồn nào khác) |
+| `selective_risk_max` | 0.02, trên giá trị điểm |
+| Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
+| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này). Khi không cấu hình nào trượt ít hơn hai giới hạn, thứ tự này có thể chọn "chuyển duyệt mọi phiếu" (coverage 0), nên PM phải quyết định trước một lượt chạy |
+| Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
+| CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
+
+- Coverage 0.80 và 0.34 vẫn **không** được phê duyệt.
+- Ba ràng buộc được so trên tỉ số chưa làm tròn (tính lại từ số đếm trong báo cáo); số ghi ra vẫn làm tròn 4 chữ số.
+- Lệnh mặc định `python src/ablation.py <run>/ablation_outer_oof.npz <thư_mục>` cho đúng estimand trên. Báo cáo còn có
+  accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.
+- `metrics.json` có thêm: `blank_outer_oof`, `blank_final_selection_oof` (dùng để chọn), `blank_observed_test`,
+  `invalid_to_valid_outer_oof` (cận Clopper–Pearson giả định các dòng độc lập), `mark_cnn_box_train_oof`,
+  `mark_cnn_box_observed_test`.
 - Mọi mẫu số bằng 0 phải được báo cáo là undefined, không thay bằng 1 hoặc 0.
-- CI theo group chưa được chốt đầy đủ; không tự tạo khoảng tin cậy khi chưa có
+- Ngoài estimand ở bảng trên, CI theo group chưa được chốt; không tự tạo khoảng tin cậy khi chưa có
   phê duyệt phương pháp.
 
 ## 3. Unit tests
@@ -45,26 +83,70 @@ Từ thư mục module:
     python -m unittest discover -s tests -v
 
 Bộ test kiểm tra logic split, group leakage, metric, policy gate, cache, manifest và nối dây
-main.py → predict.py (huấn luyện/OOF là hàm giả).
-Workflow GitHub Actions cài các dependency kiểm thử tối thiểu và chạy lệnh này
-trên pull request.
+main.py → predict.py (huấn luyện/OOF là hàm giả). Riêng `test_wpd1_ballotcnn.py` tối ưu module `BallotCNN`
+trên 5 ảnh tổng hợp, không gọi hàm có cổng và không ghi checkpoint.
+Workflow GitHub Actions cài `requirements.lock` cùng torch bản CPU và chạy lệnh này trên pull request
+và khi đẩy vào `main`.
 
 ## 4. Điều kiện để chạy pipeline huấn luyện
 
 Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy khi đồng thời:
 
-1. PM phê duyệt định nghĩa INVALID, bao gồm cách xử lý BLANK.
-2. PM phê duyệt rõ các ngưỡng nghiệm thu; không tự dùng Coverage 0.80/0.34.
-3. PM cấp phê duyệt riêng cho OOF.
-4. Nested group-aware OOF selection được triển khai và kiểm tra. Flat OOF grid
-   search bị vô hiệu vì dùng cùng OOF predictions để chọn và báo cáo sẽ gây
-   selection optimism.
+1. Chính sách D-18 (mục 2) được người có thẩm quyền điền vào `configs/config.yaml` và mở cờ
+   `acceptance_policy_approved`. Chính sách đã được PM quyết định; file cấu hình mới có `selective_risk_max: 0.02`, ba mục còn lại là null.
+2. Không dùng Coverage 0.80/0.34.
+3. PM cấp văn bản cho phép huấn luyện và OOF (chưa cấp).
+4. Nested group-aware OOF selection được triển khai và kiểm tra, và người có thẩm quyền mở cờ
+   `nested_oof_selection_implemented`. `main.py` đã gọi `nested_group_oof` rồi `select_final`; mới kiểm bằng hàm giả và
+   mảng tổng hợp, **chưa chạy trên dữ liệu của dự án**. Ba cờ đều `false`, nên `main()` dừng ngay đầu,
+   trước khi đọc dữ liệu. Flat OOF grid search (`grid_search`) vẫn từ chối chạy vì dùng cùng OOF predictions để chọn
+   và báo cáo sẽ gây selection optimism.
 
 Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, inference hay
 đánh giá trên Observed Test. Module không tự động sinh hoặc thay đổi dataset.
 
 Invalid → Valid Auto trong metrics.json là `BLOCKED_POLICY_NOT_APPROVED` khi chưa có nhãn INVALID;
 khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_label`.
+
+### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
+
+1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
+   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0; quyết định của PM về thứ tự khi không cấu hình nào đạt (mục 2). Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
+   `configs/config.yaml` trên nhánh chạy.
+2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
+3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
+   (MarkCNN, StrayNet); 5 fold ngoài, mỗi fold huấn luyện lại hai CNN trên phần Train của fold; `select_final`; sau đó
+   mới đọc nhãn Test và ghi run.
+4. Với mỗi file `ablation_*.npz`: `python src/ablation.py <run>/<file>.npz <thư_mục_mới_ngoài_git>`.
+5. Từ gốc kho: `pip install -r tools/paper/requirements.txt`, rồi
+   `python tools/paper/plot_results.py report <thư_mục>/report.json --out <thư_mục_mới>` và
+   `python tools/paper/plot_results.py history <run>/cnn_history.json --out <thư_mục_mới>`.
+
+### Số lần huấn luyện và thời gian
+
+- Đếm theo mã, khi cache trống: **61 lượt huấn luyện mạng nơ-ron**. `BallotCNN` 1. MarkCNN 30: 5 fold của ensemble cuối
+  và 5 fold ngoài × 5 fold trong. StrayNet 30: chia như MarkCNN. Chưa tính các lần `fit` C4.5.
+- Cache chỉ giữ hai ensemble cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
+  MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
+- StrayNet huấn luyện trên GPU khi máy có CUDA, cùng `DEVICE` với các mạng khác; chỉ từng batch được đưa lên GPU.
+  `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, cổng CUDA phải đạt
+  (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì):
+  `python -m unittest tests.cuda_gate -v`
+  File này **không thuộc bộ test của CI** và là **NOT RUN** cho tới khi chủ dự án chạy trên máy GPU. Không có CUDA thì
+  lệnh kết thúc bằng FAILED (mã thoát khác 0).
+  Trong chế độ tất định của `main.py`, cổng chạy một lượt forward/backward của `BallotCNN` và MarkCNN (có `augment`) và
+  `stray_cnn._fit` với Adam giả; riêng StrayNet còn so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3
+  tương đối và 1e-5 tuyệt đối) và so hai lần chạy GPU. Dung sai là đề xuất, chưa đo trên GPU: nếu trượt với khoảng cách
+  nhỏ thì phải **đo lại và giải thích**, không lặng lẽ nới dung sai.
+- CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
+  cuối. Khóa cache của cả hai ensemble chứa `cpu` hoặc `cuda`: cache của lượt chạy CPU không được dùng trong lượt chạy
+  CUDA và ngược lại. Khóa **không** chứa loại GPU hay phiên bản CUDA/torch.
+- Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
+  `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
+  Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối). Trên loại CPU này: **khoảng nửa giờ đến 1,5 giờ,
+  là ngoại suy, chưa tính bất kỳ huấn luyện nào**. Thời gian của toàn lượt chạy chưa đo.
+- Bộ nhớ (ước tính cho 1750 dòng Train): khoảng 450 MB cho ảnh dùng để phát hiện dấu ngoài ô, thêm khoảng 360 MB cho
+  mỗi fold ngoài.
 
 ## 5. Khóa, đường dẫn và file nội bộ
 
@@ -87,6 +169,8 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - Kho mở cam kết (`<run_id>/ballot_salts_SECRET_LOCAL_ONLY.enc`) và bản ghi khóa của nó (`keys/<run_id>.dek.json`) không
   bao giờ bị ghi đè. `manifest.json` chỉ ghi SHA-256 của kho. Sao lưu hai file này ở hai nơi khác nhau.
   `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
+- `results_dir` cũng cần hard link; nếu không, run dừng **sau khi huấn luyện**. Chi tiết và giới hạn:
+  [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
 - Nhật ký mở kho, đổi khóa và hủy nằm trong `BALLOT_SECRETS_DIR/custodian_log/`.
 - Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
 - Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.
@@ -102,13 +186,15 @@ trường ngoài danh sách; nhãn của nó nằm trong `manifest.json` và `ex
 phiếu thật.
 
 - Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
-  số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.
+  số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó, kèm `--csv` hoặc
+  `--synthetic-debug-console`.
 - `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
-- Màn hình của `predict.py` có nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu, không nêu ô nào. Với 0 hoặc 5 ô
-  có dấu thì con số đã cho biết hết. Ô nào có dấu chỉ xem được trong file `--csv` và ảnh `--annotate`. Không chuyển màn hình vào file dùng chung.
-  **Giới hạn (quyết định PM 2026-12-23 22:14):** khi chạy cả thư mục, các dòng này có thể nằm lại trong nhật ký terminal. Chỉ
-  chấp nhận cho đánh giá kỹ thuật trên dữ liệu giả lập. Trước khi chạy trên bất kỳ dữ liệu thật nào, bắt buộc xem xét lại và
-  đổi sang chỉ in tổng số, chi tiết chỉ xuất qua `--csv`; việc này không thay cho xác nhận pháp lý của PD-05.
+- Màn hình của `predict.py` chỉ có số ảnh đã xử lý, số ảnh không đọc được, các trạng thái cố định `PENDING_REVIEW` và
+  `LEGAL_UNRESOLVED`, nhãn đánh giá, chỗ xem chi tiết và tên ngẫu nhiên của ảnh đánh dấu. Không có nhãn, độ tin cậy,
+  lý do, số ô có dấu hay tổng theo nhãn. Chi tiết từng phiếu nằm trong file `--csv` và ảnh `--annotate`.
+  `--synthetic-debug-console` in nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu (không nêu ô nào; với 0 hoặc
+  5 ô thì con số đã cho biết hết); các dòng này có thể nằm lại trong nhật ký terminal. Cờ này chỉ chạy khi
+  `data.origin` đúng là `SYNTHETIC_RESEARCH_ONLY`. Trước khi dùng dữ liệu thật vẫn cần xác nhận pháp lý của PD-05.
 - Chỉ chia sẻ kết quả qua bước xuất. Lệnh tạo thư mục mới, chỉ có `fabric_batch.json` và `export_manifest.json`:
 
 ```bash

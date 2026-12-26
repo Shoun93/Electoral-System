@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CHƯA KIỂM THỬ. Triển khai chaincode ballot lên kênh electionchannel của mạng Fabric 3 tổ chức.
+# NOT RUN. CHƯA KIỂM THỬ. Cách cũ (peer đóng gói mã Go, --lang golang); dạng CCaaS: deploy_ccaas.sh. Triển khai chaincode ballot lên kênh electionchannel của mạng Fabric 3 tổ chức.
 # Yêu cầu: Docker, fabric-samples (có bin/ và config/), mạng đã lên với 3 tổ chức và kênh đã tạo.
 # Tên đường dẫn theo cấu trúc organizations/ của fabric-samples/test-network; hãy đối chiếu với phiên bản bạn dùng.
 set -euo pipefail

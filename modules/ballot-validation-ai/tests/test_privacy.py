@@ -78,7 +78,8 @@ class FakeRunCase(PipelineCase):
         shutil.rmtree(self.raw)
         os.makedirs(self.raw)
         self.use_order(range(N_TRAIN + N_TEST))
-        self.stubs.update(train_baselines=lambda F, y: {}, oof_c45=self.fake_oof, train_c45=self.fake_train)
+        self.stubs.update(train_baselines=lambda F, y: {}, oof_c45=self.fake_oof, train_c45=self.fake_train,
+                          train_cnn=self.fake_cnn)
         self.cfg["hashchain"] = {"difficulty": 1}
 
     def use_order(self, order):
@@ -101,7 +102,12 @@ class FakeRunCase(PipelineCase):
         self.test_rows = np.flatnonzero(order >= N_TRAIN)
 
     @staticmethod
-    def fake_oof(H, y, groups, hp):
+    def fake_cnn(*args, cfg=None, **kwargs):
+        with open(cfg["history_path"], "w", encoding="utf-8") as f:      # như train_cnn thật
+            json.dump({"evaluation_label": privacy.EVALUATION_LABEL}, f)
+
+    @staticmethod
+    def fake_oof(H, y, groups, hp, seed=42, splits=None):
         return FakeModel().predict_proba(H), FakeModel().leaf_size(H)
 
     @staticmethod
@@ -148,7 +154,7 @@ class FakeRunCase(PipelineCase):
 class TestRunOutputs(FakeRunCase):
     def test_t_sec_02_t_priv_02_t_priv_08_independent_orders(self):
         runs = []
-        for _ in range(2):
+        for _ in range(3):          # lượt đầu chỉ để nạp import muộn: torch gọi uuid4 lúc import, lấy byte của nguồn có hạt giống
             rng = random.Random(20261223)
             with mock.patch("os.urandom", side_effect=rng.randbytes) as salts, \
                     mock.patch("random._urandom", side_effect=rng.randbytes) as orders:
@@ -156,11 +162,11 @@ class TestRunOutputs(FakeRunCase):
                 self.assertGreaterEqual(salts.call_count, 2 * N_TEST)
                 self.assertGreaterEqual(orders.call_count, N_TEST)
             runs.append((self.positions(), [r["conf_c45"] for r in read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))]))
-            for folder in (self.results, self.secrets):                 # lần hai có cùng run_id
+            for folder in (self.results, self.secrets):                 # các lượt có cùng run_id
                 os.rename(folder, f"{folder}-{len(runs)}")
-        self.assertEqual(runs[0], runs[1])                              # cùng hạt giống của test thì cùng kết quả
-        self.run_dir = self.run_dir.replace(self.results, self.results + "-2", 1)
-        files = runs[1][0]
+        self.assertEqual(runs[1], runs[2])                              # cùng hạt giống của test thì cùng kết quả
+        self.run_dir = self.run_dir.replace(self.results, self.results + "-3", 1)
+        files = runs[2][0]
         self.assertEqual({len(p) for p in files.values()}, {N_TEST})
         train_rows = read_rows(os.path.join(self.run_dir, "oof_predictions.csv"))
         self.assertGreaterEqual(len(train_rows), 200)
@@ -354,7 +360,7 @@ class TestExport(FakeRunCase):
         for name, change in (("trường lạ", {"pseudo_id": "ab" * 16}), ("sai thứ tự", {"refs": self.batch["refs"][::-1]})):
             with self.subTest(name):
                 rewrite(json.dumps(dict(self.batch, **change)), relock=True)
-                self.assert_not_exported(ValueError)
+                self.assert_not_exported()
         rewrite(good, relock=True)
         with self.subTest("nguồn dữ liệu không phải giả lập"), open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(dict(json.loads(manifest), data_origin="REAL_ELECTION"), f)
@@ -370,6 +376,67 @@ class TestExport(FakeRunCase):
             privacy.export_shareable(self.run_dir, out)
         with self.subTest("đích trong git"), self.assertRaises(privacy.sec.SecretPathError):
             privacy.export_shareable(self.run_dir, os.path.join(os.path.dirname(os.path.abspath(__file__)), "export"))
+
+
+    def put_batch(self, **change):
+        """Ghi lại fabric_batch.json và khóa lại trong manifest, để chỉ còn luật đang thử chặn được."""
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        os.chmod(path, 0o600)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(self.batch, **change), f)
+        manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+        with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f)
+
+    def test_bad_batch_error_repeats_nothing(self):
+        def refused():
+            with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                self.export()
+            self.assertIsNone(caught.exception.__context__)            # ValueError cũ giữ nguyên giá trị
+            self.assertIsNone(caught.exception.__cause__)
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assert_not_exported()
+        for name, change in (("tên trường lạ", {"SECRET_ten": 1}), ("count", {"count": "SECRET"}),
+                             ("version", {"schema_version": "SECRET"}), ("root", {"expected_root_local_only": "SECRET"})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                refused()
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        manifest = read_json(self.run_dir, "manifest.json")
+        for name, data in (("không phải JSON", b"SECRET"), ("không phải UTF-8", b'"\xff SECRET"')):
+            with self.subTest(name):
+                with open(path, "wb") as f:
+                    f.write(data)
+                manifest["artifacts"]["fabric_batch.json"] = predict.mf.file_sha256(path)
+                with open(os.path.join(self.run_dir, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump(manifest, f)
+                refused()
+
+    def test_run_without_batch_file_is_not_exported(self):
+        os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
+        self.assert_not_exported()
+
+    def test_batch_with_a_file_map_is_not_exported(self):
+        for name, change in (("khóa định danh", {"name": "x"}), ("khóa là tên ảnh", {"PHIEU_RIENG_1.PNG": 1})):
+            with self.subTest(name):
+                self.put_batch(**change)
+                with self.assertRaises(privacy.UnlinkabilityViolationError) as caught:
+                    self.export()
+                self.assertNotIn("PHIEU_RIENG", str(caught.exception))
+                self.assert_not_exported(privacy.UnlinkabilityViolationError)
+
+    def test_batch_and_set_ids_are_plain_tokens(self):
+        for field in ("batch_id", "set_id"):
+            for value in ("a/b", "a\\b", "a b", "a.b", "PHIEU_RIENG.png", "a\n", "lô", "a" * 129):
+                with self.subTest(field, value=value):
+                    self.put_batch(**{field: value})
+                    with self.assertRaises(privacy.PrivacyPolicyError) as caught:
+                        self.export()
+                    self.assertNotIn(value, str(caught.exception))
+                    self.assert_not_exported()
+        self.put_batch(batch_id="a" * 128, set_id="A_z-0")
+        self.assertTrue(os.path.isdir(self.export()))
 
 
 class TestInventory(FakeRunCase):
@@ -418,7 +485,7 @@ class TestInventory(FakeRunCase):
 
 class TestPredictPrivacy(PredictCase):
     def test_t_sec_04_t_priv_05_no_source_name_in_csv_console_or_image_names(self):
-        printed = self.run_cli(self.raw, "--csv", self.csv, "--annotate")
+        printed = self.run_cli(self.raw, "--csv", self.csv, "--annotate", "--synthetic-debug-console")
         rows = read_rows(self.csv)
         images = sorted(os.listdir(self.annotated))
         self.assertEqual((len(rows), len(images)), (40, 40))
@@ -436,13 +503,13 @@ class TestPredictPrivacy(PredictCase):
 
     def test_t_xa_13_marked_boxes_are_not_printed(self):
         """Ô được đánh dấu là nội dung phiếu: chỉ nằm trong CSV và ảnh đánh dấu (LOCAL_SECRET), không ra màn hình."""
-        printed = self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+        printed = self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv, "--synthetic-debug-console")
         self.assertIn("Phát hiện dấu trong 1 ô.", printed)
         for leak in ("đại biểu", "[0]", "0.9"):
             self.assertNotIn(leak, printed)
         self.assertEqual([r["marked_boxes"] for r in read_rows(self.csv)], ["[0]"])
         with mock.patch("builtins.input", side_effect=[os.path.join(self.raw, "0.png"), ""]):
-            self.assertNotIn("đại biểu", self.run_cli())
+            self.assertNotIn("đại biểu", self.run_cli("--synthetic-debug-console"))
         for label in main.CFG["labels"]:
             self.assertNotIn("đại biểu", predict.explain(label, [0, 1, 2, 3], 1.0, 1.0))
 
@@ -462,8 +529,8 @@ class TestPredictPrivacy(PredictCase):
 
     def test_t_xa_13_console_is_the_same_for_other_boxes(self):
         image = os.path.join(self.raw, "0.png")
-        for name, argv, typed in (("file", [image], ()), ("folder", [self.raw], ()), ("annotate", [image, "--annotate"], ()),
-                                  ("interactive", [], (image,))):
+        for name, argv, typed in (("file", [image, "--synthetic-debug-console"], ()), ("folder", [self.raw, "--synthetic-debug-console"], ()),
+                                  ("annotate", [image, "--annotate", "--synthetic-debug-console"], ()), ("interactive", ["--synthetic-debug-console"], (image,))):
             for label in range(5):
                 for left, right in (([.91, .02, .83, .04, .05], [.02, .91, .04, .83, .05]),
                                     ([.91, .82, .83, .84, .05], [.05, .82, .83, .84, .91])):
@@ -471,15 +538,66 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
+    def quiet(self, processed, unreadable=0, names=0, interactive=False):
+        """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
+        hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
+        source = "" if interactive else "file --csv, hoặc "
+        return (f"\n  Số ảnh đã xử lý      : {processed}\n  Số ảnh không đọc được: {unreadable}\n" + hint
+                + "  Ảnh đánh dấu         : ANH\n" * names
+                + "  Nghiệp vụ            : PENDING_REVIEW  |  pháp lý: LEGAL_UNRESOLVED\n"
+                + f"  Phạm vi              : {privacy.EVALUATION_LABEL}\n"
+                + f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console\n")
+
+    def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
+        image = os.path.join(self.raw, "0.png")
+        prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
+        cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
+                 ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
+                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
+        for label in range(5):
+            for n in (0, 1, 3, 5):
+                for name, argv, typed, expected in cases:
+                    with self.subTest(name, label=label, marks=n):
+                        self.assertEqual(self.console([.99] * n + [.01] * (5 - n), label, *argv, typed=typed), expected)
+
+    def test_console_without_flag_counts_unreadable_images(self):
+        bad = os.path.join(self.raw, "bad.png")
+        with open(bad, "w") as f:
+            f.write("x")
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+
+    def test_csv_without_an_input_is_refused_before_loading(self):
+        with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:
+            self.run_cli("--csv", self.csv)
+        self.assertIn("--csv", caught.exception.code)
+        self.load_models.assert_not_called()
+        self.assertFalse(os.path.exists(self.csv))
+
+    def test_abbreviated_options_are_refused(self):
+        for option in ("--synth", "--s", "--annot"):
+            err = io.StringIO()
+            with self.subTest(option), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                self.run_cli(os.path.join(self.raw, "0.png"), option)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(option, err.getvalue())
+
+    def test_debug_console_needs_the_synthetic_origin(self):
+        for origin in (None, "REAL_ELECTION", "synthetic_research_only", "SYNTHETIC_RESEARCH_ONLY "):
+            with self.subTest(origin=origin), self.assertRaises(SystemExit) as caught:
+                self.run_cli(self.raw, "--synthetic-debug-console", origin=origin)
+            self.assertIsInstance(caught.exception.code, str)
+            self.load_models.assert_not_called()
+
     def test_folder_is_processed_in_random_order(self):
         """Nếu không, thời điểm tạo ảnh đánh dấu và thứ tự dòng CSV đều lộ thứ tự tên file."""
         orders = []
         for _ in range(2):
             with mock.patch.object(predict, "predict_one", return_value={"error": "x"}) as one:
-                self.run_cli(self.raw)
+                self.run_cli(self.raw, "--synthetic-debug-console")
             orders.append([c.args[0] for c in one.call_args_list])
             with mock.patch.object(predict, "predict_one", side_effect=[{"error": str(i)} for i in range(40)]):
-                shown = [line.split()[-1] for line in self.run_cli(self.raw).splitlines() if "LỖI" in line]
+                shown = [line.split()[-1] for line in self.run_cli(self.raw, "--synthetic-debug-console").splitlines() if "LỖI" in line]
             self.assertEqual(sorted(shown, key=int), [str(i) for i in range(40)])
             self.assertNotEqual(shown, sorted(shown, key=int))         # thứ tự in khác cả thứ tự đọc file
         self.assertEqual(sorted(orders[0]), sorted(orders[1]))
@@ -496,7 +614,7 @@ class TestPredictPrivacy(PredictCase):
             saved = os.dup(2)
             os.dup2(err.fileno(), 2)
             try:
-                printed = self.run_cli(bad) + self.run_cli(broken)
+                printed = self.run_cli(bad, "--synthetic-debug-console") + self.run_cli(broken, "--synthetic-debug-console")
             finally:
                 os.dup2(saved, 2)
                 os.close(saved)
@@ -508,7 +626,8 @@ class TestPredictPrivacy(PredictCase):
         out = io.StringIO()
         with mock.patch("sys.argv", ["predict.py", "-h"]), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             predict.main()
-        self.assertEqual(set(re.findall(r"--[a-z]+", out.getvalue())), {"--help", "--layout", "--csv", "--annotate"})
+        self.assertEqual(set(re.findall(r"--[a-z][a-z-]*", out.getvalue())),
+                         {"--help", "--layout", "--csv", "--annotate", "--synthetic-debug-console"})
 
     def test_undeclared_or_real_data_refused(self):
         for origin in (None, "REAL_ELECTION"):

@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 import yaml
+from test_h10_seed_and_context import _excluded
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 MODULE = "modules/ballot-validation-ai"
@@ -150,6 +151,51 @@ class TestSupplyChain(unittest.TestCase):
                 with open(os.path.join(root, path), "w", encoding="utf-8") as stream:
                     stream.write(text)
                 self.assertNotEqual(violations(root), [])
+
+
+class TestRootImage(unittest.TestCase):
+    """Image gốc: chỉ đọc Dockerfile và .dockerignore. Image CHƯA từng được build."""
+
+    def setUp(self):
+        self.final = re.split(r"(?im)^FROM\s.*$", _read(REPO, "Dockerfile"))
+        self.patterns = [line.strip() for line in _read(REPO, ".dockerignore").splitlines()
+                         if line.strip() and not line.startswith("#")]
+
+    def test_models_archives_keys_and_tests_are_not_in_the_context(self):
+        paths = [f"{MODULE}/{name}" for name in ("a.pt", "a.pth", "a.joblib", "a.npz", "a.tar.gz", "a.zip", "src/a.der",
+                                                 "keystore/a", "msp/a", "wallets/a", "tests/test_x.py")]
+        paths += ["a.pt"]
+        self.assertEqual([p for p in paths if not _excluded(p, self.patterns)], [])
+
+    def test_final_stage_copies_only_runtime_files_and_the_context_keeps_them(self):
+        self.assertEqual(len(self.final), 3, "expected two stages")
+        copies = [line.split()[1:] for line in self.final[-1].splitlines() if line.startswith("COPY ")]
+        sources = [s for words in copies for s in words[:-1] if not s.startswith(("--", "/"))]
+        self.assertEqual(sorted(sources), ["dataset", *(f"{MODULE}/{n}" for n in
+                                                        ("configs", "main.py", "predict.py", "src"))])
+        needed = [f"{MODULE}/requirements.lock"]
+        for source in sources:
+            path = os.path.join(REPO, source)
+            files = [path] if os.path.isfile(path) else glob.glob(os.path.join(path, "**", "*"), recursive=True)
+            needed += [os.path.relpath(f, REPO).replace(os.sep, "/") for f in files
+                       if os.path.isfile(f) and "__pycache__" not in f]
+        self.assertIn("dataset/generate_dataset.py", needed)
+        self.assertEqual([p for p in needed if _excluded(p, self.patterns)], [])
+
+    def test_layout_and_private_data_folder(self):
+        final = self.final[-1]
+        self.assertIn(f"\nWORKDIR /app/{MODULE}\n", final)
+        self.assertIn("\nCOPY dataset /app/dataset\n", final)
+        self.assertIn("\nCOPY --from=build /opt/venv /opt/venv\n", final)
+        self.assertIn("\nENV PATH=/opt/venv/bin:$PATH\n", final)
+        self.assertIn(" fonts-dejavu-core ", final)
+        config = yaml.safe_load(_read(REPO, f"{MODULE}/configs/config.yaml"))
+        results = os.path.normpath(f"/app/{MODULE}/{config['results_dir']}")
+        processed = os.path.dirname(os.path.normpath(f"/app/{MODULE}/{config['data']['processed_npz']}"))
+        made = re.search(r"(?m)^RUN install -d -o 10001 -g 10001 -m 0700 (.+)$", final)
+        self.assertIsNotNone(made, "the data folders are not prepared")
+        self.assertEqual(set(made.group(1).split()),
+                         {"/electoral-local", "/electoral-local/secrets", results, processed})
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from sklearn.metrics import accuracy_score, classification_report, confusion_mat
 
 from config import CFG
 
-VALID_IDX = 0   # vị trí của "valid" trong CFG["labels"]
+VALID_IDX = CFG["labels"].index("valid")   # vị trí của "valid" trong CFG["labels"]
 
 
 def summarize(name, y_true, y_pred):
@@ -45,6 +45,31 @@ def clopper_pearson_upper(k, n, conf=0.95):
 
 def _ratio(num, den):
     return None if den <= 0 else num / den
+
+
+def blank_report(y, pred, pending, invalid_labels):
+    """D-18 (1A): phiếu có nhãn kỹ thuật blank được đếm riêng, không nằm trong tập INVALID."""
+    blank = CFG["labels"].index("blank")
+    rows = np.asarray(y) == blank
+    pred, pend = np.asarray(pred), np.asarray(pending, dtype=bool)
+    auto = rows & ~pend
+    counts = {"pending": rows & pend, "auto_blank": auto & (pred == blank), "auto_valid": auto & (pred == VALID_IDX),
+              "auto_other": auto & (pred != blank) & (pred != VALID_IDX)}
+    counts = {name: int(mask.sum()) for name, mask in counts.items()}
+    n = int(rows.sum())
+    return {"technical_label": "blank", "part_of_invalid_set": blank in {int(i) for i in invalid_labels}, "n": n,
+            **{f"n_{name}": k for name, k in counts.items()},
+            **{f"rate_{name}": None if not n else round(k / n, 4) for name, k in counts.items()}}
+
+
+def mark_box_report(truth, p_marks, threshold=0.5):
+    """D-18 (6A): CNN dấu chỉ báo ở mức ô "có dấu"; không quy đổi ra 5 nhãn."""
+    truth, marked = np.asarray(truth).astype(bool), np.asarray(p_marks) > threshold
+    hit = int((truth & marked).sum())
+    rounded = lambda v: None if v is None else round(float(v), 4)
+    return {"level": "box", "threshold": threshold, "n_boxes": int(truth.size),
+            "accuracy": rounded((truth == marked).mean()), "precision": rounded(_ratio(hit, int(marked.sum()))),
+            "recall": rounded(_ratio(hit, int(truth.sum())))}
 
 
 def invalid_to_valid_report(y, pred, pending, invalid_labels=None, labels=None):

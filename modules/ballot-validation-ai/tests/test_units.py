@@ -1,4 +1,6 @@
 """Kiểm thử đơn vị (không cần dữ liệu lớn). Chạy:  python -m unittest discover -s tests -v"""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -421,6 +423,43 @@ class TestRegressions(unittest.TestCase):
                 cv2.imwrite(img, np.eye(60, dtype=np.uint8) * 255)
                 second = preprocess.load_dataset()
                 self.assertFalse(np.array_equal(first["X"], second["X"]))
+
+
+class TestMonitorInput(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def run_monitor(self, train, prod):
+        from monitor import monitor
+        paths = [os.path.join(self.dir, n) for n in ("train.csv", "prod.csv")]
+        for path, text in zip(paths, (train, prod)):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return monitor(*paths)
+
+    def test_column_order_and_label_column_are_free(self):
+        self.assertEqual(self.run_monitor("a,b,label\n1,5,x\n2,6,y\n", "b,a\n5,1\n6,2\n"), {})
+
+    def test_bad_input_names_the_column_and_no_value(self):
+        good = "a,b\n1,2\n3,4\n"
+        for name, bad, column in (("thiếu cột", "a\n777\n", "b"), ("thừa cột", "a,b,c_extra\n777,2,3\n", "c_extra"),
+                                  ("chữ", "a,b\n1,SECRET777\n", "b"), ("trống", "a,b\n777,\n", "b"),
+                                  ("vô cực", "a,b\ninf,777\n", "a"), ("bool", "a,b\n777,True\n", "b")):
+            for train, prod in ((good, bad), (bad, good)):
+                with self.subTest(name), self.assertRaises(ValueError) as caught:
+                    self.run_monitor(train, prod)
+                self.assertRegex(str(caught.exception), rf"\b{column}\b")
+                self.assertNotIn("777", str(caught.exception))
+
+    def test_no_row_or_no_feature_is_refused(self):
+        good = "a\n1\n"
+        for bad in ("a\n", "label\nx\n"):
+            for train, prod in ((good, bad), (bad, good), (bad, bad)):
+                with self.subTest(train=train, prod=prod), self.assertRaisesRegex(ValueError, "dữ liệu"):
+                    self.run_monitor(train, prod)
 
 
 if __name__ == "__main__":

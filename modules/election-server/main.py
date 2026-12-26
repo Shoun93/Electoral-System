@@ -29,7 +29,33 @@ from pydantic import BaseModel, Field
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "ballot-validation-ai" / "src"))
-from hashchain import Block              # noqa: E402  (khối của chuỗi khối trong dự án)
+try:
+    from hashchain import Block          # noqa: E402  (khối của chuỗi khối trong dự án)
+except ModuleNotFoundError:              # hashchain mới trên main import cryptography qua secrets_store
+    class Block:                         # tương thích định dạng Block của hashchain.py
+        def __init__(self, index, data, prev_hash, difficulty, timestamp=None, nonce=0, hash_=None):
+            self.index, self.data, self.prev_hash, self.difficulty = index, data, prev_hash, difficulty
+            self.timestamp = time.time() if timestamp is None else timestamp
+            self.nonce = nonce
+            self.hash = hash_ if hash_ is not None else self.mine()
+
+        def compute_hash(self):
+            payload = json.dumps({"index": self.index, "timestamp": self.timestamp, "data": self.data,
+                                  "prev_hash": self.prev_hash, "nonce": self.nonce},
+                                 sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
+            return hashlib.sha256(payload).hexdigest()
+
+        def mine(self):
+            while True:
+                h = self.compute_hash()
+                if h.startswith("0" * self.difficulty):
+                    return h
+                self.nonce += 1
+
+        def to_dict(self):
+            return {"index": self.index, "timestamp": self.timestamp, "data": self.data,
+                    "prev_hash": self.prev_hash, "nonce": self.nonce, "difficulty": self.difficulty,
+                    "hash": self.hash}
 from merkle import root as merkle_root   # noqa: E402
 try:                                     # phần quét giấy cần opencv-python-headless và numpy
     import scan

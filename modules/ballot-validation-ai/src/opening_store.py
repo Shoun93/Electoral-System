@@ -30,7 +30,7 @@ import re
 from cryptography.exceptions import InvalidSignature
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -93,11 +93,20 @@ def _public_id(public_key):
     return sec.key_fingerprint(public_key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo))
 
 
+def _require_rsa(key, kind):
+    if not isinstance(key, kind) or key.key_size < 2048:
+        raise sec.SecretKeyError("Khóa bọc phải là khóa RSA từ 2048 bit.")
+
+
 def public_wrap(public_key):
+    """Nên dùng khóa từ 3072 bit."""
+    _require_rsa(public_key, rsa.RSAPublicKey)
     return lambda dek: (_public_id(public_key), public_key.encrypt(dek, OAEP))
 
 
 def private_unwrap(private_key):
+    """Nên dùng khóa từ 3072 bit."""
+    _require_rsa(private_key, rsa.RSAPrivateKey)
     return lambda kek_id, wrapped: (private_key.decrypt(wrapped, OAEP)
                                     if kek_id == _public_id(private_key.public_key()) else None)
 
@@ -157,7 +166,14 @@ def write_store(entries, run_id, secrets_dir):
     if os.path.lexists(data_path):                       # trước khi tạo bản ghi khóa, để không sót khóa thừa
         raise FileExistsError(data_path)
     sec._atomic_write_restricted(record_path, _key_record(run_id, dek, wrap))
-    sec._atomic_write_restricted(data_path, token)
+    try:
+        sec._atomic_write_restricted(data_path, token)
+    except BaseException:
+        # Lỗi có thể đến sau khi file dữ liệu đã nằm đúng chỗ: khi đó đây là khóa duy nhất mở được nó.
+        if not os.path.lexists(data_path):
+            with contextlib.suppress(OSError):           # lỗi đầu tiên mới là lỗi cần báo
+                os.unlink(record_path)                   # chỉ tới đây khi chính lần gọi này đã tạo bản ghi
+        raise
     return hashlib.sha256(token).hexdigest()
 
 
@@ -298,32 +314,38 @@ class OpeningStore:
     def _entries(self):
         """{commitment tính lại: entry}."""
         entries = read_store(self.data_path, self.record_path, self.run_id, self.unwrap)
-        return {cm.commit_hash(bytes.fromhex(e["salt"]), e["pseudo_id"], e["pred"], float(e["conf"]),
-                               e["image_sha256"]): e for e in entries}
+        by_commit = {cm.commit_hash(bytes.fromhex(e["salt"]), e["pseudo_id"], e["pred"], float(e["conf"]),
+                                    e["image_sha256"]): e for e in entries}
+        if len(by_commit) != len(entries):
+            raise OpeningStoreError("hai entry có cùng commitment")
+        return by_commit
 
     def _check(self, ledger_commits):
         commits = sorted(self._entries())
         chain_path = os.path.join(self.run_dir, "hashchain.json")
         with open(os.path.join(self.run_dir, "fabric_batch.json"), encoding="utf-8") as f:
             batch = json.load(f)
-        chain = HashChain.load(chain_path)
+        chain = HashChain.load(chain_path, check=False)        # CHAIN_VERIFY phải báo được chuỗi hỏng
         in_chain = [b.data["commit"] for b in chain.blocks if b.data.get("type") == "ballot_commitment"]
         root = merkle.root(commits)
-        root_ok = batch["batch_id"].endswith("-" + root[:16]) and batch.get("expected_root_local_only", root) == root
+        root_ok = batch["batch_id"].endswith("-" + root[:16]) and batch.get("expected_root_local_only") == root
+        ledger = collections.Counter(ledger_commits)
+        repeated = {c for c, n in ledger.items() if n > 1}
         checks = {
             "STORE_DIGEST": file_sha256(self.data_path) == self.manifest.get("opening_store_sha256"),
             "CHAIN_DIGEST": file_sha256(chain_path) == self.manifest["artifacts"].get("hashchain.json"),
             "CHAIN_VERIFY": chain.verify(),
             "CHAIN_COMMITMENTS": _difference(in_chain, commits),
             "MERKLE_ROOT": root_ok,
-            "BATCH_REFS": _difference(batch["refs"], commits),
-            "LEDGER": sorted(set(commits) - set(ledger_commits)),
+            "BATCH_REFS": _difference(batch["refs"], commits) or batch["refs"] == commits,   # False: sai thứ tự
+            "LEDGER": sorted((set(commits) - set(ledger)) | repeated),           # sổ cái được có phiếu của lô khác
         }
         checks = {code: {"ok": result, "mismatches": int(not result), "commitments": []} if isinstance(result, bool)
                   else {"ok": not result, "mismatches": len(result), "commitments": result}
                   for code, result in checks.items()}
         return {"run_id": self.run_id, "ok": all(c["ok"] for c in checks.values()), "checks": checks,
-                "counts": {"entries": len(commits), "batch_refs": len(batch["refs"]), "chain": len(in_chain)}}
+                "counts": {"entries": len(commits), "batch_refs": len(batch["refs"]), "chain": len(in_chain),
+                           "ledger_other": len(set(ledger) - set(commits))}}
 
     def verify(self, ledger_commits, *, reason_code, case_ref, verifiers):
         """Đối chiếu toàn bộ. Báo cáo chỉ có số đếm, đúng/sai và commitment.
@@ -340,9 +362,11 @@ class OpeningStore:
         """Mở một phiếu theo commitment: chỉ trả pred và conf, sau khi đã ghi nhật ký."""
         request = self._authorise(reason_code, case_ref, verifiers)
         with self._reading():
-            entries = self._entries()
-        if file_sha256(self.data_path) != self.manifest.get("opening_store_sha256"):
+            digest = file_sha256(self.data_path)
+        if digest != self.manifest.get("opening_store_sha256"):
             self._refuse("STORE_DIGEST")
+        with self._reading():
+            entries = self._entries()
         entry = entries.get(commit) if isinstance(commit, str) else None
         if entry is None:
             self._refuse("COMMITMENT_NOT_IN_STORE")
@@ -369,6 +393,7 @@ class OpeningStore:
             dek = _read_dek(self.record_path, self.run_id, self.unwrap or fernet_unwrap(sec.require_env_key()))
         record = _key_record(self.run_id, dek, wrap)
         digest = hashlib.sha256(record).hexdigest()
+        sec.ensure_private_dir(os.path.dirname(new_record_path))      # từ chối trước khi ký và ghi biên bản
         statement = {"event": "KEY_REWRAPPED", "run_id": self.run_id, "time": _now().isoformat(),
                      "old_key_record_sha256": file_sha256(self.record_path), "new_key_record_sha256": digest, **request}
         log_event(self.log_dir, dict(statement, signatures={

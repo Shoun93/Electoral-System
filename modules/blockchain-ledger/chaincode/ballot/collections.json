@@ -6,6 +6,7 @@
     "maxPeerCount": 3,
     "blockToLive": 0,
     "memberOnlyRead": true,
-    "memberOnlyWrite": true
+    "memberOnlyWrite": true,
+    "endorsementPolicy": {"signaturePolicy": "AND('Org2MSP.peer','Org3MSP.peer')"}
   }
 ]

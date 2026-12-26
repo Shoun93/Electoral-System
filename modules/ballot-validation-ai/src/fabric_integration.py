@@ -16,11 +16,16 @@ Khớp trực tiếp với modules/blockchain-ledger/chaincode/ballot/main.go:
 """
 import base64
 import json
+import secrets
 
 import commitment as cm
 import merkle
 
 INTEGRATION_SCHEMA_VERSION = 1   # số nguyên JSON, không phải chuỗi "1"
+
+# Bằng maxSetRefsSyntheticTest và setIDPattern trong main.go; giới hạn là giá trị thử tổng hợp, chưa đo.
+MAX_SET_REFS_SYNTHETIC_TEST = 100
+SET_ID_PATTERN = r"^set_[0-9a-f]{32}$"
 
 # Danh sách trường đóng của fabric_batch.json (docs/contracts/fabric_batch.schema.json).
 REQUIRED_BATCH_FIELDS = frozenset({"schema_version", "batch_id", "set_id", "refs", "count"})
@@ -109,6 +114,27 @@ def build_fabric_batch(commits, batch_prefix="observed-test", set_prefix="set-")
         "refs": ordered,
         "count": len(ordered),
         "expected_root_local_only": expected_root,
+    }
+
+
+def plan_registration(batch):
+    """Chia các ref của một `fabric_batch.json` thành ít tập nhất mà sổ cái nhận, mỗi tập một ID ngẫu nhiên mới.
+
+    Trả về {"local_set_id": set_id trong file, "sets": [kết quả build_register_expected_ballots_args, ...]}.
+    Hàm không ghi, log, in hay xuất gì. Người gọi giữ danh sách nối ID cục bộ với các ID trên sổ cái; nơi lưu
+    chưa được quyết định (D-13.3), và danh sách này không bao giờ được đưa vào file có thể chia sẻ.
+    Chưa chia lô tối đa 20 ref, vì CommitBatch còn bị tắt cho đến B03.
+    Khóa một tập cần gốc của đúng các ref trong tập đó; `expected_root_local_only` tính trên cả file nên chỉ khớp khi có một tập.
+    """
+    verify_batch_parity(batch)
+    refs = batch["refs"]
+    n = -(-len(refs) // MAX_SET_REFS_SYNTHETIC_TEST)
+    # Phần liền nhau của danh sách đã sắp, cỡ lệch nhau tối đa một: không lộ thứ tự đầu vào.
+    cuts = [len(refs) * i // n for i in range(n + 1)]
+    return {
+        "local_set_id": batch["set_id"],
+        "sets": [build_register_expected_ballots_args(f"set_{secrets.token_hex(16)}", refs[start:end])
+                 for start, end in zip(cuts, cuts[1:])],
     }
 
 

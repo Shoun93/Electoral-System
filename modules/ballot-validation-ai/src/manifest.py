@@ -18,6 +18,7 @@ import secrets
 import subprocess
 import sys
 
+import secrets_store as sec
 from config import CFG, MODULE_DIR
 
 
@@ -107,18 +108,36 @@ def read_registry(path):
     return entries
 
 
-def append_registry(path, entries, entry):
-    """Thêm một mục vào entries (kết quả của read_registry) rồi ghi nguyên tử.
+@contextlib.contextmanager
+def _folder_lock(folder):
+    """Khóa tư vấn flock trên chính thư mục (không tạo file mới). Ngoài POSIX thì không khóa."""
+    if os.name != "posix":
+        yield
+        return
+    import fcntl
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
-    Giới hạn: mỗi lúc chỉ một run. Hai run song song có thể làm mất một mục. Run mất mục Test của chính nó
-    bị từ chối trước khi ghi manifest. Nếu mất một mục mà một manifest đã neo thì mọi run sau đều bị từ chối,
-    và chỉ bản sao file sổ từ trước lúc mất mới khôi phục được: không dựng lại được mục từ run_id."""
-    entries.append(dict(entry, prev_sha256=_entries_sha256(entries)))
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
-    return entries
+
+def append_registry(path, entries, entry):
+    """Ghi nguyên tử entries (kết quả của read_registry) cùng một mục mới, và trả về danh sách mới.
+    entries của người gọi không bị sửa.
+
+    Dưới khóa thư mục, sổ được đọc lại: nếu không còn bằng entries thì RegistryIntegrityError, nên hai người ghi
+    không làm mất mục của nhau mà không báo lỗi. Windows không có khóa: ở đó mỗi lúc chỉ được một run."""
+    new = [*entries, dict(entry, prev_sha256=_entries_sha256(entries))]
+    data = json.dumps(new, ensure_ascii=False, indent=1).encode("utf-8")
+    folder = sec.ensure_private_dir(os.path.dirname(os.path.abspath(path)))
+    with _folder_lock(folder):
+        current = read_registry(path) if os.path.exists(path) else []
+        if _entries_sha256(current) != _entries_sha256(entries):       # so băm: NaN != NaN
+            raise RegistryIntegrityError(f"{os.path.basename(path)}: đã thay đổi kể từ lần đọc")
+        sec._atomic_write_restricted(path, data, overwrite=True)
+    return new
 
 
 METRICS_LOG = "metrics_log.json"
@@ -166,7 +185,7 @@ def check_registry_anchor(results_dir):
     registries = {name: _anchored_entries(results_dir, name) for name in ANCHORED}
     for name, count, digest in marks:
         entries = registries[name]
-        if type(count) is not int or len(entries) < count or _entries_sha256(entries[:count]) != digest:
+        if type(count) is not int or not 0 <= count <= len(entries) or _entries_sha256(entries[:count]) != digest:
             raise RegistryIntegrityError(f"{name}: không khớp mốc neo của một run đã hoàn tất")
 
 
@@ -224,19 +243,12 @@ def lock_artifacts(paths):
 
 def write_manifest(run_dir, manifest):
     """Ghi nguyên tử: run bị giết giữa chừng không để lại manifest.json dở. Không ghi đè file đã có."""
-    path = os.path.join(run_dir, "manifest.json")
-    if os.path.lexists(path):
-        raise FileExistsError(path)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        f.write(json.dumps(manifest, ensure_ascii=False, indent=1))
-    os.replace(path + ".tmp", path)
+    sec._atomic_write_restricted(os.path.join(run_dir, "manifest.json"),
+                                 json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
 def write_latest(results_dir, run_id):
-    tmp = os.path.join(results_dir, "latest_run.txt.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(run_id)
-    os.replace(tmp, os.path.join(results_dir, "latest_run.txt"))
+    sec._atomic_write_restricted(os.path.join(results_dir, "latest_run.txt"), run_id.encode("utf-8"), overwrite=True)
 
 
 def latest_run_dir(results_dir):

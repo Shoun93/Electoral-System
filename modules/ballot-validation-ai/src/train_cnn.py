@@ -1,10 +1,11 @@
 """
 HUẤN LUYỆN CNN (PyTorch).
-Kiến trúc: 3 khối [Conv3×3 → BN → ReLU → MaxPool2] + FC(128) + Dropout(0.3) + FC(5)
+Kiến trúc: 3 khối [Conv3×3 → BN → ReLU → MaxPool2] + FC(128) + LayerNorm + Dropout(0.3) + FC(5)
   224 → 112 → 56 → 28; Flatten 64×28×28 → 128 → 5 lớp.
 Tăng cường dữ liệu CHỈ khi huấn luyện (lưu đồ bước 2): xoay ±3°, dịch ±8 px, làm dày nét.
 Checkpoint lưu theo accuracy trên tập VALIDATION; tập test không tham gia huấn luyện.
 """
+import json
 import math
 import os
 
@@ -15,7 +16,9 @@ import torch.nn.functional as F
 from sklearn.metrics import classification_report
 
 from config import CFG, abspath
-from decision import _require_oof_authorized
+from decision import _require_oof_authorized, _validate_group_folds
+from manifest import write_exclusive
+from privacy import EVALUATION_LABEL
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -30,7 +33,9 @@ class BallotCNN(nn.Module):
 
         self.features = nn.Sequential(block(1, 16), block(16, 32), block(32, 64))
         side = size // 8
-        self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(64 * side * side, 128), nn.ReLU(),
+        # LayerNorm trước ReLU: 50.176 đầu vào đều không âm nên bước Adam đầu đẩy các đơn vị cùng xuống âm và phần
+        # lớn ReLU chết (docs/audit/ballotcnn_stall_2026-12-26.md). Checkpoint BallotCNN cũ không nạp được nữa.
+        self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(64 * side * side, 128), nn.LayerNorm(128), nn.ReLU(),
                                         nn.Dropout(0.3), nn.Linear(128, num_classes))
 
     def forward(self, x):
@@ -69,7 +74,7 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
     save_path = abspath(hp["save_path"])
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
-    best = -1.0
+    best, history = -1.0, []
     for ep in range(1, hp["epochs"] + 1):
         model.train()
         perm = torch.randperm(len(Xt))
@@ -85,14 +90,26 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
             opt.step()
             total += loss.item() * len(idx)
         model.eval()
-        with torch.no_grad():
-            pred = model(Xv.to(DEVICE)).argmax(1).cpu()
+        # Hook chỉ đọc đầu ra ReLU sau lớp 128: đơn vị "chết" là đơn vị bằng 0 với mọi ảnh validation.
+        alive = []
+        hook = model.classifier[3].register_forward_hook(lambda _m, _i, out: alive.append((out > 0).any(0)))
+        try:
+            with torch.no_grad():
+                pred = model(Xv.to(DEVICE)).argmax(1).cpu()
+        finally:
+            hook.remove()
         acc = (pred == yv).float().mean().item()
-        print(f"Epoch {ep:02d} | loss={total / len(Xt):.4f} | val_acc={acc:.4f}")
+        dead = 1 - alive[0].float().mean().item()
+        history.append({"epoch": ep, "train_loss": total / len(Xt), "val_accuracy": acc, "dead_unit_share": dead})
+        print(f"Epoch {ep:02d} | loss={total / len(Xt):.4f} | val_acc={acc:.4f} | dead={dead:.4f}")
         if acc > best:
             best = acc
             torch.save(model.state_dict(), save_path)
 
+    if hp.get("history_path"):
+        write_exclusive(hp["history_path"], json.dumps(
+            {"evaluation_label": EVALUATION_LABEL, "partition_role": "VALIDATION", "units": 128, "epochs": history},
+            ensure_ascii=False, indent=1))
     model.load_state_dict(torch.load(save_path, map_location=DEVICE, weights_only=True))
     print(f"✅ Best val_acc = {best:.4f} → {save_path}")
     model.eval()
@@ -113,7 +130,7 @@ def predict_cnn(model, X, batch_size=64):
 
 def load_cnn(path=None):
     path = abspath(path or CFG["cnn"]["save_path"])
-    model = BallotCNN(len(CFG["labels"])).to(DEVICE)
+    model = BallotCNN(len(CFG["labels"]), size=CFG["preprocess"]["img_size"]).to(DEVICE)
     model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
     model.eval()
     return model
@@ -185,13 +202,12 @@ def oof_mark_probs(C_tr, M_tr, cfg=None, k=5, seed=42, groups=None, strat=None, 
     _require_oof_authorized()
     if groups is None:
         raise ValueError("oof_mark_probs requires groups: an ungrouped split can put one ballot on both sides")
-    from sklearn.model_selection import StratifiedGroupKFold
     hp = dict(CFG["mark_cnn"], **(cfg or {}))
     probs = np.zeros(M_tr.shape, dtype=np.float32)
-    splits = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=seed).split(C_tr, strat, groups)
+    splits = _validate_group_folds(strat, groups, k, seed=seed)
     models = []
-    for tr_i, te_i in splits:
-        m = _fit_mark_cnn(C_tr[tr_i].reshape(-1, *C_tr.shape[2:]), M_tr[tr_i].reshape(-1), hp, seed)
+    for fold, (tr_i, te_i) in enumerate(splits):
+        m = _fit_mark_cnn(C_tr[tr_i].reshape(-1, *C_tr.shape[2:]), M_tr[tr_i].reshape(-1), hp, seed + fold)
         probs[te_i] = predict_marks(m, C_tr[te_i])
         models.append(m)
     return (probs, models) if return_models else probs
