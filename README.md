@@ -89,7 +89,7 @@ Chạy từ gốc repo:
 python dataset/generate_dataset.py --out modules/ballot-validation-ai
 ```
 
-Sinh 2500 ảnh (500 mỗi nhãn), seed 42, ghi vào `modules/ballot-validation-ai/data/`. Để thử nhanh, thêm `--samples-per-class 40` (200 ảnh).
+Sinh 2500 ảnh (500 mỗi nhãn), seed 42, ghi vào `modules/ballot-validation-ai/data/`. Để thử nhanh, thêm `--samples-per-class 40` (200 ảnh). Bộ sinh không ghi đè: nếu một thư mục con của `data/` đã có nội dung thì nó từ chối, hãy chuyển dữ liệu cũ đi hoặc dùng `--out` khác. Muốn ảnh giống từng điểm ảnh phải cùng font, seed, Pillow và numpy (ghi trong `data/metadata/rules.json`); `--font-dir DIR` buộc dùng đúng `DejaVuSerif.ttf` và `DejaVuSerif-Bold.ttf` trong `DIR`.
 
 Kiểm tra: dòng cuối in `VALIDATION: PASS`.
 
@@ -232,9 +232,11 @@ python main.py                              # đang khóa fail-closed; không t�
 |---|---|
 | `valid` | chọn 1–3 đại biểu (quy tắc của bộ sinh) |
 | `blank` | phiếu trắng |
-| `erased` | gạch xóa toàn bộ danh sách |
+| `erased` | gạch xóa ít nhất 4 trong 5 ô |
 | `wrong_mark` | dấu đặt ngoài ô, hoặc ghi thêm tên ngoài danh sách |
 | `multi_mark` | chọn 4–5 đại biểu |
+
+Bộ sinh ở phiên bản 3.0: phiếu bầu và dấu ngoài ô dùng chung độ rộng, độ đậm và hình nét. Dữ liệu và số đo của phiên bản 2.0 không so sánh được với phiên bản này.
 
 Đây là nhãn kỹ thuật của bộ sinh. Số 1 và 3 chưa được phê duyệt làm quy tắc bầu cử (A-008) `[Legal confirmation needed]`.
 

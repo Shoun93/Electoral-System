@@ -14,13 +14,18 @@ Sinh bộ dữ liệu thẻ cử tri GIẢ LẬP (2500 ảnh mặc định) theo
 Cách chạy (từ thư mục gốc repo):
   python dataset/generate_dataset.py                       # 2500 ảnh, seed 42
   python dataset/generate_dataset.py --samples-per-class 100 --seed 7 --out /tmp/test
+  python dataset/generate_dataset.py --font-dir DIR        # dùng đúng DejaVuSerif(-Bold).ttf trong DIR
+
+<out>/data đã có thư mục con chứa nội dung thì bị từ chối trước khi ghi (không ghi đè).
+Muốn ảnh giống từng điểm ảnh phải cùng font, seed, Pillow và numpy (ghi trong metadata/rules.json).
+Phiên bản 3.0: dữ liệu và kết quả đo của phiên bản 2.0 KHÔNG so sánh được với bản này.
 
 Đầu ra (dưới <out>/data/):
   raw/ballot_vXXXXX.png          ảnh phiếu (grayscale 1200×850)
   labels/all.csv                 nhãn + split + metadata
   labels/boxes.json              ROI đã xoay: boxes (5 ô), left_band, extra_zone
   metadata/samples.jsonl         spec hình học từng mẫu (để tái dựng và kiểm tra nhãn)
-  metadata/rules.json            ngưỡng định nghĩa nhãn và thống kê sinh mẫu
+  metadata/rules.json            ngưỡng định nghĩa nhãn, thống kê sinh mẫu, font và phiên bản thư viện
   metadata/feature_policy.json   cột CẤM dùng làm đặc trưng cho model
   metadata/report.txt            thống kê
   metadata/validation.json       kết quả kiểm tra
@@ -41,6 +46,7 @@ import random
 from functools import lru_cache
 
 import numpy as np
+import PIL
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from sklearn.model_selection import GroupShuffleSplit
 
@@ -76,7 +82,7 @@ STRAY_MIN_W = 120.0      # dấu ngoài ô có mực ≥ ngưỡng này → dấ
 SPECK_MAX_W = 30.0       # chấm nhỏ dưới ngưỡng này → bỏ qua
 STRIKE_INK = 0.18        # ô bị gạch nếu mực gạch phủ ≥18% diện tích ô
 STRIKE_COUNT = 4         # ≥4 ô bị gạch → erased
-ORDER_VERSION = "2.0"
+ORDER_VERSION = "3.0"
 
 DIFFS = ["easy", "medium", "hard", "boundary"]
 DIFF_RATIO = [0.20, 0.30, 0.30, 0.20]
@@ -141,11 +147,9 @@ def random_voter():
     }
 
 
-def random_outside_name():
-    name = random_name()
-    while name in CANDIDATE_NAMES:
-        name = random_name()
-    return name
+# Tên ghi thêm lấy tên riêng KHÔNG có trong FIRST_MALE/FIRST_FEMALE, nên không trùng cử tri hay ứng viên.
+EXTRA_GIVEN = ["Khôi", "Quỳnh", "Tâm", "Uyên", "Việt", "Giang", "Mạnh", "Oanh"]
+EXTRA_NOTES = ("Bầu thêm", "Thêm người này", "Đề cử thêm")
 
 
 # =============================================================================
@@ -175,9 +179,26 @@ _FONT_FILES = {
 }
 
 
+_FONT_DIR = None
+_DIR_FONTS = {"regular": "DejaVuSerif.ttf", "bold": "DejaVuSerif-Bold.ttf"}
+
+
+def use_font_dir(font_dir):
+    """Chỉ dùng đúng hai file DejaVu Serif trong font_dir (None: tìm theo _FONT_FILES)."""
+    global _FONT_DIR
+    if font_dir is not None:
+        missing = [n for n in _DIR_FONTS.values() if not os.path.isfile(os.path.join(font_dir, n))]
+        if missing:
+            raise FileNotFoundError(f"Thiếu font trong {font_dir}: {', '.join(missing)}")
+    _FONT_DIR = font_dir
+    get_font.cache_clear()
+
+
 @lru_cache(maxsize=None)
 def get_font(size=22, bold=False):
-    for path in _FONT_FILES["bold" if bold else "regular"]:
+    weight = "bold" if bold else "regular"
+    paths = [os.path.join(_FONT_DIR, _DIR_FONTS[weight])] if _FONT_DIR is not None else _FONT_FILES[weight]
+    for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     raise RuntimeError("Không tìm thấy font hỗ trợ tiếng Việt. Cài DejaVu hoặc thêm đường dẫn vào _FONT_FILES.")
@@ -301,11 +322,15 @@ def _render(spec):
         r = spec["r"]
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=fill)
     elif spec["render"] == "text":
-        d.text(tuple(spec["pos"]), spec["text"], font=get_font(24), fill=fill, anchor="lm")
+        x, y = spec["pos"]
+        font = get_font(spec["size"], spec["bold"])
+        d.text((x, y), spec["text"], font=font, fill=fill, anchor="lm")
+        img = img.rotate(spec["angle"], resample=Image.BILINEAR, center=(x + font.getlength(spec["text"]) / 2, y))
     else:
         raise ValueError(spec["render"])
     mask = np.asarray(img, dtype=np.uint8)
-    return {"spec": spec, "mask": mask, "weight": float(mask.sum()) / 255.0}
+    x1, y1, x2, y2 = img.getbbox() or (0, 0, 0, 0)      # chỉ cộng vùng có mực: cùng kết quả, nhanh hơn
+    return {"spec": spec, "mask": mask, "weight": float(mask[y1:y2, x1:x2].sum()) / 255.0}
 
 
 def _area(b):
@@ -360,18 +385,15 @@ def _line_spec(polys, width, alpha, hint, box=None, shape=None, s=1.0, dx=0.0, d
             "s": float(s), "dx": float(dx), "dy": float(dy)}
 
 
-def _vote_spec(b, idx, shape="tick", s=1.0, dx=0.0, dy=0.0, width=4, alpha=1.0, hand=0.0, rng=None):
-    return _line_spec(_shape_polys(shape, b, s, dx, dy, rng, hand), width, alpha, "vote", idx, shape, s, dx, dy)
-
-
 def _strike_spec(b, idx, width, alpha=1.0, ext=4):
     x1, y1, x2, y2 = b
     polys = [[(x1 - ext, y1 - ext), (x2 + ext, y2 + ext)], [(x1 - ext, y2 + ext), (x2 + ext, y1 - ext)]]
     return _line_spec(polys, width, alpha, "erase", idx, "x")
 
 
-def _text_spec(text, pos):
-    return {"render": "text", "text": text, "pos": [float(pos[0]), float(pos[1])], "alpha": 1.0,
+def _text_spec(text, pos, size, angle, alpha, bold):
+    return {"render": "text", "text": text, "pos": [float(pos[0]), float(pos[1])], "size": int(size),
+            "angle": float(angle), "alpha": float(alpha), "bold": bool(bold),
             "hint": "stray", "box": None, "shape": "text"}
 
 
@@ -394,12 +416,15 @@ def _search_width(make, b, lo, hi):
     raise Ambiguous("không đạt tỉ lệ gạch")
 
 
-def _search_edge(make, b, lo, hi, sign):
+def _search_edge(make, b, lo, hi):
+    """make(d): dấu dịch đi d pixel. Trả về dấu đầu tiên có tỉ lệ trong ô thuộc [lo, hi]."""
     for k in range(160):
-        m = _render(make(sign * k * 0.5))
+        m = _render(make(k * 0.5))
         r = _inside_ratio(m, b)
         if lo <= r <= hi:
             return m
+        if r < lo - 0.1:
+            break
     raise Ambiguous("không đạt vị trí biên")
 
 
@@ -414,137 +439,169 @@ def _neighbor(anchor):
 
 
 # =============================================================================
+# NÉT VẼ CHUNG CHO PHIẾU BẦU VÀ DẤU NGOÀI Ô
+# =============================================================================
+# mức: (độ rộng, alpha, tỉ lệ, hình, độ lệch tâm của phiếu, độ run của "hand")
+STROKES = {
+    "easy": ((4, 5), (0.9, 0.95, 1.0), (0.95, 1.05), ("tick",), 1, 0.0),
+    "medium": ((3, 4, 5), (0.85, 0.9, 0.95, 1.0), (0.85, 1.05), SHAPES, 3, 2.0),
+    "hard": ((4, 5, 6), (0.6, 0.65, 0.7, 0.75), (0.7, 0.9), SHAPES, 5, 2.5),
+    "boundary": ((4, 5), (0.8, 0.85, 0.9, 0.95, 1.0), (0.95, 1.1), SHAPES, 1, 2.0),
+}
+_REF_BOX = (BOX_X1, CAND_Y0 - BOX_SIZE // 2, BOX_X2, CAND_Y0 + BOX_SIZE // 2)
+
+
+def _stroke(diff, rng, shape=None):
+    """Một nét của mức diff. Phiếu bầu và dấu ngoài ô cùng gọi hàm này và cùng chịu một điều kiện nhận:
+    đủ mực để làm dấu ngoài ô và nằm gọn trong ô khi đặt giữa. Nếu lọc riêng từng vai, phân phối sẽ lệch."""
+    widths, alphas, scale, shapes, _, hand = STROKES[diff]
+    cx, cy = _center(_REF_BOX)
+    for _ in range(100):
+        sh = shape or shapes[int(rng.integers(len(shapes)))]
+        s = float(rng.uniform(*scale))
+        width, alpha = int(rng.choice(widths)), float(rng.choice(alphas))
+        polys = _shape_polys(sh, _REF_BOX, s, 0.0, 0.0, rng, hand)
+        m = _render(_line_spec(polys, width, alpha, "vote"))
+        # +10: dịch nét theo số thực làm lượng mực thay đổi vài đơn vị.
+        if m["weight"] >= STRAY_MIN_W + 10 and _inside_ratio(m, _REF_BOX) >= 0.98:
+            return {"shape": sh, "s": s, "width": width, "alpha": alpha,
+                    "rel": [[(x - cx, y - cy) for x, y in pl] for pl in polys]}
+    raise Ambiguous("không tìm được nét đạt cả hai vai")
+
+
+def _place(st, center, hint, box=None, dx=0.0, dy=0.0):
+    cx, cy = center[0] + dx, center[1] + dy
+    polys = [[(x + cx, y + cy) for x, y in pl] for pl in st["rel"]]
+    return _line_spec(polys, st["width"], st["alpha"], hint, box, st["shape"], st["s"], dx, dy)
+
+
+def _vote(diff, b, i, rng, shape=None):
+    st = _stroke(diff, rng, shape)
+    jit = STROKES[diff][4]
+    for _ in range(20):
+        m = _render(_place(st, _center(b), "vote", i, *_jit(rng, jit)))
+        if _inside_ratio(m, b) >= VOTE_RATIO:
+            return m
+    raise Ambiguous("phiếu lệch khỏi ô")
+
+
+def _shifted(st, b, hint, i, lo, hi, rng):
+    """Dịch nét theo hướng bất kỳ (cả 360°) tới khi tỉ lệ trong ô b thuộc [lo, hi]."""
+    for _ in range(4):
+        t = rng.uniform(0.0, 2.0 * math.pi)
+        try:
+            return _search_edge(lambda d: _place(st, _center(b), hint, i, d * math.cos(t), d * math.sin(t)),
+                                b, lo, hi)
+        except Ambiguous:
+            pass
+    raise Ambiguous("không đạt vị trí biên")
+
+
+def _n_marks(diff, rng):
+    """Số dấu trên phiếu valid và wrong_mark (wrong_mark: một dấu trong số đó là dấu sai)."""
+    if diff == "easy":
+        return int(rng.choice([1, 2, 3], p=[.6, .25, .15]))
+    return int(rng.integers(2 if diff == "hard" else 1, 4))
+
+
+def _extra_text(boxes, rng):
+    """Ghi thêm tên trong vùng ghi thêm: đổi cách viết, cỡ, vị trí, độ nghiêng, độ đậm."""
+    _, zone = layout_shapes(boxes)
+    for _ in range(40):
+        given = EXTRA_GIVEN[int(rng.integers(len(EXTRA_GIVEN)))]
+        sur, mid = SURNAMES[int(rng.integers(len(SURNAMES)))], MIDDLE_MALE[int(rng.integers(len(MIDDLE_MALE)))]
+        name = f"{sur} {mid} {given}"
+        form = int(rng.integers(4))
+        text = (f"+ {name}", name, f"{EXTRA_NOTES[int(rng.integers(len(EXTRA_NOTES)))]} {given}",
+                f"{sur[0]}.{mid[0]}.{given[0]}.")[form]
+        size, bold = int(rng.integers(20, 29)), bool(rng.random() < 0.3)
+        pos = (rng.uniform(zone[0], zone[2] - get_font(size, bold).getlength(text)),
+               rng.uniform(zone[1] + 12, zone[3] - 10))
+        m = _render(_text_spec(text, pos, size, round(float(rng.uniform(-5, 5)), 2),
+                               float(rng.choice(STROKES["easy"][1])), bold))
+        if m["weight"] >= STRAY_MIN_W:
+            return m
+    raise Ambiguous("chữ ghi thêm quá ít mực")
+
+
+# =============================================================================
 # BỘ SINH THEO NHÃN VÀ MỨC KHÓ
 # =============================================================================
 def _b_valid(diff, anchor, boxes, rng):
+    idxs = _pick_boxes(anchor, _n_marks(diff, rng), rng)
     if diff == "easy":
-        n = int(rng.choice([1, 2, 3], p=[.6, .25, .15]))
-        ms = [_render(_vote_spec(boxes[i], i, "tick", 1.0, *_jit(rng, 1), width=4))
-              for i in _pick_boxes(anchor, n, rng)]
-        return ms, "valid_easy_clear"
+        return [_vote(diff, boxes[i], i, rng) for i in idxs], "valid_easy_clear"
     if diff == "medium":
-        n = int(rng.integers(1, 4))
-        ms = []
-        for i in _pick_boxes(anchor, n, rng):
-            sh = SHAPES[int(rng.integers(len(SHAPES)))]
-            ms.append(_render(_vote_spec(boxes[i], i, sh, rng.uniform(.85, 1.05), *_jit(rng, 3),
-                                         width=int(rng.integers(3, 5)), hand=2.0, rng=rng)))
-        return ms, "valid_medium_shape"
+        return [_vote(diff, boxes[i], i, rng) for i in idxs], "valid_medium_shape"
     if diff == "hard":
-        n = int(rng.integers(2, 4))
-        idxs = _pick_boxes(anchor, n, rng)
-        ms = []
-        for i in idxs:
-            sh = SHAPES[int(rng.integers(len(SHAPES)))]
-            ms.append(_render(_vote_spec(boxes[i], i, sh, rng.uniform(.6, .8), *_jit(rng, 6),
-                                         width=int(rng.integers(4, 6)), alpha=rng.uniform(.6, .75),
-                                         hand=3.0, rng=rng)))
+        ms = [_vote(diff, boxes[i], i, rng) for i in idxs]
         if rng.random() < 0.4:
             j = idxs[-1]
             ms.append(_search_width(lambda w, a, j=j: _strike_spec(boxes[j], j, w, alpha=a), boxes[j], .35, .6))
             return ms, "valid_hard_faint_corrected"
         return ms, "valid_hard_faint"
     if diff == "boundary":
-        s = float(rng.uniform(1.0, 1.15))
-        sign = float(rng.choice([-1, 1]))
-        b = boxes[anchor]
-        m = _search_edge(lambda dx: _vote_spec(b, anchor, "tick", s, dx, 0.0, width=4), b, .93, 1.0, sign)
-        return [m], "valid_boundary_edge"
+        edge = _shifted(_stroke(diff, rng), boxes[anchor], "vote", anchor, .93, .98, rng)
+        return [edge] + [_vote(diff, boxes[i], i, rng) for i in idxs[1:]], "valid_boundary_edge"
     raise ValueError(diff)
 
 
 def _b_wrong(diff, anchor, boxes, rng):
     b = boxes[anchor]
     j = _neighbor(anchor)
+    n_votes = _n_marks(diff, rng) - 1
+
+    def sheet(stray, *taken):
+        free = [i for i in range(NC) if i not in taken]
+        return [stray] + [_vote(diff, boxes[i], i, rng)
+                          for i in (int(k) for k in rng.choice(free, n_votes, replace=False))]
+
+    def stray(center, hint_box=None):
+        return _render(_place(_stroke(diff, rng), center, "stray", hint_box))
+
     if diff == "easy":
         if rng.random() < 0.5:
-            return [_render(_text_spec(f"+ {random_outside_name()}", (NAME_X, boxes[-1][3] + 40)))], \
-                "wrong_easy_extra_text"
-        cxp = b[0] - 45
-        cyp = _center(b)[1]
-        pb = (cxp - 18, cyp - 18, cxp + 18, cyp + 18)
-        return [_render(_line_spec(_shape_polys("tick", pb, 1.0, 0, 0, rng), 5, 1.0, "stray", shape="tick"))], \
-            "wrong_easy_left_band"
+            return sheet(_extra_text(boxes, rng)), "wrong_easy_extra_text"
+        return sheet(stray((b[0] - 45, _center(b)[1]))), "wrong_easy_left_band"
     if diff == "medium":
         if rng.random() < 0.5:
             t = float(rng.choice([0.6, 0.4]))
             sign = float(rng.choice([-1, 1]))
-            m = _search_edge(lambda dx: _line_spec(_shape_polys("tick", b, 1.0, dx, 0, rng), 5, 1.0, "stray",
-                                                   anchor, "tick", 1.0, dx, 0),
-                             b, t - 0.02, t + 0.02, sign)
-            return [m], "wrong_medium_partial_outside"
+            st = _stroke(diff, rng)
+            m = _search_edge(lambda d: _place(st, _center(b), "stray", anchor, sign * d), b, t - 0.02, t + 0.02)
+            return sheet(m, anchor), "wrong_medium_partial_outside"
         lo_i, hi_i = min(anchor, j), max(anchor, j)
         gy = (boxes[lo_i][3] + boxes[hi_i][1]) / 2.0
-        cx = _center(b)[0]
-        pb = (cx - 18, gy - 18, cx + 18, gy + 18)
-        return [_render(_line_spec(_shape_polys("tick", pb, 1.2, 0, 0, rng), 5, 1.0, "stray", shape="tick"))], \
-            "wrong_medium_between_boxes"
+        return sheet(stray((_center(b)[0], gy)), anchor, j), "wrong_medium_between_boxes"
     if diff == "hard":
         if rng.random() < 0.5:
             bj = boxes[j]
-            cxp = bj[0] - rng.uniform(3, 6) - 14
-            cyp = _center(bj)[1]
-            pb = (cxp - 18, cyp - 18, cxp + 18, cyp + 18)
-            m = _render(_line_spec(_shape_polys("tick", pb, 1.0, 0, 0, rng), 5, 1.0, "stray", shape="tick"))
-            case = "wrong_hard_near_other_box"
-        else:
-            x, y = rng.uniform(740, 1000), rng.uniform(600, 640)
-            ang = rng.uniform(-0.6, 0.6)
-            p1 = (x + 35 * np.cos(ang), y + 35 * np.sin(ang))
-            m = _render(_line_spec([[(x, y), p1]], 4, 1.0, "stray"))
-            case = "wrong_hard_small_accidental"
-        ms = [m]
-        if rng.random() < 0.5:
-            ms.append(_render(_vote_spec(boxes[j], j, "tick", 1.0, *_jit(rng, 2), width=4)))
-        return ms, case
+            st = _stroke(diff, rng)
+            right = max(x for pl in st["rel"] for x, _ in pl)
+            m = _render(_place(st, (bj[0] - rng.uniform(3, 6) - right, _center(bj)[1]), "stray"))
+            return sheet(m), "wrong_hard_near_other_box"
+        return sheet(stray((rng.uniform(755, 1000), rng.uniform(600, 640)))), "wrong_hard_small_accidental"
     if diff == "boundary":
         t = 0.8 if rng.random() < 0.5 else 0.2
-        sign = float(rng.choice([-1, 1]))
-        m = _search_edge(lambda dx: _line_spec(_shape_polys("tick", b, 1.0, dx, 0, rng), 5, 1.0, "stray",
-                                               anchor, "tick", 1.0, dx, 0),
-                         b, t - 0.02, t + 0.02, sign)
-        ms = [m]
-        if rng.random() < 0.5:
-            ms.append(_render(_vote_spec(boxes[j], j, "tick", 1.0, *_jit(rng, 2), width=4)))
-        return ms, "wrong_boundary_partial_%d" % int(round((1 - t) * 100))
+        m = _shifted(_stroke(diff, rng), b, "stray", anchor, t - 0.02, t + 0.02, rng)
+        return sheet(m, anchor), "wrong_boundary_partial_%d" % int(round((1 - t) * 100))
     raise ValueError(diff)
 
 
 def _b_multi(diff, anchor, boxes, rng):
+    n = int(rng.integers(4, NC + 1))
+    idxs = _pick_boxes(anchor, n, rng)
     if diff == "easy":
-        n = int(rng.integers(4, NC + 1))
-        ms = [_render(_vote_spec(boxes[i], i, "tick", 1.0, *_jit(rng, 1), width=4))
-              for i in _pick_boxes(anchor, n, rng)]
-        return ms, "multi_easy_clear"
+        return [_vote(diff, boxes[i], i, rng) for i in idxs], "multi_easy_clear"
     if diff == "medium":
-        n = int(rng.integers(4, NC + 1))
-        ms = []
-        for k, i in enumerate(_pick_boxes(anchor, n, rng)):
-            sh = "double" if k == 1 else SHAPES[int(rng.integers(len(SHAPES)))]
-            ms.append(_render(_vote_spec(boxes[i], i, sh, rng.uniform(.9, 1.05), *_jit(rng, 3),
-                                         width=int(rng.integers(3, 5)), hand=2.0, rng=rng)))
-        return ms, "multi_medium_mixed"
+        return [_vote(diff, boxes[i], i, rng, "double" if k == 1 else None)
+                for k, i in enumerate(idxs)], "multi_medium_mixed"
     if diff == "hard":
-        n = int(rng.integers(4, NC + 1))
-        idxs = _pick_boxes(anchor, n, rng)
-        ms = []
-        for k, i in enumerate(idxs):
-            if k == 1:
-                ms.append(_render(_vote_spec(boxes[i], i, "tick", 1.0, *_jit(rng, 2), width=5,
-                                             alpha=rng.uniform(.6, .7))))
-            else:
-                sh = SHAPES[int(rng.integers(len(SHAPES)))]
-                ms.append(_render(_vote_spec(boxes[i], i, sh, rng.uniform(.7, .85), *_jit(rng, 4),
-                                             width=4, hand=2.5, rng=rng)))
-        return ms, "multi_hard_faint_one"
+        return [_vote(diff, boxes[i], i, rng) for i in idxs], "multi_hard_faint_one"
     if diff == "boundary":
-        idxs = _pick_boxes(anchor, 4, rng)
-        ms = [_render(_vote_spec(boxes[i], i, "tick", 1.0, *_jit(rng, 1), width=4)) for i in idxs[:3]]
-        i = idxs[3]
-        s = float(rng.uniform(1.0, 1.1))
-        sign = float(rng.choice([-1, 1]))
-        b = boxes[i]
-        ms.append(_search_edge(lambda dx: _vote_spec(b, i, "tick", s, dx, 0.0, width=4), b, .93, 1.0, sign))
+        ms = [_vote(diff, boxes[i], i, rng) for i in idxs[:-1]]
+        i = idxs[-1]
+        ms.append(_shifted(_stroke(diff, rng), boxes[i], "vote", i, .93, .98, rng))
         return ms, "multi_boundary_edge"
     raise ValueError(diff)
 
@@ -554,7 +611,7 @@ def _b_erased(diff, anchor, boxes, rng):
     if diff == "easy":
         for i in range(NC):
             if rng.random() < 0.5:
-                ms.append(_render(_vote_spec(boxes[i], i, "tick", 1.0, width=4)))
+                ms.append(_vote(diff, boxes[i], i, rng))
             ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .35, .6))
         ms.append(_render(_line_spec([[(boxes[0][0] - 20, boxes[0][1] - 10), (boxes[-1][2] + 20, boxes[-1][3] + 10)]],
                                      4, 0.9, "erase")))
@@ -562,24 +619,27 @@ def _b_erased(diff, anchor, boxes, rng):
     if diff == "medium":
         for i in range(NC):
             if rng.random() < 0.6:
-                sh = SHAPES[int(rng.integers(len(SHAPES)))]
-                ms.append(_render(_vote_spec(boxes[i], i, sh, 1.0, width=4, hand=2.0, rng=rng)))
+                ms.append(_vote(diff, boxes[i], i, rng))
             ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .25, .4))
         return ms, "erased_medium_residual"
     if diff == "hard":
         for i in range(NC):
             if rng.random() < 0.6:
-                ms.append(_render(_vote_spec(boxes[i], i, "tick", rng.uniform(.8, 1.0), *_jit(rng, 3),
-                                             width=4, alpha=rng.uniform(.5, .7))))
+                ms.append(_vote(diff, boxes[i], i, rng))
             ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .3, .6))
             if i in (1, 3):
                 ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a, ext=6),
                                         boxes[i], .3, .6))
         return ms, "erased_hard_uneven"
     if diff == "boundary":
+        free = int(rng.integers(NC)) if rng.random() < 0.5 else None      # ô không bị gạch (nếu có)
         for i in range(NC):
-            ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .2, .25))
-        ms.append(_render(_vote_spec(boxes[anchor], anchor, "tick", 1.0, width=4, alpha=0.6)))
+            if i != free:
+                ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .2, .25))
+        old = anchor if anchor != free else _neighbor(anchor)
+        ms.append(_vote(diff, boxes[old], old, rng))
+        if free is not None and rng.random() < 0.5:
+            ms.append(_vote(diff, boxes[free], free, rng))
         return ms, "erased_boundary_light"
     raise ValueError(diff)
 
@@ -612,7 +672,10 @@ BUILDERS = {"valid": _b_valid, "blank": _b_blank, "erased": _b_erased,
 # ORACLE: suy nhãn từ hình học
 # =============================================================================
 def oracle(marks, boxes):
-    """Suy nhãn TỪ HÌNH HỌC (mask đã render). Không nhận nhãn mục tiêu làm đầu vào."""
+    """Suy nhãn TỪ HÌNH HỌC (mask đã render). Không nhận nhãn mục tiêu làm đầu vào.
+
+    spec hint="erase" đánh dấu lớp nét tẩy/gạch: đó là sự thật của bản vẽ (nét này được vẽ để gạch),
+    không phải nhãn mong muốn. Các hint khác không được dùng ở đây."""
     erase_union = np.zeros((H, W), np.uint8)
     votes, strays, roles = set(), 0, []
     for m in marks:
@@ -768,13 +831,20 @@ FORBIDDEN_FEATURES = ["label", "loai_loi", "so_o_danh_dau", "o_co_danh_dau", "di
 # =============================================================================
 # DRIVER
 # =============================================================================
-def generate(out_root=DEFAULT_OUT, samples_per_class=SAMPLES_PER_CLASS, seed=RANDOM_SEED):
+def generate(out_root=DEFAULT_OUT, samples_per_class=SAMPLES_PER_CLASS, seed=RANDOM_SEED, font_dir=None):
     """Sinh bộ dữ liệu. Mặc định 5 × 500 = 2500 ảnh. Trả về đường dẫn all.csv."""
+    use_font_dir(font_dir)
     random.seed(seed)
     np.random.seed(seed)
     rng = np.random.default_rng(seed)
 
     data_dir = os.path.join(out_root, "data")
+    # Không ghi đè và không trộn với ảnh của lần chạy trước.
+    if os.path.isdir(data_dir):
+        for name in sorted(os.listdir(data_dir)):
+            sub = os.path.join(data_dir, name)
+            if os.path.isdir(sub) and os.listdir(sub):
+                raise FileExistsError(f"Thư mục đích không rỗng: {sub}")
     raw_dir = os.path.join(data_dir, "raw")
     lab_dir = os.path.join(data_dir, "labels")
     meta_dir = os.path.join(data_dir, "metadata")
@@ -854,7 +924,11 @@ def _write_outputs(data_dir, rows, jsonl, boxes_json, stats, seed, spc):
     rules = {"version": ORDER_VERSION, "seed": seed, "samples_per_class": spc,
              "VOTE_RATIO": VOTE_RATIO, "VOTE_MIN_W": VOTE_MIN_W, "STRAY_MIN_W": STRAY_MIN_W,
              "SPECK_MAX_W": SPECK_MAX_W, "STRIKE_INK": STRIKE_INK, "STRIKE_COUNT": STRIKE_COUNT,
-             "generation_stats": dict(stats)}
+             "generation_stats": dict(stats), "fonts": {}, "pillow": PIL.__version__, "numpy": np.__version__}
+    for weight, bold in (("regular", False), ("bold", True)):
+        path = get_font(20, bold).path
+        with open(path, "rb") as f:
+            rules["fonts"][weight] = {"file": os.path.basename(path), "sha256": hashlib.sha256(f.read()).hexdigest()}
     with open(os.path.join(meta_dir, "rules.json"), "w", encoding="utf-8") as f:
         json.dump(rules, f, ensure_ascii=False, indent=1)
     _write_report(data_dir, rows)
@@ -1025,8 +1099,9 @@ def _cli():
     p.add_argument("--samples-per-class", type=int, default=SAMPLES_PER_CLASS,
                    help="số mẫu mỗi lớp (mặc định 500 → 2500 ảnh)")
     p.add_argument("--seed", type=int, default=RANDOM_SEED)
+    p.add_argument("--font-dir", help="thư mục chứa DejaVuSerif.ttf và DejaVuSerif-Bold.ttf, chỉ dùng hai file này")
     a = p.parse_args()
-    generate(out_root=a.out, samples_per_class=a.samples_per_class, seed=a.seed)
+    generate(out_root=a.out, samples_per_class=a.samples_per_class, seed=a.seed, font_dir=a.font_dir)
 
 
 if __name__ == "__main__":
