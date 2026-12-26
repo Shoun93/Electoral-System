@@ -541,6 +541,10 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
+    # WP-Q: không có --layout thì có thêm một dòng cố định, giống nhau cho mọi nhãn.
+    DEFAULT_BOXES = ("CẢNH BÁO: dùng ô mặc định (không có --layout, hoặc --layout thiếu mục). Ảnh sinh ra bị xoay "
+                     "tới 3 độ nên ô có thể lệch: dùng --layout boxes.json.\n")
+
     def quiet(self, processed, unreadable=0, names=0, interactive=False):
         """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
         hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
@@ -554,9 +558,10 @@ class TestPredictPrivacy(PredictCase):
     def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
         image = os.path.join(self.raw, "0.png")
         prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
-        cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
-                 ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
-                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
+        boxes = self.DEFAULT_BOXES
+        cases = (("file", [image], (), boxes + self.quiet(1)), ("folder", [self.raw], (), boxes + self.quiet(40)),
+                 ("annotate", [image, "--annotate"], (), boxes + self.quiet(1, names=1)),
+                 ("interactive", [], (image, image), prompt + boxes + self.quiet(1, interactive=True) * 2))
         for label in range(5):
             for n in (0, 1, 3, 5):
                 for name, argv, typed, expected in cases:
@@ -567,8 +572,8 @@ class TestPredictPrivacy(PredictCase):
         bad = os.path.join(self.raw, "bad.png")
         with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.DEFAULT_BOXES + self.quiet(41, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.DEFAULT_BOXES + self.quiet(1, unreadable=1))
 
     def test_csv_without_an_input_is_refused_before_loading(self):
         with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:

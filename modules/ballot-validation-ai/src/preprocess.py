@@ -12,7 +12,10 @@ import json
 import os
 import stat
 import struct
+import tempfile
 import warnings
+import zipfile
+import zlib
 
 import cv2
 import numpy as np
@@ -153,9 +156,12 @@ def build_processed():
     out = abspath(CFG["data"]["processed_npz"])
     key = dataset_key()
     if os.path.exists(out):
-        with np.load(out, allow_pickle=False) as d:
-            if "source_key" in d.files and str(d["source_key"]) == key:
-                return out
+        try:
+            with np.load(out, allow_pickle=False) as d:
+                if "source_key" in d.files and str(d["source_key"]) == key:
+                    return out
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as e:
+            print(f"Cache tiền xử lý không đọc được ({type(e).__name__}): dựng lại.", flush=True)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     labels = CFG["labels"]
     with open(abspath(CFG["data"]["labels_csv"]), encoding="utf-8") as stream:
@@ -193,11 +199,18 @@ def build_processed():
         groups.append(row["group_id"])
     if not rows:
         raise ValueError("Manifest dữ liệu rỗng")
-    np.savez_compressed(out, X=np.stack(X), F=np.asarray(F, dtype=np.float32),
-                        C=np.stack(C), M=np.asarray(M, dtype=np.int64),
-                        y=np.asarray(y), split=np.asarray(split), files=np.asarray(files),
-                        groups=np.asarray(groups), feature_names=np.asarray(FEATURE_NAMES),
-                        source_key=np.asarray(key))
+    handle, partial = tempfile.mkstemp(dir=os.path.dirname(out), suffix=".npz")    # đuôi .npz: numpy giữ tên
+    os.close(handle)
+    try:
+        np.savez_compressed(partial, X=np.stack(X), F=np.asarray(F, dtype=np.float32),
+                            C=np.stack(C), M=np.asarray(M, dtype=np.int64),
+                            y=np.asarray(y), split=np.asarray(split), files=np.asarray(files),
+                            groups=np.asarray(groups), feature_names=np.asarray(FEATURE_NAMES),
+                            source_key=np.asarray(key))
+        os.replace(partial, out)                 # bị ngắt giữa chừng thì không để lại cache dở
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
     print(f"Tiền xử lý {len(rows)} phiếu → {out}")
     return out
 

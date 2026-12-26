@@ -174,13 +174,51 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - Kho mở cam kết (`<run_id>/ballot_salts_SECRET_LOCAL_ONLY.enc`) và bản ghi khóa của nó (`keys/<run_id>.dek.json`) không
   bao giờ bị ghi đè. `manifest.json` chỉ ghi SHA-256 của kho. Sao lưu hai file này ở hai nơi khác nhau.
   `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
-- `results_dir` cũng cần hard link; nếu không, run dừng **sau khi huấn luyện**. Chi tiết và giới hạn:
-  [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
+- `results_dir` cũng cần hard link. `main.py` thử cả hai thư mục trước khi vào sổ Observed Test và trước khi đọc dữ liệu.
+  Giới hạn: [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
 - Nhật ký mở kho, đổi khóa và hủy nằm trong `BALLOT_SECRETS_DIR/custodian_log/`.
 - Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
 - Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.
 - Thời hạn lưu, sao lưu và cách hủy các file này chưa được quy định `[Legal confirmation needed]` (PD-32).
   Trước khi có quyết định: chỉ dùng dữ liệu giả lập, không sao chép ra nơi khác, không tự xóa.
+
+### Lệnh cho một lượt chạy được phê duyệt (**NOT RUN**)
+
+**Lượt chạy đang bị khóa.** Nó cần văn bản cho phép của PM, ghi tên người vận hành. Ba cờ và các giá trị D-18 chỉ được
+đặt trên nhánh chạy của người vận hành đó (mục 4). Các lệnh dưới đây không mở khóa: chạy chúng trên nhánh chưa được mở
+thì `main.py` dừng với `PolicyNotApprovedError`.
+
+Cài thư viện theo bước 2 của [README gốc](../../README.md). Chạy từ thư mục gốc kho, trong môi trường đã kích hoạt.
+
+Tạo khóa **một lần**. Khóa nằm trong file 0600 ngoài Git (hoặc trong trình quản lý mật khẩu của người vận hành); lịch sử
+shell chỉ ghi lệnh, không ghi khóa. `set -C` không cho ghi đè khóa đã có.
+
+```bash
+mkdir -p -m 700 "$HOME/ballot-key"
+(set -C; umask 077; python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > "$HOME/ballot-key/salt.key")
+```
+
+Mất file khóa thì không mở được kho của các lượt đã chạy: sao lưu ở nơi an toàn, không đặt cùng kho.
+
+Đặt hai biến, sinh dữ liệu đúng chỗ `config.yaml` đọc (`data/` trong module), rồi chạy:
+
+```bash
+export BALLOT_SALT_KEY="$(cat "$HOME/ballot-key/salt.key")"
+export BALLOT_SECRETS_DIR="$HOME/ballot-secrets"
+python dataset/generate_dataset.py --out modules/ballot-validation-ai
+cd modules/ballot-validation-ai
+python main.py
+```
+
+Bộ sinh từ chối nếu `data/` đã có dữ liệu; khi đó bỏ dòng sinh. `main.py` in thời gian của từng bước, từng ensemble và
+từng fold ngoài; nếu lỗi, `log.txt` của run ghi loại lỗi và các dòng mã (không ghi thông báo lỗi; thông báo ở màn hình).
+Suy luận trên ảnh do bộ sinh tạo ra phải kèm `--layout`:
+
+```bash
+python predict.py data/raw --layout data/labels/boxes.json
+```
+
+Ảnh khác cỡ 1200 x 850 được co giãn và luôn chuyển `PENDING_REVIEW`.
 
 ## 6. Quyền riêng tư của kết quả (A02)
 

@@ -1,9 +1,11 @@
 """WP-Q: các lỗi còn lại trước khi chạy trên máy thật. Chỉ mô hình giả và mảng tổng hợp."""
 import contextlib
+import csv
 import importlib.util
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -156,6 +158,184 @@ class TestManifestCellsAreNotPrinted(unittest.TestCase):
                         self.assertRaisesRegex(ValueError, "dòng 1") as caught:
                     preprocess.build_processed()
                 self.assertNotIn("BI_MAT", str(caught.exception))
+
+
+class TestProcessedCache(unittest.TestCase):
+    """M1: cache tiền xử lý ghi nguyên tử; cache đọc không được thì dựng lại."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = tmp.name
+        self.out = os.path.join(d, "processed", "dataset.npz")
+        raw = os.path.join(d, "raw")
+        os.mkdir(raw)
+        cv2.imwrite(os.path.join(raw, "0.png"), np.full((850, 1200), 255, np.uint8))
+        boxes, labels = os.path.join(d, "boxes.json"), os.path.join(d, "all.csv")
+        box = [10, 10, 40, 40]
+        with open(boxes, "w", encoding="utf-8") as f:
+            json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
+        with open(labels, "w", encoding="utf-8") as f:
+            f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
+        data = dict(preprocess.CFG["data"], raw_dir=raw, labels_csv=labels, boxes_json=boxes, processed_npz=self.out)
+        patch = mock.patch.dict(preprocess.CFG, {"data": data})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def load(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            data = preprocess.load_dataset()
+        self.assertEqual(len(data["y"]), 1)
+        self.assertEqual(os.listdir(os.path.dirname(self.out)), ["dataset.npz"])
+        return out.getvalue()
+
+    def test_an_unreadable_cache_is_rebuilt_with_one_line(self):
+        self.load()
+        self.assertEqual(self.load(), "")
+        with open(self.out, "rb") as f:
+            whole = f.read()
+        for name, content in (("cắt cụt", whole[:len(whole) // 2]), ("rỗng", b""), ("không phải zip", b"abc")):
+            with self.subTest(name):
+                with open(self.out, "wb") as f:
+                    f.write(content)
+                printed = self.load()
+                self.assertEqual(printed.count("Cache tiền xử lý không đọc được"), 1, printed)
+                self.assertEqual(self.load(), "")
+
+    def test_nothing_is_left_after_a_failed_write(self):
+        def half(target, **arrays):
+            with contextlib.ExitStack() as stack:
+                f = stack.enter_context(open(target, "wb")) if isinstance(target, str) else target
+                f.write(b"PK half")
+            raise OSError("đĩa đầy")
+
+        with mock.patch.object(np, "savez_compressed", half), self.assertRaises(OSError), \
+                contextlib.redirect_stdout(io.StringIO()):
+            preprocess.build_processed()
+        self.assertEqual(os.listdir(os.path.dirname(self.out)), [])
+
+
+class TestPredictWarnings(PredictCase):
+    """M2, M3."""
+    BOXES = "ô mặc định"
+
+    def run_both(self, *argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            out = self.run_cli(*argv, "--csv", self.csv)
+        with open(self.csv, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        os.remove(self.csv)
+        return err.getvalue(), rows
+
+    def layout(self, names):
+        path = os.path.join(self.dir, "boxes.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({name: predict.default_layout() for name in names}, f)
+        return path
+
+    def test_one_line_when_default_boxes_are_used(self):
+        names = os.listdir(self.raw)
+        self.assertEqual(self.run_both(self.raw, "--layout", self.layout(names))[0], "")
+        for argv in ((self.raw,), (self.raw, "--layout", self.layout(names[2:]))):
+            with self.subTest(len(argv)):
+                printed = self.run_both(*argv)[0]
+                self.assertEqual((printed.count(self.BOXES), printed.count("\n")), (1, 1), printed)
+                self.assertNotIn(".png", printed)
+                self.assertNotIn(self.dir, printed)
+
+    def test_interactive_mode_warns_once(self):
+        image = os.path.join(self.raw, "0.png")
+        err = io.StringIO()
+        with mock.patch("builtins.input", side_effect=[image, image, ""]), contextlib.redirect_stderr(err):
+            self.run_cli()
+        self.assertEqual(err.getvalue().count(self.BOXES), 1, err.getvalue())
+
+    def test_another_size_is_routed_to_review(self):
+        same = os.path.join(self.raw, "0.png")
+        self.assertEqual(self.run_both(same)[1][0]["status"], "AUTO_CLASSIFIED")
+        other = os.path.join(self.dir, "other.png")
+        for shape in ((425, 600), (850, 1201), (1700, 2400)):
+            with self.subTest(shape):
+                cv2.imwrite(other, np.full(shape, 255, np.uint8))
+                row = self.run_both(other)[1][0]
+                self.assertEqual((row["status"], row["technical_label"]), ("PENDING_REVIEW", "valid"))
+                self.assertIn("co giãn", row["reason"])
+
+
+class TestRunLog(PipelineCase):
+    """M4, L2, L3."""
+
+    def log(self):
+        runs = os.path.join(self.results, "runs")
+        with open(os.path.join(runs, os.listdir(runs)[0], "log.txt"), encoding="utf-8") as f:
+            return f.read()
+
+    def run_main(self, error=None):
+        check = self.assertRaises(error) if error else contextlib.nullcontext()
+        with self.pipeline(), contextlib.redirect_stdout(io.StringIO()), check as caught:
+            main.main()
+        return caught
+
+    def test_start_and_end_of_stages_ensembles_and_outer_folds(self):
+        fake = self.stubs["nested_group_oof"]
+
+        def nested(F, y, groups, has_stray, stage1, seed=42):
+            rows = np.arange(len(y))
+            for k in range(2):
+                stage1(rows[k::2], rows[1 - k::2])
+            return fake(F, y, groups, has_stray, stage1, seed=seed)
+
+        self.stubs["nested_group_oof"] = nested
+        self.run_main()
+        text = self.log()
+        for name in ("tiền xử lý", "baseline và C4.5 đối chứng", "CNN toàn ảnh", "ensemble CNN theo ô",
+                     "ensemble CNN dấu ngoài ô", "fold ngoài 1", "fold ngoài 2", "chọn cấu hình"):
+            with self.subTest(name):
+                self.assertEqual(len(re.findall(rf"\[bước\] {re.escape(name)}: bắt đầu\n", text)), 1, text)
+                self.assertEqual(len(re.findall(rf"\[bước\] {re.escape(name)}: xong sau \d+\.\d s\n", text)), 1, text)
+
+    def test_the_traceback_reaches_the_log_without_the_message(self):
+        secret = "phieu-bi-mat-0.png " + self.env["BALLOT_SALT_KEY"]
+
+        def fail():
+            raise FileNotFoundError(secret)
+
+        self.load_dataset.side_effect = fail
+        caught = self.run_main(FileNotFoundError)
+        self.assertEqual(str(caught.exception), secret)
+        text = self.log()
+        self.assertIn("Traceback", text)
+        self.assertIn("FileNotFoundError", text)
+        self.assertRegex(text, r'File "main\.py", line \d+, in _run\n    \S')
+        self.assertNotIn("phieu-bi-mat", text)
+        self.assertNotIn(self.env["BALLOT_SALT_KEY"], text)
+
+    def test_a_missing_commit_is_said_once(self):
+        for commit, count in ((None, 1), ("a" * 40, 0)):
+            with self.subTest(commit), mock.patch.object(main.mf, "git_info",
+                                                         return_value={"git_commit": commit, "git_dirty": None}):
+                self.run_main()
+                runs = os.path.join(self.results, "runs")
+                last = max(os.listdir(runs), key=lambda n: os.path.getmtime(os.path.join(runs, n, "log.txt")))
+                with open(os.path.join(runs, last, "log.txt"), encoding="utf-8") as f:
+                    self.assertEqual(f.read().count("không đọc được commit Git"), count)
+
+    def test_bad_n_strays_stops_right_after_the_data(self):
+        with open(self.cfg["data"]["labels_csv"], encoding="utf-8") as f:
+            good = f.read()
+        for name, content in (("không phải số", good.replace("0.png,0", "0.png,x7Q")),
+                              ("thiếu dòng", good.replace("0.png,0\n", "", 1)),
+                              ("thiếu cột", good.replace("n_strays", "other"))):
+            with self.subTest(name):
+                with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
+                    f.write(content)
+                caught = self.run_main(ValueError)
+                self.assertIn("n_strays", str(caught.exception))
+                self.assertNotIn("x7Q", str(caught.exception))
+                self.assertNotIn(".png", str(caught.exception))
+                self.assertEqual((self.calls, self.c45_calls), ([], []))
 
 
 class TestReconcileReportName(unittest.TestCase):
