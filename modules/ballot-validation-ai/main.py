@@ -16,8 +16,8 @@ from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
 from stray_cnn import load_inputs, oof_stray, predict_ensemble
 from evaluate import blank_report, invalid_to_valid_report, mark_box_report, summarize
-from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, nested_group_oof, oof_c45,
-                      review_by_mark_count, screening_report, select_final)
+from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, limits_status,
+                      nested_group_oof, oof_c45, review_by_mark_count, screening_report, select_final)
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
@@ -306,10 +306,12 @@ def _run(run_id, run_dir, results_dir):
         {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")}))
     metrics["nested_outer_estimate"] = {
         "description": "estimate of the selection procedure (outer folds), not of the deployed model",
-        "report": nested["report"]}
-    metrics["nested_outer_folds"] = [{k: v for k, v in fold.items() if k != "inner_oof"} for fold in nested["folds"]]
+        "report": nested["report"], "limits": limits_status(nested["report"])}
+    metrics["nested_outer_folds"] = [
+        dict({k: v for k, v in fold.items() if k != "inner_oof"}, limits=limits_status(fold["inner_oof"]))
+        for fold in nested["folds"]]
     metrics["final_selection_used_for_selection_not_an_estimate"] = {
-        "use": SELECTION_ONLY, "report": best["oof"],
+        "use": SELECTION_ONLY, "report": best["oof"], "limits": limits_status(best["oof"]),
         **{k: best[k] for k in ("min_leaf", "cf", "leaf_min_n", "tau_cnn", "tau_c45", "tau_stray", "recall_target")}}
     metrics["invalid_to_valid_outer_oof"] = dict(
         invalid_to_valid_report(y[tr], nested["pred"], nested["pending"], invalid_labels),
@@ -323,6 +325,11 @@ def _run(run_id, run_dir, results_dir):
     metrics["blank_observed_test"] = blank_report(y[te], pred_h, pend_te, invalid_labels)
     metrics["mark_cnn_box_train_oof"] = mark_box_report(M[tr], p_marks_tr)
     metrics["mark_cnn_box_observed_test"] = mark_box_report(M[te], p_marks_te)
+    # D-18b (B): run vẫn hoàn tất khi trượt giới hạn, nhưng phải nói rõ.
+    print(f"[D-18] lựa chọn cuối ({SELECTION_ONLY}): {limits_status(best['oof'])['text']}")
+    print(f"[D-18] ước lượng gộp fold ngoài: {limits_status(nested['report'])['text']}")
+    missing = sum(not fold["limits"]["met"] for fold in metrics["nested_outer_folds"])
+    print(f"[D-18] số fold ngoài chọn cấu hình trượt giới hạn: {missing}/{len(nested['folds'])}")
     print(f"[Observed Test — descriptive only] {sel}")
 
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
