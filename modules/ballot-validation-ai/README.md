@@ -69,8 +69,8 @@ nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_ris
 - Trượt giới hạn không làm run dừng: `thresholds.json` vẫn được ghi. `metrics.json` ghi `limits` (đạt hay `KHÔNG ĐẠT`,
   và giới hạn nào) cho lựa chọn cuối, từng fold ngoài và ước lượng gộp; màn hình in ba dòng `[D-18]`. Observed Test
   không có trạng thái này. **`predict.py` không hiển thị trạng thái này**: người dùng ngưỡng phải tự đọc `metrics.json`.
-- Khi mô hình không phân biệt được phiếu đúng và phiếu sai, coverage được chọn vẫn có thể gần 0. Mới đo bằng xác suất
-  tự đặt, không phải bằng mô hình.
+- Khi recall 0.98 hoặc giới hạn risk chỉ đạt được bằng cách chuyển duyệt phần lớn phiếu, coverage được chọn có thể gần
+  0, vì recall và risk đứng trước coverage (B2). Mới đo bằng xác suất tự đặt, không phải bằng mô hình.
 - Ba ràng buộc được so trên tỉ số chưa làm tròn (tính lại từ số đếm trong báo cáo); số ghi ra vẫn làm tròn 4 chữ số.
 - Lệnh mặc định `python src/ablation.py <run>/ablation_outer_oof.npz <thư_mục>` cho đúng estimand trên. Báo cáo còn có
   accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.

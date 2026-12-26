@@ -128,6 +128,14 @@ class TestInfeasibleOrder(unittest.TestCase):
     def test_fewer_missed_limits_first(self):
         self.better(counts(pending=500, caught=95), counts(pending=500, wrong=20, caught=97), [2, 3])
 
+    def test_every_feasible_report_is_above_a_single_missed_limit(self):
+        with policy():
+            feasible, missed = counts(pending=280), counts(pending=0, wrong=21)       # coverage 0.72; 1.0 nhưng risk 0.021
+            self.assertTrue(decision.feasible(feasible))
+            self.assertEqual(sum(decision._violations(missed)), 1)
+            self.assertGreater(missed["coverage"], feasible["coverage"])
+            self.assertGreater(decision.rank(feasible), decision.rank(missed))
+
     def test_referring_everything_is_last_among_equal_misses(self):
         everything = counts(pending=1000)                                              # trượt coverage, risk
         self.better(counts(pending=500, wrong=5, caught=95), everything, [2, 2])       # trượt recall, coverage
