@@ -47,13 +47,7 @@ const ICON = {
   globe: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
   sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
-  moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
-  qr: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h1M20 14h1"/></svg>',
-  camera: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>',
-  phone: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
-  wallet: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 14h2"/></svg>',
-  projector: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
-  refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>'
+  moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
 };
 
 // ---------- Theme (Light / Dark Preview Toggle) ----------
@@ -245,123 +239,11 @@ const S = {
   // Blockchain state
   chain: null,
 
-  // Mobile <-> Desktop Linking state
-  loginMode: 'password', // 'password' | 'qr'
-  qrAuth: null,          // { id, secret, direction, expiresTs, status, error, deviceLabel }
-  qrConfirm: null,       // { id, direction, secret, info, userName, status, error }
-  sessions: [],
-  scanPairing: null,     // { electionId, token, expiresTs, devices: [] }
-  remote: null,          // { deviceId, deviceToken, label, electionId, electionName, max, candidates, templateRatio, uploadedCount, electionTotal, wsStatus, revokedReason, cameraActive, queue: [], uploading: false }
-  qrScanner: {
-    active: false,
-    busy: false,
-    error: '',
-    returnTo: 'join',
-    zoom: 1,
-    hwZoomMax: 1,
-    hwZoomApplied: 1,
-    digitalScale: 1,
-    torchSupported: false,
-    torchOn: false
-  },
-  wsStatus: 'idle',
-  pendingDeepLink: null,
-  netPanelOpen: false,
-
   // UI overlays
-  modal: null, // { type: 'confirm_vote' | 'confirm_close_e' | 'confirm_close_s' | 'confirm_delete' | 'qr_handoff', payload }
+  modal: null, // { type: 'confirm_vote' | 'confirm_close_e' | 'confirm_close_s' | 'confirm_delete', payload }
   nfcBusy: false,
   err: ''
 };
-
-// ---------- Active Realtime & Camera Handles ----------
-let _electionWS = null;
-let _electionPollTimer = null;
-let _qrAuthWS = null;
-let _qrAuthPollTimer = null;
-let _remoteWS = null;
-let _cameraStream = null;
-let _qrScanStream = null;
-let _qrScanRaf = 0;
-
-function stopElectionWS() {
-  if (_electionWS) { _electionWS.close(); _electionWS = null; }
-  clearInterval(_electionPollTimer);
-  _electionPollTimer = null;
-  S.wsStatus = 'idle';
-}
-
-function stopQrAuthWS() {
-  if (_qrAuthWS) { _qrAuthWS.close(); _qrAuthWS = null; }
-  clearInterval(_qrAuthPollTimer);
-  _qrAuthPollTimer = null;
-}
-
-function stopRemoteWS() {
-  if (_remoteWS) { _remoteWS.close(); _remoteWS = null; }
-}
-
-function stopCameraStream() {
-  if (_cameraStream) {
-    _cameraStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
-    _cameraStream = null;
-  }
-  if (S.remote) S.remote.cameraActive = false;
-}
-
-function stopQrScannerStream() {
-  if (_qrScanRaf) {
-    cancelAnimationFrame(_qrScanRaf);
-    clearTimeout(_qrScanRaf);
-    _qrScanRaf = 0;
-  }
-  if (_qrScanStream) {
-    _qrScanStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
-    _qrScanStream = null;
-  }
-  S.qrScanner.active = false;
-}
-
-function qrSvgHTML(url, size = 210) {
-  if (!window.KND_QR) return '<div class="field-hint">Không tải được bộ tạo mã QR.</div>';
-  try {
-    return `<div class="qr-box">${window.KND_QR.toSVG(url, { size })}</div>`;
-  } catch (err) {
-    return `<div class="alert warn">${esc(err.message)}</div>`;
-  }
-}
-
-function formatTimeShort(ts) {
-  if (!ts) return '—';
-  const d = new Date(ts * 1000);
-  return d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-}
-
-function networkPickerHTML() {
-  const nb = window.KND_LINK && window.KND_LINK.NetworkBase;
-  if (!nb) return '';
-  const cur = nb.getOrigin();
-  const isLocal = nb.isLocalhostOnly();
-  const chips = (nb.info && nb.info.suggested_origins) || [];
-  if (!S.netPanelOpen && !isLocal) {
-    return `<div class="row-start" style="justify-content:space-between;font-size:12.5px;color:var(--ink-muted);">
-      <span>Địa chỉ QR: <code style="font-family:var(--font-mono);">${esc(cur)}</code></span>
-      <button class="link-btn" style="font-size:12.5px;" data-act="toggle_net_panel" type="button">Đổi địa chỉ</button>
-    </div>`;
-  }
-  return `<div class="net-picker">
-    <div class="row">
-      <strong style="font-size:13px;">Địa chỉ máy chủ nhúng trong mã QR</strong>
-      <button class="link-btn" style="font-size:12px;" data-act="toggle_net_panel" type="button">${S.netPanelOpen ? 'Ẩn' : 'Tùy chỉnh'}</button>
-    </div>
-    ${isLocal ? '<p style="color:var(--warn);">Đang dùng localhost — điện thoại sẽ không mở được. Hãy chọn địa chỉ IP LAN hoặc dán URL HTTPS (tunnel/domain) của máy chủ.</p>' : ''}
-    ${chips.length ? `<div class="net-chips">${chips.map((u) => `<button class="net-chip ${cur === u ? 'active' : ''}" data-set-origin="${esc(u)}" type="button">${esc(u)}</button>`).join('')}</div>` : ''}
-    <div class="row-start" style="width:100%;">
-      <input class="input" id="custom-origin-in" placeholder="http://192.168.1.15:8000 hoặc https://..." value="${esc(cur)}" style="flex:1;height:36px;font-size:13px;font-family:var(--font-mono);">
-      <button class="btn btn-secondary btn-sm" data-act="apply_origin" type="button">Áp dụng</button>
-    </div>
-  </div>`;
-}
 
 function freshDraft() {
   return {
@@ -386,8 +268,8 @@ async function loadWorkspace() {
 const NAV_ITEMS = [
   ['home', 'Tổng quan', 'Tổng quan', ICON.home],
   ['list', 'Cuộc bầu cử', 'Bầu cử', ICON.list],
-  ['join', 'Quét QR / Nhập mã', 'Quét QR', ICON.qr],
-  ['wallet', 'Ví biên nhận', 'Biên nhận', ICON.wallet],
+  ['join', 'Tham gia bằng mã', 'Nhập mã', ICON.key],
+  ['notif', 'Thông báo', 'Thông báo', ICON.bell],
   ['me', 'Tài khoản', 'Tài khoản', ICON.user]
 ];
 
@@ -400,12 +282,9 @@ function workspaceShell(title, content, opts = {}) {
     `<button class="ws-nav-item ${activeTab === id ? 'active' : ''}" data-go="${id}">${ic}<span>${label}</span></button>`
   ).join('');
 
-  const mobileLinks = NAV_ITEMS.map(([id, _label, shortLabel, ic]) => {
-    if (id === 'join') {
-      return `<button class="nav-qr-btn ${activeTab === id ? 'active' : ''}" data-go="${id}"><span class="nav-qr-pill">${ic}</span><span>${shortLabel}</span></button>`;
-    }
-    return `<button class="${activeTab === id ? 'active' : ''}" data-go="${id}">${ic}<span>${shortLabel}</span></button>`;
-  }).join('');
+  const mobileLinks = NAV_ITEMS.map(([id, _label, shortLabel, ic]) =>
+    `<button class="${activeTab === id ? 'active' : ''}" data-go="${id}">${ic}<span>${shortLabel}</span></button>`
+  ).join('');
 
   return `<div class="ws">
     <aside class="ws-side" aria-label="Menu chính">
@@ -659,7 +538,7 @@ function renderLanding() {
       <section class="lp-hero">
         <div class="container lp-hero-grid">
           <div>
-            <h1>Tổ chức và tham gia bầu cử <br>tối giản, minh bạch</h1>
+            <h1>Tổ chức và tham gia bầu cử<br>tối giản, minh bạch</h1>
             <p class="lp-hero-lead">
               Hệ thống phục vụ bỏ phiếu điện tử ẩn danh và quét kiểm phiếu giấy tự động cho cơ quan nhà nước, đoàn thể và nhà trường — kiểm chứng độc lập bằng mã biên nhận và gốc Merkle.
             </p>
@@ -899,110 +778,11 @@ function renderAuthShell(title, subtitle, bodyHtml) {
   </div>`;
 }
 
-function qrScanWidgetHTML(opts = {}) {
-  const canLive = Boolean(window.KND_QR && window.KND_QR.canScanInBrowser());
-  const btnText = opts.buttonText || 'Mở màn hình quét mã QR';
-  const busy = S.qrScanner.busy;
-  return `<div class="stack-sm" style="width:100%;">
-    ${canLive
-      ? `<button class="btn btn-primary btn-block btn-lg" data-act="qr_scan_open" ${busy ? 'disabled' : ''} type="button">${ICON.camera}<span>${busy ? 'Đang nhận diện mã QR…' : esc(btnText)}</span></button>`
-      : `<label class="btn btn-primary btn-block btn-lg" for="qr-cam-file" style="cursor:pointer;">${ICON.camera}<span>${busy ? 'Đang nhận diện mã QR…' : esc(btnText)}</span><input id="qr-cam-file" type="file" accept="image/*" capture="environment" style="display:none;"></label>
-         <p class="field-hint" style="text-align:center;">Đang mở qua HTTP thường nên trình duyệt khóa camera trực tiếp. Hãy chạy <code>start_https.bat</code> rồi mở link <b>https://…:8443</b> để mở màn hình quét live có thu phóng 2× / 5×.</p>`}
-    <div style="text-align:center;">
-      <label class="link-btn" for="qr-gal-file" style="font-size:13px;cursor:pointer;">Hoặc chọn ảnh mã QR từ thư viện<input id="qr-gal-file" type="file" accept="image/*" style="display:none;"></label>
-    </div>
-    ${S.qrScanner.error ? `<p class="error-msg" style="text-align:center;">${esc(S.qrScanner.error)}</p>` : ''}
-  </div>`;
-}
-
-// ---------- Dedicated Fullscreen QR Scanner Screen (with 1x / 2x / 5x Zoom) ----------
-function renderQrScannerScreen() {
-  const qs = S.qrScanner;
-  const levels = [1, 2, 5];
-  return `<div class="qr-fs-screen">
-    <video id="qr-video" class="qr-fs-video" autoplay playsinline muted style="transform:scale(${qs.digitalScale || 1});"></video>
-
-    <div class="qr-fs-overlay">
-      <header class="qr-fs-topbar">
-        <button class="qr-fs-pill-btn" data-act="qr_scan_close" type="button" aria-label="Quay lại">${ICON.back}<span>Quay lại</span></button>
-        <div class="qr-fs-title">Quét mã QR</div>
-        <button class="qr-fs-icon-btn ${qs.torchOn ? 'active' : ''}" id="qr-torch-btn" data-act="qr_torch_toggle" type="button" style="visibility:${qs.torchSupported ? 'visible' : 'hidden'};" aria-label="Bật hoặc tắt đèn flash" title="Đèn flash">⚡</button>
-      </header>
-
-      <div class="qr-fs-center">
-        <div class="qr-fs-reticle">
-          <span class="qr-corner tl"></span>
-          <span class="qr-corner tr"></span>
-          <span class="qr-corner bl"></span>
-          <span class="qr-corner br"></span>
-          <span class="qr-scan-line"></span>
-        </div>
-        <p class="qr-fs-hint" id="qr-fs-hint">
-          ${qs.error
-            ? `<span style="color:#fca5a5;">${esc(qs.error)}</span>`
-            : (qs.busy ? 'Đang nhận diện mã QR…' : 'Đưa mã QR trên máy tính vào khung — tự động nhận và đăng nhập ngay')}
-        </p>
-
-        <div class="qr-zoom-bar" role="group" aria-label="Mức thu phóng camera">
-          ${levels.map((lv) => `
-            <button class="qr-zoom-btn ${qs.zoom === lv ? 'active' : ''}" data-qr-zoom="${lv}" type="button">${lv}×</button>
-          `).join('')}
-        </div>
-      </div>
-
-      <footer class="qr-fs-bottom">
-        <label class="qr-fs-pill-btn" for="qr-gal-file" style="cursor:pointer;">
-          ${ICON.upload}<span>Chọn ảnh QR từ thư viện</span>
-          <input id="qr-gal-file" type="file" accept="image/*" style="display:none;">
-        </label>
-        ${qs.error ? `<button class="qr-fs-pill-btn" data-act="qr_scan_retry" type="button">${ICON.refresh}<span>Thử lại camera</span></button>` : ''}
-      </footer>
-    </div>
-  </div>`;
-}
-
 function renderLogin() {
-  const isQr = S.loginMode === 'qr';
-  const q = S.qrAuth && S.qrAuth.direction === 'to_desktop' ? S.qrAuth : null;
-  const qrUrl = q && window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ qrlogin: q.id }) : '';
-
-  const scanFromLaptopBlock = `<div class="qr-login-scan-block stack-sm">
-    <div>
-      <strong style="font-size:15px;display:block;">Quét mã QR từ máy tính để đăng nhập</strong>
-      <p class="field-hint" style="margin-top:4px;">Trên máy tính đã đăng nhập, vào <b>Tài khoản → Tạo QR mở trên điện thoại</b>, rồi bấm nút dưới đây (không cần ứng dụng ngoài).</p>
-    </div>
-    ${qrScanWidgetHTML({ buttonText: 'Quét mã QR trên máy tính' })}
-    <form id="short-code-form" class="short-code-row">
-      <input class="input" id="short-code-in" placeholder="Hoặc nhập mã 6 ký tự…" maxlength="8" autocapitalize="characters" style="flex:1;min-width:0;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.08em;">
-      <button class="btn btn-secondary" type="submit">Vào ngay</button>
-    </form>
-  </div>`;
-
-  const showMyQrBlock = q
-    ? `<div class="qr-login-show-block stack" style="align-items:center;text-align:center;">
-        <div style="width:100%;text-align:left;">
-          <strong style="font-size:14.5px;display:block;">Hoặc dùng điện thoại đã đăng nhập quét mã này</strong>
-          <p class="field-hint" style="margin-top:2px;">Dùng khi bạn muốn đăng nhập vào thiết bị hiện tại bằng điện thoại đã đăng nhập sẵn.</p>
-        </div>
-        ${q.status === 'expired'
-          ? `<div class="alert warn" style="width:100%;">Mã QR đăng nhập đã hết hạn. Hãy bấm làm mới để tạo mã mới.</div>`
-          : `${qrSvgHTML(qrUrl, 200)}
-             <div class="live-pill ${S.wsStatus === 'open' ? '' : 'offline'}"><span class="live-dot"></span><span>Đang chờ điện thoại xác nhận…</span></div>`}
-        <div style="width:100%;text-align:left;">${networkPickerHTML()}</div>
-        <button class="btn btn-secondary btn-block" data-act="qr_login_refresh" type="button">${ICON.refresh}<span>Tạo mã QR mới</span></button>
-      </div>`
-    : `<div class="qr-login-show-block empty-state" style="padding:20px 12px;">
-        <strong>Đang khởi tạo mã QR đăng nhập…</strong>
-        <p class="field-hint">Mã chỉ có hiệu lực 2 phút và dùng một lần.</p>
-      </div>`;
-
-  const qrBody = `<div class="qr-login-layout">
-    ${showMyQrBlock}
-    <div class="divider qr-login-sep">hoặc</div>
-    ${scanFromLaptopBlock}
-  </div>`;
-
-  const passBody = `<form id="login-form" class="stack">
+  return renderAuthShell(
+    'Đăng nhập',
+    'Truy cập bảng điều khiển để tạo hoặc tham gia cuộc bầu cử.',
+    `<form id="login-form" class="stack">
       <div class="field">
         <label class="field-label" for="u">Email hoặc số điện thoại</label>
         <input class="input" id="u" placeholder="ten@donvi.edu.vn hoặc 09xxxxxxxx" autocomplete="username" required>
@@ -1015,16 +795,7 @@ function renderLogin() {
       <button class="btn btn-primary btn-block btn-lg" type="submit">Đăng nhập</button>
     </form>
     <div class="divider">hoặc</div>
-    <button class="btn btn-secondary btn-block" data-go="nfc" type="button">Đăng nhập bằng CCCD gắn chip (NFC)</button>`;
-
-  return renderAuthShell(
-    'Đăng nhập',
-    'Truy cập bảng điều khiển để tạo hoặc tham gia cuộc bầu cử.',
-    `<div class="auth-mode-tabs" role="tablist">
-      <button class="auth-mode-tab ${!isQr ? 'active' : ''}" data-act="login_mode_pw" type="button" role="tab">Mật khẩu</button>
-      <button class="auth-mode-tab ${isQr ? 'active' : ''}" data-act="login_mode_qr" type="button" role="tab">${ICON.qr} Quét QR</button>
-    </div>
-    ${isQr ? qrBody : passBody}
+    <button class="btn btn-secondary btn-block" data-go="nfc" type="button">Đăng nhập bằng CCCD gắn chip (NFC)</button>
     <p style="text-align:center;font-size:14px;color:var(--ink-muted);">
       Chưa có tài khoản? <button class="link-btn" data-go="register" type="button">Đăng ký tài khoản</button>
     </p>`
@@ -1099,19 +870,19 @@ function renderHome() {
   const featured = S.elections.slice(0, 3);
 
   const body = `
-    <section class="card row home-profile-card" style="padding:20px 24px;">
-      <div class="row-start" style="gap:12px;min-width:0;flex:1;">
+    <section class="card row" style="padding:20px 24px;">
+      <div class="row-start" style="gap:12px;">
         <div class="avatar lg">${esc(initialOf(S.user.name))}</div>
-        <div style="min-width:0;flex:1;">
-          <h2 style="font-size:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(S.user.name)}</h2>
+        <div>
+          <h2 style="font-size:18px;font-weight:500;">${esc(S.user.name)}</h2>
           <div class="row-start" style="margin-top:4px;gap:8px;">
             <span class="seal-dot"></span>
-            <span style="font-size:13px;color:var(--ink-muted);overflow-wrap:anywhere;">${esc(S.user.email || 'Tài khoản đã xác thực')} · Sẵn sàng bầu cử</span>
+            <span style="font-size:13px;color:var(--ink-muted);">${esc(S.user.email || 'Tài khoản đã xác thực')} · Sẵn sàng bầu cử</span>
           </div>
         </div>
       </div>
       <div class="row-start">
-        <button class="btn btn-secondary" data-go="join" type="button">${ICON.qr}<span>Quét QR / Nhập mã</span></button>
+        <button class="btn btn-secondary" data-go="join" type="button">${ICON.key}<span>Tham gia bằng mã</span></button>
       </div>
     </section>
 
@@ -1195,29 +966,16 @@ function renderJoin() {
   const q = S.joinQuery.trim().toLowerCase();
   const matches = S.elections.filter((e) => !q || e.name.toLowerCase().includes(q));
 
-  const qrScanCard = `<section class="card stack">
-    <div class="row">
-      <div>
-        <h2 class="card-title">Quét mã QR trực tiếp trong web</h2>
-        <p class="card-desc">Quét QR mời bỏ phiếu, QR ghép nối chụp phiếu giấy hoặc QR đăng nhập máy tính mà không cần ứng dụng ngoài.</p>
-      </div>
-      <span style="color:var(--brand);">${ICON.qr}</span>
-    </div>
-    ${qrScanWidgetHTML({ buttonText: 'Quét mã QR trên máy tính' })}
-  </section>`;
-
   const body = `
-    ${qrScanCard}
-
     <section class="card stack">
       <div>
-        <h2 class="card-title">Hoặc nhập mã mời / dán liên kết QR</h2>
-        <p class="card-desc">Nhập mã do đơn vị tổ chức cung cấp (ví dụ: KND-7H2Q9X) hoặc dán trực tiếp đường link từ mã QR.</p>
+        <h2 class="card-title">Tham gia bằng mã mời</h2>
+        <p class="card-desc">Nhập mã do cơ quan hoặc nhà trường cung cấp (ví dụ: KND-7H2Q9X).</p>
       </div>
       <form id="join-code-form" class="stack-sm">
         <div class="row" style="align-items:stretch;">
-          <input class="input" id="code" placeholder="KND-XXXXXX hoặc dán link QR…" style="flex:1;min-width:0;font-family:var(--font-mono);font-weight:500;" value="${esc(S.pendingCode)}">
-          <button class="btn btn-primary" type="submit">Tiếp tục</button>
+          <input class="input" id="code" placeholder="KND-XXXXXX" autocapitalize="characters" style="flex:1;min-width:200px;font-family:var(--font-mono);font-weight:500;text-transform:uppercase;" value="${esc(S.pendingCode)}">
+          <button class="btn btn-primary" type="submit">Tham gia ngay</button>
         </div>
         <p class="error-msg" id="err">${esc(S.err)}</p>
       </form>
@@ -1225,7 +983,7 @@ function renderJoin() {
 
     <section class="card stack">
       <div>
-        <h2 class="card-title">Tìm theo tên cuộc bầu cử</h2>
+        <h2 class="card-title">Hoặc tìm theo tên cuộc bầu cử</h2>
         <p class="card-desc">Chọn nhanh từ các cuộc bầu cử đang có trên hệ thống.</p>
       </div>
       <input class="input" id="join-q" placeholder="Nhập tên cuộc bầu cử..." value="${esc(S.joinQuery)}">
@@ -1235,7 +993,7 @@ function renderJoin() {
     </section>
   `;
 
-  return workspaceShell('Quét QR & Tham gia', body, { tab: 'join', narrow: true });
+  return workspaceShell('Tham gia cuộc bầu cử', body, { tab: 'join', narrow: true });
 }
 
 function renderJoinMatchesHTML(matches) {
@@ -1298,52 +1056,7 @@ function renderNotif() {
   return workspaceShell('Thông báo', body, { tab: 'notif', narrow: true });
 }
 
-function renderWallet() {
-  const items = window.KND_LINK ? window.KND_LINK.ReceiptWallet.list() : [];
-  const body = `
-    <section class="card stack-sm">
-      <div class="row">
-        <div>
-          <h2 class="card-title">Ví biên nhận cục bộ</h2>
-          <p class="card-desc">Mã biên nhận chỉ lưu trên trình duyệt thiết bị này (không gửi lên máy chủ để bảo toàn ẩn danh lá phiếu). Khi cuộc bầu cử đóng, bấm <b>Kiểm tra phiếu</b> để tự động đối chiếu gốc Merkle v2.</p>
-        </div>
-        <span style="color:var(--brand);">${ICON.wallet}</span>
-      </div>
-    </section>
-
-    ${items.length
-      ? `<div class="stack">${items.map((w) => {
-          const el = S.elections.find((x) => x.id === w.electionId);
-          const closed = el && el.status === 'closed';
-          return `<article class="wallet-card">
-            <div class="stack-sm" style="gap:4px;">
-              <div class="row-start">
-                <strong>${esc(el ? el.name : w.electionName)}</strong>
-                ${el ? statusBadge(el) : '<span class="badge badge-neutral">Đã lưu</span>'}
-              </div>
-              <div class="wallet-receipt">${esc(w.receipt)}</div>
-              <span class="field-hint">Lưu lúc ${esc(formatTimeShort(w.savedAt / 1000))}</span>
-            </div>
-            <div class="row-start">
-              <button class="btn btn-secondary btn-sm" data-copy-rc="${esc(w.receipt)}" type="button">${ICON.copy}<span>Chép</span></button>
-              ${closed
-                ? `<button class="btn btn-primary btn-sm" data-wallet-verify="${esc(w.electionId)}" data-wallet-rc="${esc(w.receipt)}" type="button">${ICON.shield}<span>Kiểm tra phiếu</span></button>`
-                : '<span class="badge badge-neutral">Chờ đóng bầu cử</span>'}
-              <button class="icon-btn" data-wallet-rm="${esc(w.electionId)}" data-wallet-rc="${esc(w.receipt)}" type="button" title="Xóa khỏi thiết bị" aria-label="Xóa biên nhận">${ICON.trash}</button>
-            </div>
-          </article>`;
-        }).join('')}</div>`
-      : `<div class="card empty-state">
-          <strong>Chưa có mã biên nhận nào trên thiết bị này</strong>
-          <p>Sau khi bỏ phiếu điện tử, mã biên nhận 10 ký tự sẽ tự động được lưu tại đây để bạn không bị thất lạc.</p>
-          <button class="btn btn-secondary btn-sm" data-go="join" type="button" style="margin-top:8px;">${ICON.qr}<span>Quét QR / Tham gia bầu cử</span></button>
-        </div>`}
-  `;
-  return workspaceShell('Ví biên nhận', body, { tab: 'wallet', narrow: true });
-}
-
 function renderProfile() {
-  const otherSessions = S.sessions.filter((s) => !s.current);
   const body = `
     <section class="card stack">
       <div class="row-start" style="gap:16px;">
@@ -1357,71 +1070,20 @@ function renderProfile() {
     </section>
 
     <section class="card stack">
+      <h3 class="card-title">Tùy chọn tài khoản</h3>
       <div class="row">
-        <div>
-          <h3 class="card-title">Liên kết nhanh giữa Máy tính &amp; Điện thoại</h3>
-          <p class="card-desc">Đăng nhập sang điện thoại bằng mã QR dùng 1 lần (hết hạn sau 90 giây) mà không cần nhập lại mật khẩu.</p>
-        </div>
-        <span style="color:var(--brand);">${ICON.phone}</span>
-      </div>
-      <div class="row-start">
-        <button class="btn btn-primary btn-sm" data-act="open_handoff_qr" type="button">${ICON.qr}<span>Tạo QR mở trên điện thoại</span></button>
-        <button class="btn btn-secondary btn-sm" data-go="join" type="button">${ICON.camera}<span>Quét QR đăng nhập máy tính</span></button>
-      </div>
-    </section>
-
-    <section class="card stack">
-      <div class="row">
-        <div>
-          <h3 class="card-title">Thiết bị đang đăng nhập (${S.sessions.length || 1})</h3>
-          <p class="card-desc">Theo dõi và đăng xuất từ xa các phiên trên máy tính hoặc điện thoại khác.</p>
-        </div>
-        <div class="row-start">
-          <button class="btn btn-ghost btn-sm" data-act="refresh_sessions" type="button">${ICON.refresh}<span>Làm mới</span></button>
-          ${otherSessions.length ? '<button class="btn btn-danger-outline btn-sm" data-revoke-sess="others" type="button">Đăng xuất thiết bị khác</button>' : ''}
-        </div>
-      </div>
-      <div class="stack-sm">
-        ${S.sessions.length
-          ? S.sessions.map((s) => `
-              <div class="device-item">
-                <div class="device-meta">
-                  <strong>
-                    <span class="status-dot ${s.current ? 'online' : ''}"></span>
-                    <span>${esc(s.device_label)}</span>
-                    ${s.current ? '<span class="badge badge-ok">Thiết bị này</span>' : ''}
-                  </strong>
-                  <small>Hoạt động gần nhất: ${esc(formatTimeShort(s.last_seen_ts || s.created_ts))}</small>
-                </div>
-                ${s.current ? '' : `<button class="btn btn-danger-outline btn-sm" data-revoke-sess="${esc(s.id)}" type="button">Đăng xuất</button>`}
-              </div>
-            `).join('')
-          : '<p class="field-hint">Đang tải danh sách thiết bị…</p>'}
-      </div>
-    </section>
-
-    <section class="card stack">
-      <h3 class="card-title">Tùy chọn khác</h3>
-      <div class="row">
-        <div>
-          <strong style="font-size:14px;font-weight:500;">Thông báo hệ thống</strong>
-          <p class="card-desc">Xem các cuộc bầu cử đang mở và nhắc việc quản lý.</p>
-        </div>
-        <button class="btn btn-secondary btn-sm" data-go="notif" type="button">${ICON.bell}<span>Xem thông báo</span></button>
-      </div>
-      <div class="row" style="padding-top:16px;border-top:1px solid var(--line);">
         <div>
           <strong style="font-size:14px;font-weight:500;">Xác thực CCCD gắn chip (NFC)</strong>
           <p class="card-desc">Mô phỏng quy trình quét thẻ CCCD cho bản thử nghiệm.</p>
         </div>
-        <button class="btn btn-secondary btn-sm" data-go="nfc" type="button">Mở mô phỏng NFC</button>
+        <button class="btn btn-secondary btn-sm" data-go="nfc">Mở mô phỏng NFC</button>
       </div>
       <div class="row" style="padding-top:16px;border-top:1px solid var(--line);">
         <div>
           <strong style="font-size:14px;font-weight:500;">Đăng xuất khỏi phiên hiện tại</strong>
           <p class="card-desc">Xóa mã phiên trên trình duyệt này và quay về trang giới thiệu.</p>
         </div>
-        <button class="btn btn-danger-outline btn-sm" data-act="logout" type="button">${ICON.logout}<span>Đăng xuất</span></button>
+        <button class="btn btn-danger-outline btn-sm" data-act="logout">${ICON.logout}<span>Đăng xuất</span></button>
       </div>
     </section>
   `;
@@ -1535,26 +1197,22 @@ function renderCreateElectronic() {
 }
 
 function renderCreated() {
-  const joinUrl = window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ join: S.newCode }) : '';
   const body = `
-    <section class="card stack" style="text-align:center;padding:30px 24px;">
+    <section class="card stack" style="text-align:center;padding:34px 26px;">
       <div class="success-icon">${ICON.checkLg}</div>
       <div>
         <h2 style="font-size:22px;font-weight:500;">Tạo cuộc bầu cử thành công</h2>
-        <p class="card-desc" style="margin-top:8px;">Cử tri có thể quét mã QR trên điện thoại hoặc nhập mã mời bên dưới để vào phòng phiếu ngay.</p>
+        <p class="card-desc" style="margin-top:8px;">Chia sẻ mã mời dưới đây cho cử tri để tham gia bỏ phiếu.</p>
       </div>
-      <div style="display:flex;justify-content:center;">${qrSvgHTML(joinUrl, 200)}</div>
       <div class="code-showcase">
         <span class="code-showcase-label">Mã cuộc bầu cử</span>
         <span class="code-showcase-val">${esc(S.newCode)}</span>
       </div>
-      <div style="text-align:left;">${networkPickerHTML()}</div>
       <div class="row" style="justify-content:center;">
         <button class="btn btn-primary" data-act="copy_code" type="button">${ICON.copy}<span>Sao chép mã</span></button>
-        <button class="btn btn-secondary" data-act="share_code" type="button">Chia sẻ liên kết mời</button>
+        <button class="btn btn-secondary" data-act="share_code" type="button">Chia sẻ nội dung mời</button>
       </div>
       <div class="row" style="justify-content:center;padding-top:10px;border-top:1px solid var(--line);">
-        ${S.newElectionId ? `<button class="btn btn-secondary btn-sm" data-projector="${S.newElectionId}" type="button">${ICON.projector}<span>Trình chiếu QR</span></button>` : ''}
         ${S.newElectionId ? `<button class="btn btn-ghost btn-sm" data-manage-e="${S.newElectionId}">Quản lý cuộc bầu cử này</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-go="home">Về bảng điều khiển</button>
       </div>
@@ -1568,37 +1226,25 @@ function renderCreated() {
 function renderManageElectronic() {
   const e = S.cur;
   if (!e) return renderHome();
-  const joinUrl = e.code && window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ join: e.code }) : '';
 
   const body = `
     <section class="card stack">
       <div class="row">
         <div class="row-start">${typeBadge(e)}${statusBadge(e)}</div>
-        <span class="live-pill ${S.wsStatus === 'open' ? '' : 'offline'}"><span class="live-dot"></span><span>${S.wsStatus === 'open' ? 'Đang cập nhật trực tiếp' : 'Đang đồng bộ…'}</span></span>
+        <span style="font-size:13px;color:var(--ink-muted);">${esc(e.date)}</span>
       </div>
       <div>
         <h2 style="font-size:20px;font-weight:500;">${esc(e.name)}</h2>
-        <p class="card-desc" style="margin-top:4px;">${esc(e.date)}${e.desc ? ' · ' + esc(e.desc) : ''}</p>
+        ${e.desc ? `<p class="card-desc" style="margin-top:8px;">${esc(e.desc)}</p>` : ''}
       </div>
-      <div class="qr-panel">
-        ${qrSvgHTML(joinUrl, 190)}
-        <div class="stack-sm">
-          <div>
-            <span class="code-showcase-label">Mã mời cử tri (quét QR trên điện thoại để vào thẳng phòng phiếu)</span>
-            <div class="code-showcase-val" style="font-size:28px;margin-top:4px;">${esc(e.code || '')}</div>
-          </div>
-          <div style="font-size:15px;color:var(--ink-secondary);">
-            Số lượt đã bỏ phiếu: <strong id="live-vote-count" style="font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;">${e.count || 0}</strong> phiếu
-            <span class="field-hint">(kết quả niêm phong đến khi đóng)</span>
-          </div>
-          <div class="row-start" style="margin-top:4px;">
-            <button class="btn btn-primary btn-sm" data-projector="${e.id}" type="button">${ICON.projector}<span>Trình chiếu QR</span></button>
-            <button class="btn btn-secondary btn-sm" data-act="copy_cur_code" type="button">${ICON.copy}<span>Chép mã</span></button>
-            <button class="btn btn-secondary btn-sm" data-copy-url="${esc(joinUrl)}" type="button">Chép link mời</button>
-          </div>
-        </div>
+      <div class="code-showcase">
+        <span class="code-showcase-label">Mã mời cử tri</span>
+        <span class="code-showcase-val">${esc(e.code || '')}</span>
       </div>
-      ${networkPickerHTML()}
+      <div class="row">
+        <span style="font-size:14px;color:var(--ink-secondary);">Số lượt đã bỏ phiếu: <strong style="font-weight:500;">${e.count || 0} phiếu</strong> (kết quả đang được niêm phong)</span>
+        <button class="btn btn-secondary btn-sm" data-act="copy_cur_code">${ICON.copy}<span>Sao chép mã</span></button>
+      </div>
     </section>
 
     <section class="card stack">
@@ -1631,42 +1277,6 @@ function renderManageElectronic() {
   `;
 
   return workspaceShell('Quản lý cuộc bầu cử', body, { back: 'list', narrow: true });
-}
-
-// ---------- Desktop Projector / Kiosk QR Mode ----------
-function renderProjector() {
-  const e = S.cur;
-  if (!e) return renderHome();
-  const joinUrl = e.code && window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ join: e.code }) : '';
-  return `<div class="projector-screen">
-    <header class="projector-bar">
-      ${brandLockup('Trình chiếu phòng phiếu')}
-      <div class="row-start">
-        <span class="live-pill ${S.wsStatus === 'open' ? '' : 'offline'}"><span class="live-dot"></span><span>${S.wsStatus === 'open' ? 'Đồng bộ thời gian thực' : 'Đang kết nối lại…'}</span></span>
-        ${themeToggleBtn(false)}
-        <button class="btn btn-secondary btn-sm" data-manage-e="${e.id}" type="button">${ICON.back}<span>Thoát trình chiếu</span></button>
-      </div>
-    </header>
-    <main class="projector-body">
-      <div>
-        <div class="row-start">${typeBadge(e)}${statusBadge(e)}</div>
-        <h1 class="projector-title">${esc(e.name)}</h1>
-        <p class="lp-hero-lead" style="margin-bottom:16px;">Mở <b>Camera điện thoại</b> quét mã QR bên cạnh để vào phòng bỏ phiếu điện tử ẩn danh, hoặc nhập mã:</p>
-        <div class="projector-code">${esc(e.code || '')}</div>
-        <div class="projector-counter">
-          <strong id="live-vote-count">${e.count || 0}</strong>
-          <div>
-            <div style="font-size:15px;font-weight:600;">lượt đã bỏ phiếu</div>
-            <div style="font-size:13px;color:var(--ink-muted);">Kết quả đang được niêm phong · Cập nhật tự động</div>
-          </div>
-        </div>
-        <div style="margin-top:20px;max-width:460px;">${networkPickerHTML()}</div>
-      </div>
-      <div class="projector-qr">
-        ${qrSvgHTML(joinUrl, 320)}
-      </div>
-    </main>
-  </div>`;
 }
 
 // ---------- Vote View ----------
@@ -1717,7 +1327,7 @@ function renderVote() {
       `).join('')}
     </section>
 
-    <div class="sticky-cta">
+    <div class="row">
       <button class="btn btn-secondary" data-go="list" type="button">Quay lại</button>
       <button class="btn btn-primary btn-lg" data-act="vote_review" ${S.pick === null ? 'disabled' : ''} type="button">Xác nhận bỏ phiếu</button>
     </div>
@@ -1732,7 +1342,7 @@ function renderVoteDone() {
       <div class="success-icon">${ICON.checkLg}</div>
       <div>
         <h2 style="font-size:22px;font-weight:500;">Bỏ phiếu thành công</h2>
-        <p class="card-desc" style="margin-top:8px;">Cảm ơn bạn đã tham gia. Mã biên nhận đã được <strong>tự động lưu vào Ví biên nhận</strong> trên thiết bị này để bạn kiểm tra lá phiếu sau khi cuộc bầu cử đóng.</p>
+        <p class="card-desc" style="margin-top:8px;">Cảm ơn bạn đã tham gia. Hãy lưu mã biên nhận dưới đây để tự kiểm tra lá phiếu sau khi cuộc bầu cử đóng.</p>
       </div>
       <div class="code-showcase">
         <span class="code-showcase-label">Mã biên nhận lá phiếu</span>
@@ -1740,8 +1350,7 @@ function renderVoteDone() {
       </div>
       <div class="row" style="justify-content:center;">
         <button class="btn btn-primary" data-act="copy_receipt" type="button">${ICON.copy}<span>Sao chép mã biên nhận</span></button>
-        <button class="btn btn-secondary" data-go="wallet" type="button">${ICON.wallet}<span>Mở Ví biên nhận</span></button>
-        <button class="btn btn-ghost" data-go="home" type="button">Về bảng điều khiển</button>
+        <button class="btn btn-secondary" data-go="home" type="button">Về bảng điều khiển</button>
       </div>
     </section>
   `;
@@ -1799,70 +1408,10 @@ function renderScanManage() {
         <div><button class="btn btn-primary" data-act="scfg" type="button">Lưu cấu hình mẫu phiếu</button></div>
       </section>`;
 
-  const pair = S.scanPairing && S.scanPairing.electionId === S.scid ? S.scanPairing : null;
-  const pairUrl = pair && pair.token && window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ pair: pair.token }) : '';
-  const devices = (pair && pair.devices) || [];
-
-  const phoneLinkSection = c.configured
-    ? `<section class="card stack">
-        <div class="row">
-          <div>
-            <h3 class="card-title">Liên kết điện thoại chụp phiếu giấy (Realtime)</h3>
-            <p class="card-desc">Cho phép nhiều điện thoại trong tổ kiểm phiếu quét QR để chụp phiếu trực tiếp (không cần đăng nhập, chỉ có quyền gửi ảnh).</p>
-          </div>
-          <span class="live-pill ${S.wsStatus === 'open' ? '' : 'offline'}"><span class="live-dot"></span><span>${S.wsStatus === 'open' ? 'Đang nhận trực tiếp' : 'Đang đồng bộ…'}</span></span>
-        </div>
-
-        ${pair && pair.token
-          ? `<div class="qr-panel">
-               ${qrSvgHTML(pairUrl, 190)}
-               <div class="stack-sm">
-                 <strong style="font-size:15px;">Quét mã QR bằng điện thoại để chụp phiếu</strong>
-                 <p class="field-hint">Điện thoại sau khi quét sẽ vào thẳng trạm chụp phiếu và gửi realtime về màn hình này. Mã có hiệu lực đến ${esc(formatTimeShort(pair.expiresTs))}.</p>
-                 <div class="qr-url-row">
-                   <span class="qr-url-code">${esc(pairUrl)}</span>
-                   <button class="btn btn-secondary btn-sm" data-copy-url="${esc(pairUrl)}" type="button">${ICON.copy}<span>Chép link</span></button>
-                 </div>
-                 <div class="row-start" style="margin-top:4px;">
-                   <button class="btn btn-secondary btn-sm" data-act="scan_pair_regen" type="button">${ICON.refresh}<span>Tạo mã QR mới</span></button>
-                   <button class="btn btn-danger-outline btn-sm" data-act="scan_pair_revoke" type="button">Thu hồi &amp; ngắt tất cả</button>
-                 </div>
-               </div>
-             </div>
-             ${networkPickerHTML()}`
-          : `<div class="row-start">
-               <button class="btn btn-primary" data-act="scan_pair_open" type="button">${ICON.qr}<span>Tạo mã QR liên kết điện thoại</span></button>
-               <span class="field-hint">Hỗ trợ nhiều điện thoại chụp song song cùng lúc.</span>
-             </div>`}
-
-        <div class="stack-sm">
-          <div class="row">
-            <span class="field-label">Thiết bị chụp đang ghép nối (${devices.length})</span>
-            ${pair ? `<button class="btn btn-ghost btn-sm" data-act="scan_pair_refresh" type="button">${ICON.refresh}<span>Cập nhật</span></button>` : ''}
-          </div>
-          ${devices.length
-            ? devices.map((dev) => `
-                <div class="device-item">
-                  <div class="device-meta">
-                    <strong>
-                      <span class="status-dot ${dev.online ? 'online' : ''}"></span>
-                      <span>${esc(dev.label)}</span>
-                      <span class="badge ${dev.online ? 'badge-ok' : 'badge-neutral'}">${dev.online ? 'Đang trực tuyến' : 'Ngoại tuyến'}</span>
-                    </strong>
-                    <small>Đã gửi ${dev.uploaded_count || 0} ảnh phiếu · Hoạt động lúc ${esc(formatTimeShort(dev.last_seen_ts))}</small>
-                  </div>
-                  <button class="btn btn-danger-outline btn-sm" data-scan-kick="${esc(dev.id)}" type="button">Ngắt kết nối</button>
-                </div>
-              `).join('')
-            : '<p class="field-hint">Chưa có điện thoại nào ghép nối. Bấm tạo mã QR ở trên rồi dùng điện thoại quét để bắt đầu chụp phiếu.</p>'}
-        </div>
-      </section>`
-    : '';
-
   const uploadSection = c.configured
     ? `<section class="card stack">
         <div>
-          <h3 class="card-title">2. Tải ảnh phiếu bầu từ máy tính</h3>
+          <h3 class="card-title">2. Tải ảnh phiếu bầu</h3>
           <p class="card-desc">Chọn nhiều ảnh JPG/PNG cùng lúc hoặc một tệp ZIP chứa các ảnh phiếu. Ảnh trùng lặp sẽ tự động bỏ qua.</p>
         </div>
         <label class="dropzone" id="scan-dropzone" for="uf">
@@ -1872,8 +1421,7 @@ function renderScanManage() {
           <input id="uf" type="file" accept="image/jpeg,image/png,.zip,application/zip" multiple>
         </label>
         <p class="field-hint" id="upst" style="font-weight:600;color:var(--brand);">${esc(S.upStatus)}</p>
-      </section>
-      ${phoneLinkSection}`
+      </section>`
     : '';
 
   const invalidSummary = Object.entries(c.invalid).map(([k, v]) => `${LABELS[k] || k}: ${v}`).join(' · ') || '0';
@@ -2018,7 +1566,7 @@ function renderReview() {
       ` : ''}
 
       <p class="error-msg" id="err">${esc(S.err)}</p>
-      <div class="sticky-cta">
+      <div class="row">
         <button class="btn btn-secondary" data-go="scanm" type="button">Quay lại</button>
         <button class="btn btn-primary" data-act="rsave" type="button">Lưu quyết định</button>
       </div>
@@ -2026,152 +1574,6 @@ function renderReview() {
   `;
 
   return workspaceShell('Xác minh phiếu bầu', body, { back: 'scanm', narrow: true });
-}
-
-// ---------- Mobile Remote Paper Scanner Screen (Phone-as-Scanner) ----------
-function renderRemoteScan() {
-  const rm = S.remote;
-  if (!rm) {
-    return renderAuthShell(
-      'Đang ghép nối trạm chụp phiếu…',
-      'Vui lòng chờ trong giây lát để xác thực mã QR với máy tính.',
-      `<p class="error-msg" id="err">${esc(S.err)}</p>
-       <button class="btn btn-secondary btn-block" data-go="landing" type="button">Về trang chủ</button>`
-    );
-  }
-
-  const canLive = Boolean(window.KND_LINK && window.KND_LINK.CameraHelper.canLiveCamera());
-  const ratio = rm.templateRatio || 1.41;
-
-  if (rm.revokedReason) {
-    return `<div class="remote-scan-app">
-      <header class="remote-header">
-        ${brandLockup('Trạm chụp phiếu')}
-        <span class="badge badge-neutral">Đã ngắt</span>
-      </header>
-      <main class="remote-body">
-        <section class="card stack" style="text-align:center;padding:28px 20px;">
-          <h2 style="font-size:20px;">Phiên chụp phiếu đã kết thúc</h2>
-          <p class="card-desc">${esc(rm.revokedReason)}</p>
-          <p class="field-hint">Tổng số ảnh đã gửi từ điện thoại này: <strong>${rm.uploadedCount || 0} phiếu</strong>.</p>
-          <button class="btn btn-primary btn-block" data-act="remote_exit" type="button">Đóng trạm chụp</button>
-        </section>
-      </main>
-    </div>`;
-  }
-
-  const queueHtml = rm.queue.length
-    ? rm.queue.slice(0, 12).map((it) => {
-        const cls = it.state === 'ok' ? 'ok' : (it.state === 'warn' ? 'warn' : (it.state === 'err' ? 'err' : ''));
-        return `<div class="queue-item ${cls}">
-          <div style="min-width:0;">
-            <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.name)}</strong>
-            <span style="font-size:12.5px;color:var(--ink-secondary);">${esc(it.msg)}</span>
-          </div>
-          ${it.state === 'sending' ? '<span class="badge badge-neutral">Đang gửi…</span>' : `<span class="badge ${it.state === 'ok' ? 'badge-ok' : (it.state === 'warn' ? 'badge-warn' : 'badge-brand')}">${esc(it.tag)}</span>`}
-        </div>`;
-      }).join('')
-    : '<p class="field-hint" style="text-align:center;padding:12px 0;">Chưa có phiếu nào được chụp. Đặt tờ phiếu phẳng, đủ sáng rồi bấm chụp — ảnh sẽ tự động gửi về máy tính.</p>';
-
-  return `<div class="remote-scan-app">
-    <header class="remote-header">
-      <div style="min-width:0;">
-        <div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rm.electionName)}</div>
-        <div style="font-size:12px;color:var(--ink-muted);">${esc(rm.label)} · Đã gửi <strong>${rm.uploadedCount || 0}</strong> phiếu</div>
-      </div>
-      <div class="row-start">
-        <span class="live-pill ${rm.wsStatus === 'open' ? '' : 'offline'}"><span class="live-dot"></span><span>${rm.wsStatus === 'open' ? 'Đã liên kết' : 'Đang nối…'}</span></span>
-        <button class="icon-btn" data-act="remote_exit" type="button" title="Rời trạm chụp" aria-label="Rời trạm chụp">${ICON.logout}</button>
-      </div>
-    </header>
-
-    <main class="remote-body">
-      <section class="card stack-sm" style="padding:14px 16px;">
-        <div class="row" style="font-size:13.5px;">
-          <span>${rm.candidates.length} ứng viên · chọn tối đa <strong>${rm.max}</strong></span>
-          <span>Tổng trên máy tính: <strong>${rm.electionTotal ?? '—'}</strong></span>
-        </div>
-      </section>
-
-      ${canLive
-        ? `<section class="card stack-sm" style="padding:14px;">
-             <div class="camera-stage" style="aspect-ratio:${ratio > 1 ? '4 / 3' : '3 / 4'};">
-               <video id="remote-video" autoplay playsinline muted></video>
-               <div class="camera-guide">
-                 <div class="camera-guide-frame" style="aspect-ratio:${ratio};"></div>
-               </div>
-             </div>
-             <p class="field-hint" style="text-align:center;">Căn tờ phiếu thẳng góc nằm gọn trong khung nét đứt rồi bấm nút đỏ để chụp liên tiếp.</p>
-             <div class="camera-shutter-bar">
-               <label class="btn btn-secondary btn-sm" for="remote-gallery-in">${ICON.upload}<span>Thư viện</span><input id="remote-gallery-in" type="file" accept="image/jpeg,image/png" multiple style="display:none;"></label>
-               <button class="shutter-btn" data-act="remote_snap" type="button" aria-label="Chụp phiếu bầu"></button>
-               <button class="btn btn-secondary btn-sm" data-act="remote_cam_restart" type="button">${ICON.refresh}<span>Camera</span></button>
-             </div>
-           </section>`
-        : `<section class="card stack" style="padding:16px;">
-             <div class="alert">
-               Đang kết nối qua <b>HTTP mạng LAN</b> — sử dụng <b>Camera gốc của điện thoại</b> để chụp ảnh sắc nét và gửi thẳng lên máy tính.
-             </div>
-             <label class="native-capture-btn" for="remote-native-cam">
-               ${ICON.camera}
-               <span>Chụp ảnh phiếu bầu</span>
-               <small>Mở Camera điện thoại · Chụp xong tự gửi về máy tính</small>
-               <input id="remote-native-cam" type="file" accept="image/*" capture="environment">
-             </label>
-             <label class="btn btn-secondary btn-block" for="remote-gallery-in" style="cursor:pointer;">
-               ${ICON.upload}<span>Hoặc chọn nhiều ảnh từ thư viện điện thoại</span>
-               <input id="remote-gallery-in" type="file" accept="image/jpeg,image/png" multiple style="display:none;">
-             </label>
-           </section>`}
-
-      <section class="card stack-sm" style="padding:16px;">
-        <div class="row">
-          <h3 class="card-title" style="font-size:15px;">Lịch sử gửi gần đây (${rm.queue.length})</h3>
-          ${rm.uploading ? '<span class="badge badge-warn">Đang xử lý AI…</span>' : '<span class="badge badge-ok">Sẵn sàng</span>'}
-        </div>
-        <div class="queue-list">${queueHtml}</div>
-      </section>
-    </main>
-  </div>`;
-}
-
-// ---------- QR Auth Confirmation Screen (Both Directions) ----------
-function renderQrConfirm() {
-  const qc = S.qrConfirm;
-  if (!qc) return renderLanding();
-
-  if (qc.direction === 'to_desktop') {
-    return renderAuthShell(
-      'Xác nhận đăng nhập máy tính',
-      'Một máy tính đang yêu cầu đăng nhập vào tài khoản KND của bạn qua mã QR.',
-      `<div class="stack">
-        ${qc.error ? `<div class="alert danger">${esc(qc.error)}</div>` : ''}
-        <div class="alert">
-          <div><strong>Thiết bị yêu cầu:</strong> ${esc(qc.info || 'Máy tính')}</div>
-          <div style="margin-top:4px;"><strong>Tài khoản cấp quyền:</strong> ${esc(S.user.name)} (${esc(S.user.email)})</div>
-        </div>
-        ${qc.status === 'done'
-          ? `<div class="alert ok">Đã xác nhận! Máy tính sẽ tự động đăng nhập ngay lập tức.</div>
-             <button class="btn btn-primary btn-block" data-go="home" type="button">Về bảng điều khiển</button>`
-          : `<button class="btn btn-primary btn-block btn-lg" data-act="qr_approve_desktop" ${qc.status !== 'pending' ? 'disabled' : ''} type="button">Cho phép máy tính đăng nhập</button>
-             <button class="btn btn-secondary btn-block" data-go="home" type="button">Từ chối &amp; quay lại</button>`}
-      </div>`
-    );
-  }
-
-  return renderAuthShell(
-    'Nhận phiên đăng nhập từ máy tính',
-    'Chuyển nhanh tài khoản từ máy tính sang điện thoại này bằng mã QR dùng 1 lần.',
-    `<div class="stack">
-      ${qc.error ? `<div class="alert danger">${esc(qc.error)}</div>` : ''}
-      <div class="alert">
-        <div><strong>Tài khoản:</strong> ${esc(qc.userName || 'Tài khoản KND')}</div>
-        <div style="margin-top:4px;"><strong>Nguồn tạo mã:</strong> ${esc(qc.info || 'Máy tính')}</div>
-      </div>
-      <button class="btn btn-primary btn-block btn-lg" data-act="qr_claim_mobile" ${qc.status !== 'pending' ? 'disabled' : ''} type="button">Đăng nhập ngay trên điện thoại này</button>
-      <button class="btn btn-secondary btn-block" data-go="landing" type="button">Hủy bỏ</button>
-    </div>`
-  );
 }
 
 // ---------- Results & Verification ----------
@@ -2236,23 +1638,16 @@ function renderResults() {
         <p class="card-desc">Gốc Merkle v2 đại diện cho toàn bộ tập lá phiếu đã chốt.</p>
       </div>
       <div class="mono-hash">${esc(R.root)}</div>
-      ${R.scan ? '' : (() => {
-        const savedWallet = window.KND_LINK ? window.KND_LINK.ReceiptWallet.forElection(e.id) : null;
-        const defaultRc = S.receipt || (savedWallet ? savedWallet.receipt : '');
-        return `
+      ${R.scan ? '' : `
         <form id="verify-form" class="stack-sm">
-          <div class="row">
-            <label class="field-label" for="rc">Tra cứu phiếu của bạn bằng mã biên nhận</label>
-            ${savedWallet ? '<span class="badge badge-ok">Đã tự điền từ Ví biên nhận</span>' : ''}
-          </div>
+          <label class="field-label" for="rc">Tra cứu phiếu của bạn bằng mã biên nhận</label>
           <div class="row" style="align-items:stretch;">
-            <input class="input" id="rc" placeholder="Nhập mã biên nhận 10 ký tự..." autocapitalize="characters" value="${esc(defaultRc)}" style="flex:1;font-family:var(--font-mono);text-transform:uppercase;">
+            <input class="input" id="rc" placeholder="Nhập mã biên nhận 10 ký tự..." autocapitalize="characters" style="flex:1;font-family:var(--font-mono);text-transform:uppercase;">
             <button class="btn btn-primary" type="submit">Kiểm tra phiếu</button>
           </div>
           ${S.verifyMsg ? `<div class="alert ${S.verifyOk ? 'ok' : 'danger'}">${esc(S.verifyMsg)}</div>` : ''}
         </form>
-      `;
-      })()}
+      `}
     </section>
   `;
 
@@ -2328,33 +1723,6 @@ function renderModal() {
     </div>`;
   }
 
-  if (type === 'qr_handoff') {
-    const q = S.qrAuth && S.qrAuth.direction === 'to_mobile' ? S.qrAuth : null;
-    const url = q && window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ handoff: q.id, s: q.secret }) : '';
-    return `<div class="modal-backdrop" data-modal-bg="1">
-      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="m-title">
-        <h3 id="m-title">Mở tài khoản trên điện thoại</h3>
-        ${q && q.status === 'claimed'
-          ? `<div class="alert ok">Điện thoại <strong>${esc(q.deviceLabel || '')}</strong> đã nhận phiên đăng nhập thành công!</div>`
-          : q
-            ? `<div class="stack" style="align-items:center;text-align:center;">
-                 ${qrSvgHTML(url, 200)}
-                 ${q.shortCode ? `<div class="code-showcase" style="width:100%;padding:12px 16px;">
-                   <span class="code-showcase-label">Hoặc nhập mã nhanh 6 ký tự trên điện thoại</span>
-                   <span class="code-showcase-val" style="font-size:26px;margin-top:4px;">${esc(q.shortCode)}</span>
-                 </div>` : ''}
-                 <p class="card-desc">Trên điện thoại, mở <b>Đăng nhập → tab Quét QR</b> và bấm <b>Quét mã QR trên máy tính</b> (hoặc nhập mã 6 ký tự ở trên) để vào ngay tài khoản <strong>${esc(S.user.name)}</strong>. Hiệu lực 90 giây, dùng 1 lần.</p>
-                 <div style="width:100%;text-align:left;">${networkPickerHTML()}</div>
-               </div>`
-            : '<p class="card-desc">Đang tạo mã QR chuyển phiên…</p>'}
-        <div class="row">
-          <button class="btn btn-secondary" data-act="handoff_close" type="button">Đóng</button>
-          <button class="btn btn-primary" data-act="open_handoff_qr" type="button">${ICON.refresh}<span>Tạo mã mới</span></button>
-        </div>
-      </div>
-    </div>`;
-  }
-
   return '';
 }
 
@@ -2367,57 +1735,31 @@ const SCREENS = {
   home: renderHome,
   list: renderList,
   join: renderJoin,
-  wallet: renderWallet,
   notif: renderNotif,
   me: renderProfile,
   create: renderCreate,
   cevote: renderCreateElectronic,
   created: renderCreated,
   manage_e: renderManageElectronic,
-  projector: renderProjector,
   vote: renderVote,
   done: renderVoteDone,
   scanm: renderScanManage,
   review: renderReview,
-  remote_scan: renderRemoteScan,
-  qr_confirm: renderQrConfirm,
-  qr_scanner: renderQrScannerScreen,
   results: renderResults
 };
 
 function go(screen) {
-  const authedScreens = new Set(['home', 'list', 'join', 'wallet', 'notif', 'me', 'create', 'cevote', 'created', 'manage_e', 'projector', 'vote', 'done', 'scanm', 'review', 'results']);
+  const authedScreens = new Set(['home', 'list', 'join', 'notif', 'me', 'create', 'cevote', 'created', 'manage_e', 'vote', 'done', 'scanm', 'review', 'results']);
   if (authedScreens.has(screen) && !S.authed) {
     S.pendingIntent = screen;
     S.screen = 'login';
   } else {
     S.screen = screen;
   }
-  // Dọn các kết nối WebSocket / Camera không còn thuộc màn hình mới
-  if (!['manage_e', 'projector', 'scanm'].includes(S.screen)) stopElectionWS();
-  if (S.screen !== 'login') stopQrAuthWS();
-  if (S.screen !== 'remote_scan') { stopRemoteWS(); stopCameraStream(); }
-  if (S.screen !== 'qr_scanner') stopQrScannerStream();
-
   S.err = '';
   S.modal = null;
   render({ animateScreen: true });
   window.scrollTo(0, 0);
-
-  if (S.screen === 'me' && S.authed) loadSessions();
-  if (S.screen === 'login' && S.loginMode === 'qr') startDesktopQrLogin();
-  if ((S.screen === 'manage_e' || S.screen === 'projector') && S.cur) startElectionRealtime(S.cur.id, 'e');
-  if (S.screen === 'scanm' && S.scid) {
-    startElectionRealtime(S.scid, 's');
-    loadScanPairingState(S.scid);
-  }
-  if (S.screen === 'remote_scan' && S.remote && !S.remote.revokedReason) {
-    startRemoteRealtime();
-    if (window.KND_LINK && window.KND_LINK.CameraHelper.canLiveCamera()) startRemoteCamera();
-  }
-  if (S.screen === 'qr_scanner') {
-    startQrCameraScanner();
-  }
 }
 
 // ---------- GSAP 3 Engine (matchMedia + ScrollTrigger + ScrollToPlugin + GPU Transforms Only) ----------
@@ -2825,12 +2167,6 @@ async function copyText(text, okMsg) {
 
 async function afterAuthSuccess() {
   await loadWorkspace();
-  if (S.pendingDeepLink) {
-    const dl = S.pendingDeepLink;
-    S.pendingDeepLink = null;
-    await handleDeepLink(dl);
-    return;
-  }
   if (S.pendingCode) {
     const code = S.pendingCode;
     S.pendingCode = '';
@@ -2846,735 +2182,6 @@ async function afterAuthSuccess() {
     return;
   }
   go('home');
-}
-
-// ---------- Mobile <-> Desktop Linking Actions ----------
-function startElectionRealtime(eid, kind) {
-  stopElectionWS();
-  if (!TOKEN || !window.KND_LINK) return;
-  _electionWS = new window.KND_LINK.RealtimeClient(
-    () => `/ws/election/${encodeURIComponent(eid)}?token=${encodeURIComponent(TOKEN)}`,
-    async (msg) => {
-      if (msg.event === 'connected') {
-        if (typeof msg.count === 'number' && S.cur && S.cur.id === eid) {
-          S.cur.count = msg.count;
-          const cntEl = $('#live-vote-count');
-          if (cntEl) cntEl.textContent = String(msg.count);
-        }
-        if (Array.isArray(msg.devices) && S.scanPairing && S.scanPairing.electionId === eid) {
-          S.scanPairing.devices = msg.devices;
-          if (S.screen === 'scanm') render();
-        }
-      } else if (msg.event === 'vote_count' && msg.election_id === eid) {
-        const el = S.elections.find((x) => x.id === eid);
-        if (el) el.count = msg.count;
-        if (S.cur && S.cur.id === eid) S.cur.count = msg.count;
-        const cntEl = $('#live-vote-count');
-        if (cntEl) cntEl.textContent = String(msg.count);
-      } else if (msg.event === 'scan_device_update' && msg.election_id === eid) {
-        if (!S.scanPairing || S.scanPairing.electionId !== eid) {
-          S.scanPairing = { electionId: eid, token: null, expiresTs: 0, devices: msg.devices || [] };
-        } else {
-          S.scanPairing.devices = msg.devices || [];
-        }
-        if (S.screen === 'scanm') render();
-      } else if ((msg.event === 'scan_ballot_ingested' || msg.event === 'scan_ballot_reviewed') && msg.election_id === eid) {
-        if (S.screen === 'scanm' && S.scid === eid) {
-          try {
-            S.sc = await api(`/elections/${eid}/scan`);
-            render();
-            if (msg.event === 'scan_ballot_ingested' && msg.device_label) {
-              toast(`${msg.device_label}: ${msg.pending ? 'phiếu chờ xác minh' : (msg.label_vi || 'đã nhận phiếu mới')}`);
-            }
-          } catch (_) {}
-        }
-      } else if (msg.event === 'election_closed' && msg.election_id === eid) {
-        toast('Cuộc bầu cử đã đóng và chốt gốc Merkle.');
-        if (S.screen === 'projector' || S.screen === 'manage_e') {
-          await showResults(eid);
-        }
-      }
-    },
-    (st) => {
-      S.wsStatus = st;
-      document.querySelectorAll('.live-pill').forEach((p) => {
-        p.classList.toggle('offline', st !== 'open');
-      });
-    }
-  );
-  // Fallback polling nhẹ khi WS bị gián đoạn
-  _electionPollTimer = setInterval(async () => {
-    if (S.wsStatus === 'open') return;
-    try {
-      if (kind === 'e' && (S.screen === 'manage_e' || S.screen === 'projector')) {
-        const list = await api('/elections');
-        S.elections = list;
-        const fresh = list.find((x) => x.id === eid);
-        if (fresh && S.cur && S.cur.id === eid) {
-          S.cur = fresh;
-          const cntEl = $('#live-vote-count');
-          if (cntEl) cntEl.textContent = String(fresh.count || 0);
-        }
-      } else if (kind === 's' && S.screen === 'scanm' && S.scid === eid) {
-        S.sc = await api(`/elections/${eid}/scan`);
-        await loadScanPairingState(eid, true);
-        render();
-      }
-    } catch (_) {}
-  }, 5000);
-}
-
-async function loadScanPairingState(eid, silent = false) {
-  try {
-    const r = await api(`/elections/${eid}/scan/devices`);
-    S.scanPairing = {
-      electionId: eid,
-      token: r.pairing_token,
-      expiresTs: r.expires_ts,
-      devices: r.devices || []
-    };
-    if (!silent && S.screen === 'scanm') render();
-  } catch (_) {}
-}
-
-async function openOrRegenScanPairing(eid, forceNew = false) {
-  try {
-    if (window.KND_LINK) await window.KND_LINK.NetworkBase.load();
-    const r = await api(`/elections/${eid}/scan/pairing?force_new=${forceNew ? 1 : 0}`, { method: 'POST' });
-    S.scanPairing = {
-      electionId: eid,
-      token: r.pairing_token,
-      expiresTs: r.expires_ts,
-      devices: r.devices || []
-    };
-    render();
-    toast(forceNew ? 'Đã tạo mã QR ghép nối mới.' : 'Đã mở mã QR liên kết điện thoại.');
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function revokeScanPairing(eid) {
-  try {
-    const r = await api(`/elections/${eid}/scan/pairing`, { method: 'DELETE' });
-    S.scanPairing = { electionId: eid, token: null, expiresTs: 0, devices: [] };
-    render();
-    toast(`Đã thu hồi mã QR${r.disconnected ? ` và ngắt ${r.disconnected} điện thoại` : ''}.`);
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function kickScanDevice(eid, did) {
-  try {
-    await api(`/elections/${eid}/scan/devices/${encodeURIComponent(did)}`, { method: 'DELETE' });
-    if (S.scanPairing && S.scanPairing.electionId === eid) {
-      S.scanPairing.devices = (S.scanPairing.devices || []).filter((x) => x.id !== did);
-    }
-    render();
-    toast('Đã ngắt kết nối thiết bị chụp phiếu.');
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function joinRemoteScan(pairingToken) {
-  S.remote = null;
-  S.err = '';
-  go('remote_scan');
-  try {
-    const r = await api('/scan/remote/join', {
-      method: 'POST',
-      body: { pairing_token: pairingToken, label: '' }
-    });
-    S.remote = {
-      deviceId: r.device_id,
-      deviceToken: r.device_token,
-      label: r.label,
-      electionId: r.election_id,
-      electionName: r.election_name,
-      max: r.max,
-      candidates: r.candidates || [],
-      templateRatio: r.template_ratio || 1.41,
-      uploadedCount: 0,
-      electionTotal: null,
-      wsStatus: 'connecting',
-      revokedReason: '',
-      cameraActive: false,
-      queue: [],
-      uploading: false
-    };
-    if (window.KND_LINK) {
-      window.KND_LINK.RemoteScanStore.set({
-        deviceId: r.device_id,
-        deviceToken: r.device_token,
-        electionId: r.election_id
-      });
-    }
-    render();
-    startRemoteRealtime();
-    if (window.KND_LINK && window.KND_LINK.CameraHelper.canLiveCamera()) {
-      await startRemoteCamera();
-    }
-  } catch (err) {
-    S.err = err.message;
-    render();
-  }
-}
-
-function startRemoteRealtime() {
-  stopRemoteWS();
-  if (!S.remote || !window.KND_LINK) return;
-  const rm = S.remote;
-  _remoteWS = new window.KND_LINK.RealtimeClient(
-    () => `/ws/scan-device/${encodeURIComponent(rm.deviceId)}?token=${encodeURIComponent(rm.deviceToken)}`,
-    (msg) => {
-      if (!S.remote) return;
-      if (msg.event === 'revoked') {
-        S.remote.revokedReason = msg.reason || 'Máy tính đã ngắt kết nối thiết bị này.';
-        stopCameraStream();
-        stopRemoteWS();
-        if (window.KND_LINK) window.KND_LINK.RemoteScanStore.clear();
-        render();
-      } else if (msg.event === 'election_closed') {
-        S.remote.revokedReason = 'Cuộc bầu cử đã đóng và chốt kết quả.';
-        stopCameraStream();
-        stopRemoteWS();
-        if (window.KND_LINK) window.KND_LINK.RemoteScanStore.clear();
-        render();
-      }
-    },
-    (st, code) => {
-      if (!S.remote) return;
-      S.remote.wsStatus = st;
-      if (st === 'rejected') {
-        S.remote.revokedReason = code === 4409
-          ? 'Cuộc bầu cử đã đóng.'
-          : 'Phiên chụp phiếu đã bị thu hồi hoặc hết hạn.';
-        stopCameraStream();
-        if (window.KND_LINK) window.KND_LINK.RemoteScanStore.clear();
-        render();
-        return;
-      }
-      document.querySelectorAll('.remote-header .live-pill').forEach((p) => {
-        p.classList.toggle('offline', st !== 'open');
-        const sp = p.querySelector('span:last-child');
-        if (sp) sp.textContent = st === 'open' ? 'Đã liên kết' : 'Đang nối…';
-      });
-    }
-  );
-}
-
-async function startRemoteCamera() {
-  stopCameraStream();
-  const vid = $('#remote-video');
-  if (!vid || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false
-    });
-    _cameraStream = stream;
-    vid.srcObject = stream;
-    if (S.remote) S.remote.cameraActive = true;
-  } catch (err) {
-    toast('Không mở được camera trực tiếp (' + err.message + '). Hãy dùng nút Thư viện hoặc kiểm tra quyền camera.');
-  }
-}
-
-function enqueueRemoteBlob(blob, name) {
-  if (!S.remote || S.remote.revokedReason) return;
-  const item = {
-    id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    name,
-    blob,
-    state: 'sending',
-    tag: 'Đang gửi',
-    msg: 'Đang tải ảnh lên máy chủ & phân loại AI…'
-  };
-  S.remote.queue.unshift(item);
-  render();
-  if (S.remote.cameraActive && _cameraStream) {
-    const vid = $('#remote-video');
-    if (vid) vid.srcObject = _cameraStream;
-  }
-  drainRemoteQueue();
-}
-
-async function drainRemoteQueue() {
-  const rm = S.remote;
-  if (!rm || rm.uploading || rm.revokedReason) return;
-  const next = [...rm.queue].reverse().find((x) => x.state === 'sending' && x.blob);
-  if (!next) return;
-  rm.uploading = true;
-  try {
-    const rs = await fetch(`/api/scan/remote/upload?name=${encodeURIComponent(next.name)}`, {
-      method: 'POST',
-      headers: {
-        'X-Scan-Device-Token': rm.deviceToken,
-        'Content-Type': 'application/octet-stream'
-      },
-      body: next.blob
-    });
-    const j = await rs.json().catch(() => null);
-    if (!rs.ok) {
-      if (rs.status === 401 || rs.status === 409) {
-        rm.revokedReason = (j && j.detail) || 'Phiên chụp phiếu đã bị ngắt.';
-        stopCameraStream();
-        stopRemoteWS();
-        if (window.KND_LINK) window.KND_LINK.RemoteScanStore.clear();
-      }
-      next.state = 'err';
-      next.tag = 'Lỗi';
-      next.msg = (j && j.detail) || `Lỗi gửi ảnh (${rs.status})`;
-    } else if (j.duplicate) {
-      next.state = 'warn';
-      next.tag = 'Trùng lặp';
-      next.msg = 'Ảnh phiếu này đã có trên máy tính (tự bỏ qua).';
-    } else if (j.pending) {
-      rm.uploadedCount = j.uploaded_count;
-      rm.electionTotal = j.election_total;
-      next.state = 'warn';
-      next.tag = 'Chờ duyệt';
-      next.msg = `AI gợi ý: ${j.label_vi || j.label} — đã chuyển vào hàng đợi duyệt trên máy tính.`;
-    } else {
-      rm.uploadedCount = j.uploaded_count;
-      rm.electionTotal = j.election_total;
-      next.state = j.label === 'valid' ? 'ok' : 'warn';
-      next.tag = j.label_vi || j.label;
-      next.msg = `Đã phân loại tự động và ghi sổ cái (độ tin cậy ${Math.round((j.conf || 0) * 100)}%).`;
-    }
-  } catch (_) {
-    next.state = 'err';
-    next.tag = 'Mất mạng';
-    next.msg = 'Không kết nối được máy chủ. Kiểm tra Wi-Fi và chụp lại.';
-  } finally {
-    next.blob = null;
-    rm.uploading = false;
-    render();
-    if (S.remote && !S.remote.revokedReason && _cameraStream) {
-      const vid = $('#remote-video');
-      if (vid) vid.srcObject = _cameraStream;
-    }
-    drainRemoteQueue();
-  }
-}
-
-async function startDesktopQrLogin() {
-  stopQrAuthWS();
-  S.qrAuth = null;
-  render();
-  try {
-    if (window.KND_LINK) await window.KND_LINK.NetworkBase.load();
-    const r = await api('/auth/qr/create', { method: 'POST', body: { direction: 'to_desktop' } });
-    S.qrAuth = { id: r.id, secret: r.secret, direction: 'to_desktop', expiresTs: r.expires_ts, status: 'pending' };
-    render();
-
-    const finishDesktopLogin = async (tok) => {
-      stopQrAuthWS();
-      S.qrAuth = null;
-      setToken(tok);
-      toast('Đã xác nhận đăng nhập từ điện thoại.');
-      await afterAuthSuccess();
-    };
-
-    if (window.KND_LINK) {
-      _qrAuthWS = new window.KND_LINK.RealtimeClient(
-        () => `/ws/qr-auth/${encodeURIComponent(r.id)}?secret=${encodeURIComponent(r.secret)}`,
-        async (msg) => {
-          if (msg.event === 'approved' && msg.token) {
-            await finishDesktopLogin(msg.token);
-          } else if (msg.event === 'cancelled' || msg.event === 'expired') {
-            if (S.qrAuth) S.qrAuth.status = 'expired';
-            stopQrAuthWS();
-            render();
-          }
-        },
-        (st) => {
-          S.wsStatus = st;
-        }
-      );
-    }
-    _qrAuthPollTimer = setInterval(async () => {
-      if (!S.qrAuth || S.qrAuth.id !== r.id) { stopQrAuthWS(); return; }
-      if (Date.now() / 1000 > S.qrAuth.expiresTs) {
-        S.qrAuth.status = 'expired';
-        stopQrAuthWS();
-        render();
-        return;
-      }
-      try {
-        const pr = await api(`/auth/qr/${encodeURIComponent(r.id)}/poll`, {
-          method: 'POST',
-          body: { secret: r.secret }
-        });
-        if (pr.status === 'approved' && pr.token) {
-          await finishDesktopLogin(pr.token);
-        } else if (pr.status === 'expired' || pr.status === 'cancelled') {
-          S.qrAuth.status = 'expired';
-          stopQrAuthWS();
-          render();
-        }
-      } catch (_) {}
-    }, 2200);
-  } catch (err) {
-    S.err = err.message;
-    render();
-  }
-}
-
-async function openMobileHandoffModal() {
-  stopQrAuthWS();
-  S.qrAuth = null;
-  S.modal = { type: 'qr_handoff' };
-  render({ animateModal: true });
-  try {
-    if (window.KND_LINK) await window.KND_LINK.NetworkBase.load();
-    const r = await api('/auth/qr/create', { method: 'POST', body: { direction: 'to_mobile' } });
-    S.qrAuth = { id: r.id, secret: r.secret, shortCode: r.short_code || '', direction: 'to_mobile', expiresTs: r.expires_ts, status: 'pending', deviceLabel: '' };
-    render();
-    if (window.KND_LINK) {
-      _qrAuthWS = new window.KND_LINK.RealtimeClient(
-        () => `/ws/qr-auth/${encodeURIComponent(r.id)}?secret=${encodeURIComponent(r.secret)}`,
-        (msg) => {
-          if (msg.event === 'claimed' && S.qrAuth) {
-            S.qrAuth.status = 'claimed';
-            S.qrAuth.deviceLabel = msg.device_label || 'Điện thoại';
-            stopQrAuthWS();
-            loadSessions();
-            render();
-            toast('Điện thoại đã nhận phiên đăng nhập thành công.');
-          }
-        }
-      );
-    }
-  } catch (err) {
-    S.modal = null;
-    render();
-    toast(err.message);
-  }
-}
-
-async function openQrConfirm(direction, id, secret = '') {
-  S.qrConfirm = { id, direction, secret, info: '', userName: '', status: 'loading', error: '' };
-  go('qr_confirm');
-  try {
-    const info = await api(`/auth/qr/${encodeURIComponent(id)}`);
-    S.qrConfirm.info = info.requester_info || '';
-    S.qrConfirm.userName = info.user_name || '';
-    if (info.status !== 'pending') {
-      S.qrConfirm.status = info.status;
-      S.qrConfirm.error = info.status === 'expired'
-        ? 'Mã QR đã hết hạn. Vui lòng tạo mã mới trên máy tính.'
-        : 'Mã QR này đã được sử dụng hoặc đã bị hủy.';
-    } else {
-      S.qrConfirm.status = 'pending';
-    }
-    render();
-  } catch (err) {
-    S.qrConfirm.status = 'error';
-    S.qrConfirm.error = err.message;
-    render();
-  }
-}
-
-async function loadSessions() {
-  try {
-    S.sessions = await api('/sessions');
-    if (S.screen === 'me') render();
-  } catch (_) {}
-}
-
-async function decodeQrFromImageFile(file) {
-  if (!file) return;
-  S.qrScanner = { active: false, busy: true, error: '' };
-  render();
-  try {
-    let payload = file;
-    // Nén nhẹ trên trình duyệt nếu ảnh camera quá lớn để tải lên dưới 0.3s
-    if (file.size > 900_000 && typeof createImageBitmap === 'function') {
-      try {
-        const bmp = await createImageBitmap(file);
-        const maxSide = 1400;
-        const scale = Math.max(bmp.width, bmp.height) > maxSide ? maxSide / Math.max(bmp.width, bmp.height) : 1;
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(bmp.width * scale));
-        c.height = Math.max(1, Math.round(bmp.height * scale));
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        bmp.close();
-        const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
-        if (blob) payload = blob;
-      } catch (_) {}
-    }
-    const rs = await fetch('/api/qr/decode', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: payload
-    });
-    const j = await rs.json().catch(() => null);
-    if (!rs.ok) {
-      throw new Error((j && j.detail) || `Không nhận diện được mã QR (${rs.status}).`);
-    }
-    S.qrScanner = { active: false, busy: false, error: '' };
-    await handleScannedText(j.text);
-  } catch (err) {
-    S.qrScanner = { active: false, busy: false, error: err.message };
-    render();
-  }
-}
-
-async function claimByShortCode(rawCode) {
-  const code = String(rawCode || '').trim().toUpperCase();
-  if (!code) {
-    S.qrScanner.error = 'Vui lòng nhập mã 6 ký tự hiển thị trên máy tính.';
-    render();
-    return;
-  }
-  S.qrScanner.error = '';
-  try {
-    const r = await api('/auth/qr/claim-code', { method: 'POST', body: { code } });
-    setToken(r.token);
-    stopQrAuthWS();
-    S.qrAuth = null;
-    await loadWorkspace();
-    toast('Đã đăng nhập thành công trên thiết bị này.');
-    go('home');
-  } catch (err) {
-    S.qrScanner.error = err.message;
-    render();
-  }
-}
-
-async function applyQrZoom(level) {
-  const target = Math.max(1, Math.min(5, Number(level) || 1));
-  const qs = S.qrScanner;
-  qs.zoom = target;
-  let appliedHw = 1;
-  if (_qrScanStream) {
-    const track = _qrScanStream.getVideoTracks()[0];
-    if (track && typeof track.getCapabilities === 'function') {
-      try {
-        const caps = track.getCapabilities();
-        if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
-          qs.hwZoomMax = caps.zoom.max;
-          const minZ = caps.zoom.min || 1;
-          const clamped = Math.max(minZ, Math.min(caps.zoom.max, target));
-          await track.applyConstraints({ advanced: [{ zoom: clamped }] });
-          appliedHw = clamped;
-        }
-      } catch (_) {}
-    }
-  }
-  qs.hwZoomApplied = appliedHw;
-  qs.digitalScale = Math.max(1, +(target / appliedHw).toFixed(2));
-  const vid = $('#qr-video');
-  if (vid) vid.style.transform = `scale(${qs.digitalScale})`;
-  document.querySelectorAll('[data-qr-zoom]').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.qrZoom) === target);
-  });
-}
-
-async function toggleQrTorch() {
-  if (!_qrScanStream) return;
-  const track = _qrScanStream.getVideoTracks()[0];
-  if (!track) return;
-  const next = !S.qrScanner.torchOn;
-  try {
-    await track.applyConstraints({ advanced: [{ torch: next }] });
-    S.qrScanner.torchOn = next;
-    const btn = $('#qr-torch-btn');
-    if (btn) btn.classList.toggle('active', next);
-  } catch (_) {
-    toast('Thiết bị không hỗ trợ bật đèn flash từ trình duyệt.');
-  }
-}
-
-function drawZoomedCenterCrop(vid, canvas, ctx, digitalScale, maxSide = 900) {
-  const vw = vid.videoWidth;
-  const vh = vid.videoHeight;
-  if (!vw || !vh) return false;
-  const dScale = Math.max(1, Number(digitalScale) || 1);
-  // Crop đúng vùng giữa tương ứng với mức phóng đại số để bộ đọc QR nhìn to & rõ nét y như mắt người
-  const cropW = vw / dScale;
-  const cropH = vh / dScale;
-  const sx = (vw - cropW) / 2;
-  const sy = (vh - cropH) / 2;
-  const outScale = Math.max(cropW, cropH) > maxSide ? maxSide / Math.max(cropW, cropH) : 1;
-  canvas.width = Math.max(1, Math.round(cropW * outScale));
-  canvas.height = Math.max(1, Math.round(cropH * outScale));
-  ctx.drawImage(vid, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
-  return true;
-}
-
-async function startQrCameraScanner() {
-  stopQrScannerStream();
-  Object.assign(S.qrScanner, {
-    active: true,
-    busy: false,
-    error: '',
-    zoom: 1,
-    hwZoomMax: 1,
-    hwZoomApplied: 1,
-    digitalScale: 1,
-    torchSupported: false,
-    torchOn: false
-  });
-  const vid = $('#qr-video');
-  if (!vid) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    S.qrScanner.active = false;
-    S.qrScanner.error = 'Trình duyệt không cho phép mở camera trực tiếp (hãy dùng địa chỉ https://…:8443).';
-    render();
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false
-    });
-    _qrScanStream = stream;
-    vid.srcObject = stream;
-    await vid.play();
-
-    // Kiểm tra khả năng zoom quang học & đèn flash của camera
-    const track = stream.getVideoTracks()[0];
-    if (track && typeof track.getCapabilities === 'function') {
-      try {
-        const caps = track.getCapabilities();
-        if (caps && caps.zoom && caps.zoom.max) S.qrScanner.hwZoomMax = caps.zoom.max;
-        if (caps && caps.torch) {
-          S.qrScanner.torchSupported = true;
-          const tbtn = $('#qr-torch-btn');
-          if (tbtn) tbtn.style.visibility = 'visible';
-        }
-      } catch (_) {}
-    }
-
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-
-    // 1. Trình duyệt có BarcodeDetector gốc (Chrome Android) -> quét liên tục, hỗ trợ crop theo mức zoom
-    if (window.KND_QR && window.KND_QR.hasNativeDetector()) {
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-      const tick = async () => {
-        if (!S.qrScanner.active || !_qrScanStream) return;
-        try {
-          let source = vid;
-          if ((S.qrScanner.digitalScale || 1) > 1.05 && drawZoomedCenterCrop(vid, canvas, ctx, S.qrScanner.digitalScale, 1080)) {
-            source = canvas;
-          }
-          const codes = await detector.detect(source);
-          if (codes && codes.length && codes[0].rawValue) {
-            const raw = codes[0].rawValue.trim();
-            stopQrScannerStream();
-            await handleScannedText(raw);
-            return;
-          }
-        } catch (_) {}
-        _qrScanRaf = requestAnimationFrame(tick);
-      };
-      _qrScanRaf = requestAnimationFrame(tick);
-      return;
-    }
-
-    // 2. Fallback cho iPhone Safari / trình duyệt không có BarcodeDetector:
-    // tự động gửi khung hình vùng trung tâm (đã áp zoom) về OpenCV mỗi 450ms -> quét live tự động!
-    let inflight = false;
-    const pollFrame = async () => {
-      if (!S.qrScanner.active || !_qrScanStream) return;
-      if (!inflight && drawZoomedCenterCrop(vid, canvas, ctx, S.qrScanner.digitalScale || 1, 800)) {
-        inflight = true;
-        try {
-          const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
-          if (blob && S.qrScanner.active) {
-            const rs = await fetch('/api/qr/decode', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              body: blob
-            });
-            if (rs.ok) {
-              const j = await rs.json().catch(() => null);
-              if (j && j.text && S.qrScanner.active) {
-                stopQrScannerStream();
-                await handleScannedText(j.text);
-                return;
-              }
-            }
-          }
-        } catch (_) {}
-        inflight = false;
-      }
-      if (S.qrScanner.active && _qrScanStream) {
-        _qrScanRaf = setTimeout(pollFrame, 450);
-      }
-    };
-    _qrScanRaf = setTimeout(pollFrame, 400);
-  } catch (err) {
-    S.qrScanner.active = false;
-    S.qrScanner.error = 'Không mở được camera quét QR: ' + err.message;
-    render();
-  }
-}
-
-async function claimHandoffImmediate(id, secret) {
-  try {
-    const r = await api(`/auth/qr/${encodeURIComponent(id)}/claim`, {
-      method: 'POST',
-      body: { secret }
-    });
-    setToken(r.token);
-    stopQrAuthWS();
-    S.qrAuth = null;
-    S.qrConfirm = null;
-    await loadWorkspace();
-    toast('Đã đăng nhập thành công trên thiết bị này.');
-    go('home');
-  } catch (err) {
-    // Nếu có lỗi (hết hạn / đã dùng) thì hiển thị thông báo rõ ràng
-    S.qrScanner.error = err.message;
-    await openQrConfirm('to_mobile', id, secret);
-  }
-}
-
-async function handleScannedText(raw) {
-  const dl = window.KND_LINK ? window.KND_LINK.parseDeepLink(raw) : null;
-  if (dl) {
-    await handleDeepLink(dl);
-    return;
-  }
-  await joinByCode(raw);
-}
-
-async function handleDeepLink(dl) {
-  if (!dl) return;
-  if (window.KND_LINK) window.KND_LINK.clearUrlQuery();
-  if (dl.kind === 'pair') {
-    await joinRemoteScan(dl.token);
-    return;
-  }
-  if (dl.kind === 'handoff') {
-    await claimHandoffImmediate(dl.id, dl.secret);
-    return;
-  }
-  if (dl.kind === 'qrlogin') {
-    if (!S.authed) {
-      S.pendingDeepLink = dl;
-      go('login');
-      toast('Đăng nhập trên điện thoại trước để xác nhận mã QR cho máy tính.');
-      return;
-    }
-    await openQrConfirm('to_desktop', dl.id);
-    return;
-  }
-  if (dl.kind === 'join') {
-    S.pendingCode = dl.code;
-    if (S.authed) {
-      go('join');
-      await joinByCode(dl.code);
-    } else {
-      go('login');
-    }
-  }
 }
 
 // ---------- Dynamic Form & Drag/Drop Bindings ----------
@@ -3642,15 +2249,7 @@ function bindDynamicForms() {
   if (joinForm) {
     joinForm.onsubmit = async (ev) => {
       ev.preventDefault();
-      await handleScannedText(($('#code')?.value || '').trim());
-    };
-  }
-
-  const shortCodeForm = $('#short-code-form');
-  if (shortCodeForm) {
-    shortCodeForm.onsubmit = async (ev) => {
-      ev.preventDefault();
-      await claimByShortCode($('#short-code-in')?.value || '');
+      await joinByCode($('#code')?.value || '');
     };
   }
 
@@ -3748,15 +2347,6 @@ document.addEventListener('change', (ev) => {
     S.tplFileName = t.files[0].name;
     const lbl = document.querySelector('label[for="tf"] strong');
     if (lbl) lbl.textContent = S.tplFileName;
-  } else if ((t.id === 'remote-native-cam' || t.id === 'remote-gallery-in') && t.files?.length) {
-    [...t.files].forEach((f) => {
-      enqueueRemoteBlob(f, f.name || `phone_${Date.now()}.jpg`);
-    });
-    t.value = '';
-  } else if ((t.id === 'qr-cam-file' || t.id === 'qr-gal-file') && t.files?.[0]) {
-    const f = t.files[0];
-    t.value = '';
-    decodeQrFromImageFile(f);
   }
 });
 
@@ -3782,79 +2372,22 @@ document.addEventListener('click', async (ev) => {
   }
 
   if (ev.target.dataset && ev.target.dataset.modalBg) {
-    if (S.modal && S.modal.type === 'qr_handoff') stopQrAuthWS();
     S.modal = null;
     render();
     return;
   }
 
   const btn = ev.target.closest(
-    '[data-go],[data-act],[data-lp-tab],[data-lp-pick],[data-filter],[data-join],[data-manage-e],[data-projector],[data-scan-open],[data-res],[data-del-ask],[data-type],[data-rm-cand],[data-pick],[data-rv],[data-rl],[data-rk],[data-copy-url],[data-copy-rc],[data-wallet-verify],[data-wallet-rm],[data-revoke-sess],[data-scan-kick],[data-set-origin],[data-qr-zoom]'
+    '[data-go],[data-act],[data-lp-tab],[data-lp-pick],[data-filter],[data-join],[data-manage-e],[data-scan-open],[data-res],[data-del-ask],[data-type],[data-rm-cand],[data-pick],[data-rv],[data-rl],[data-rk]'
   );
   if (!btn) return;
   const d = btn.dataset;
-
-  if (d.qrZoom) { await applyQrZoom(+d.qrZoom); return; }
 
   if (d.lpTab) { S.lpTab = d.lpTab; updateLandingPreview(true); return; }
   if (d.lpPick !== undefined) { S.lpPick = +d.lpPick; updateLandingPreview(false); return; }
   if (d.filter) { S.filter = d.filter; render({ animateScreen: true }); return; }
   if (d.type) { S.draft.type = d.type; render(); return; }
   if (d.pick !== undefined) { S.pick = +d.pick; render(); return; }
-  if (d.copyUrl) { await copyText(d.copyUrl, 'Đã sao chép liên kết QR.'); return; }
-  if (d.copyRc) { await copyText(d.copyRc, 'Đã sao chép mã biên nhận ' + d.copyRc); return; }
-  if (d.setOrigin && window.KND_LINK) {
-    window.KND_LINK.NetworkBase.setOverride(d.setOrigin);
-    render();
-    toast('Đã cập nhật địa chỉ QR: ' + d.setOrigin);
-    return;
-  }
-  if (d.walletVerify) {
-    S.receipt = d.walletRc || '';
-    await showResults(d.walletVerify);
-    if (S.screen === 'results' && S.cur && d.walletRc) {
-      try {
-        const r = await api(`/elections/${S.cur.id}/verify/${encodeURIComponent(d.walletRc)}`);
-        S.verifyOk = Boolean(r.found);
-        S.verifyMsg = r.found
-          ? `Xác nhận hợp lệ: Lá phiếu có trong lô Merkle đã chốt. Lựa chọn ghi nhận: ${r.choice}.`
-          : 'Không tìm thấy mã biên nhận này trong cuộc bầu cử.';
-        render();
-      } catch (err) {
-        toast(err.message);
-      }
-    }
-    return;
-  }
-  if (d.walletRm && window.KND_LINK) {
-    window.KND_LINK.ReceiptWallet.remove(d.walletRm, d.walletRc || '');
-    render();
-    toast('Đã xóa mã biên nhận khỏi thiết bị.');
-    return;
-  }
-  if (d.revokeSess) {
-    try {
-      await api(`/sessions/${encodeURIComponent(d.revokeSess)}`, { method: 'DELETE' });
-      await loadSessions();
-      toast(d.revokeSess === 'others' ? 'Đã đăng xuất tất cả thiết bị khác.' : 'Đã đăng xuất thiết bị khỏi tài khoản.');
-    } catch (err) {
-      toast(err.message);
-    }
-    return;
-  }
-  if (d.scanKick && S.scid) {
-    await kickScanDevice(S.scid, d.scanKick);
-    return;
-  }
-  if (d.projector) {
-    const e = S.elections.find((x) => x.id === d.projector);
-    if (e) {
-      S.cur = e;
-      if (window.KND_LINK) await window.KND_LINK.NetworkBase.load();
-      go('projector');
-    }
-    return;
-  }
 
   if (d.go) {
     if (d.go === 'create') S.draft = freshDraft();
@@ -3999,10 +2532,9 @@ document.addEventListener('click', async (ev) => {
       break;
 
     case 'share_code': {
-      const joinUrl = window.KND_LINK ? window.KND_LINK.NetworkBase.buildUrl({ join: S.newCode }) : '';
-      const msg = `Mời tham gia cuộc bầu cử trên KND với mã: ${S.newCode}${joinUrl ? `\nMở trực tiếp: ${joinUrl}` : ''}`;
+      const msg = `Mời tham gia cuộc bầu cử trên KND với mã: ${S.newCode}`;
       if (navigator.share) {
-        navigator.share({ title: 'KND – Hệ thống Bầu cử', text: msg, url: joinUrl || undefined }).catch(() => {});
+        navigator.share({ title: 'KND – Hệ thống Bầu cử', text: msg }).catch(() => {});
       } else {
         await copyText(msg, 'Đã sao chép nội dung mời tham gia.');
       }
@@ -4025,13 +2557,6 @@ document.addEventListener('click', async (ev) => {
         S.cur.voted = true;
         if (typeof S.cur.count === 'number') S.cur.count += 1;
         S.receipt = r.receipt;
-        if (window.KND_LINK) {
-          window.KND_LINK.ReceiptWallet.save({
-            electionId: S.cur.id,
-            electionName: S.cur.name,
-            receipt: r.receipt
-          });
-        }
         S.modal = null;
         go('done');
       } catch (err) {
@@ -4190,204 +2715,28 @@ document.addEventListener('click', async (ev) => {
     }
 
     case 'modal_close':
-      if (S.modal && S.modal.type === 'qr_handoff') stopQrAuthWS();
       S.modal = null;
       render();
-      break;
-
-    case 'toggle_net_panel':
-      S.netPanelOpen = !S.netPanelOpen;
-      render();
-      break;
-
-    case 'apply_origin': {
-      const val = ($('#custom-origin-in')?.value || '').trim();
-      if (!/^https?:\/\/[^/\s]+/i.test(val)) {
-        toast('Địa chỉ phải bắt đầu bằng http:// hoặc https://');
-        return;
-      }
-      if (window.KND_LINK) window.KND_LINK.NetworkBase.setOverride(val);
-      S.netPanelOpen = false;
-      render();
-      toast('Đã áp dụng địa chỉ máy chủ cho mã QR.');
-      break;
-    }
-
-    case 'login_mode_pw':
-      S.loginMode = 'password';
-      stopQrAuthWS();
-      render();
-      break;
-
-    case 'login_mode_qr':
-      S.loginMode = 'qr';
-      await startDesktopQrLogin();
-      break;
-
-    case 'qr_login_refresh':
-      await startDesktopQrLogin();
-      break;
-
-    case 'open_handoff_qr':
-      await openMobileHandoffModal();
-      break;
-
-    case 'handoff_close':
-      stopQrAuthWS();
-      S.modal = null;
-      render();
-      break;
-
-    case 'refresh_sessions':
-      await loadSessions();
-      toast('Đã cập nhật danh sách thiết bị.');
-      break;
-
-    case 'qr_approve_desktop':
-      if (!S.qrConfirm) break;
-      try {
-        await api(`/auth/qr/${encodeURIComponent(S.qrConfirm.id)}/approve`, { method: 'POST' });
-        S.qrConfirm.status = 'done';
-        S.qrConfirm.error = '';
-        render();
-        toast('Đã cho phép máy tính đăng nhập.');
-      } catch (err) {
-        S.qrConfirm.error = err.message;
-        render();
-      }
-      break;
-
-    case 'qr_claim_mobile':
-      if (!S.qrConfirm) break;
-      try {
-        const r = await api(`/auth/qr/${encodeURIComponent(S.qrConfirm.id)}/claim`, {
-          method: 'POST',
-          body: { secret: S.qrConfirm.secret }
-        });
-        setToken(r.token);
-        S.qrConfirm = null;
-        await loadWorkspace();
-        toast('Đã đăng nhập thành công trên điện thoại.');
-        go('home');
-      } catch (err) {
-        S.qrConfirm.error = err.message;
-        render();
-      }
-      break;
-
-    case 'qr_scan_open':
-      S.qrScanner.returnTo = S.screen;
-      S.qrScanner.error = '';
-      go('qr_scanner');
-      break;
-
-    case 'qr_scan_close':
-      stopQrScannerStream();
-      go(S.qrScanner.returnTo || (S.authed ? 'join' : 'login'));
-      break;
-
-    case 'qr_scan_retry':
-      S.qrScanner.error = '';
-      render();
-      await startQrCameraScanner();
-      break;
-
-    case 'qr_torch_toggle':
-      await toggleQrTorch();
-      break;
-
-    case 'qr_scan_start':
-      S.qrScanner.returnTo = S.screen;
-      go('qr_scanner');
-      break;
-
-    case 'qr_scan_stop':
-      stopQrScannerStream();
-      go(S.qrScanner.returnTo || (S.authed ? 'join' : 'login'));
-      break;
-
-    case 'scan_pair_open':
-      if (S.scid) await openOrRegenScanPairing(S.scid, false);
-      break;
-
-    case 'scan_pair_regen':
-      if (S.scid) await openOrRegenScanPairing(S.scid, true);
-      break;
-
-    case 'scan_pair_revoke':
-      if (S.scid) await revokeScanPairing(S.scid);
-      break;
-
-    case 'scan_pair_refresh':
-      if (S.scid) {
-        await loadScanPairingState(S.scid, false);
-        toast('Đã cập nhật danh sách điện thoại.');
-      }
-      break;
-
-    case 'remote_snap': {
-      const vid = $('#remote-video');
-      if (!vid || !vid.videoWidth) {
-        toast('Camera chưa sẵn sàng. Hãy đợi 1 giây hoặc bấm làm mới Camera.');
-        break;
-      }
-      try {
-        const blob = await window.KND_LINK.CameraHelper.captureFromVideo(vid, 1600, 0.9);
-        enqueueRemoteBlob(blob, `phieu_${Date.now()}.jpg`);
-      } catch (err) {
-        toast(err.message);
-      }
-      break;
-    }
-
-    case 'remote_cam_restart':
-      await startRemoteCamera();
-      break;
-
-    case 'remote_exit':
-      stopCameraStream();
-      stopRemoteWS();
-      if (window.KND_LINK) window.KND_LINK.RemoteScanStore.clear();
-      S.remote = null;
-      go(S.authed ? 'home' : 'landing');
       break;
   }
 });
 
-// Close modal or fullscreen QR scanner on Escape
+// Close modal on Escape
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') {
-    if (S.modal) {
-      if (S.modal.type === 'qr_handoff') stopQrAuthWS();
-      S.modal = null;
-      render();
-    } else if (S.screen === 'qr_scanner') {
-      stopQrScannerStream();
-      go(S.qrScanner.returnTo || (S.authed ? 'join' : 'login'));
-    }
+  if (ev.key === 'Escape' && S.modal) {
+    S.modal = null;
+    render();
   }
 });
 
 // ---------- Boot ----------
 (async function init() {
-  const dl = window.KND_LINK ? window.KND_LINK.parseDeepLink() : null;
-  if (window.KND_LINK) {
-    window.KND_LINK.NetworkBase.load().then(() => {
-      if (['created', 'manage_e', 'projector', 'scanm', 'login'].includes(S.screen) || (S.modal && S.modal.type === 'qr_handoff')) {
-        render();
-      }
-    });
-  }
   if (TOKEN) {
     try {
       await loadWorkspace();
     } catch (_) {
       setToken('');
     }
-  }
-  if (dl) {
-    await handleDeepLink(dl);
-    return;
   }
   render({ animateScreen: true });
 })();
