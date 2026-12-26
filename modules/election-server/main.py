@@ -24,6 +24,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 HERE = Path(__file__).resolve().parent
@@ -898,6 +899,9 @@ def chain_selftest(eid: str, u=Depends(user), c=Depends(conn)):
 @app.get("/")
 def index():
     return FileResponse(HERE / "static" / "index.html")
+
+
+app.mount("/", StaticFiles(directory=HERE / "static"), name="static")
 
 
 startup_maintenance()   # đặt ở CUỐI file: cần mọi hàm ở trên đã được định nghĩa
