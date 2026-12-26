@@ -56,6 +56,10 @@ class BallotCnnTests(unittest.TestCase):
                 _, losses = optimise(seed, CFG["preprocess"]["img_size"], steps=2)
                 self.assertLess(losses[1], 3.0, losses)
 
+    def test_single_picture_batch_in_train_mode(self):
+        x, _ = tiny_batch(64)                          # batch cuối của train_cnn có thể chỉ còn một ảnh
+        self.assertEqual(BallotCNN(5, size=64).train()(x[:1]).shape, (1, 5))
+
     def test_learns_five_classes_in_eval_mode(self):
         x, y = tiny_batch(64)                          # 64x64 cho nhanh; phép thử trên giữ cỡ thật
         for seed in SEEDS:
