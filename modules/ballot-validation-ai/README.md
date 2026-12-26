@@ -61,11 +61,16 @@ nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_ris
 | `coverage_min` | 0.72 (PM chọn; không có nguồn nào khác) |
 | `selective_risk_max` | 0.02, trên giá trị điểm |
 | Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
-| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này). Khi không cấu hình nào trượt ít hơn hai giới hạn, thứ tự này có thể chọn "chuyển duyệt mọi phiếu" (coverage 0), nên PM phải quyết định trước một lượt chạy |
+| Thứ tự khi không đạt (D-18b, B2; PM quyết định ngày 2026-12-26 cho dữ liệu giả lập) | ít giới hạn bị trượt hơn; rồi không "chuyển duyệt mọi phiếu"; rồi screening recall, chỉ tính đến 0.98; rồi selective risk thấp hơn, chỉ tính đến 0.02 (bằng hoặc dưới ngưỡng là như nhau); rồi coverage cao hơn; hòa hết thì giữ cấu hình đầu tiên của lưới |
 | Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
 | CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
 
 - Coverage 0.80 và 0.34 vẫn **không** được phê duyệt.
+- Trượt giới hạn không làm run dừng: `thresholds.json` vẫn được ghi. `metrics.json` ghi `limits` (đạt hay `KHÔNG ĐẠT`,
+  và giới hạn nào) cho lựa chọn cuối, từng fold ngoài và ước lượng gộp; màn hình in ba dòng `[D-18]`. Observed Test
+  không có trạng thái này. **`predict.py` không hiển thị trạng thái này**: người dùng ngưỡng phải tự đọc `metrics.json`.
+- Khi recall 0.98 hoặc giới hạn risk chỉ đạt được bằng cách chuyển duyệt phần lớn phiếu, coverage được chọn có thể gần
+  0, vì recall và risk đứng trước coverage (B2). Mới đo bằng xác suất tự đặt, không phải bằng mô hình.
 - Ba ràng buộc được so trên tỉ số chưa làm tròn (tính lại từ số đếm trong báo cáo); số ghi ra vẫn làm tròn 4 chữ số.
 - Lệnh mặc định `python src/ablation.py <run>/ablation_outer_oof.npz <thư_mục>` cho đúng estimand trên. Báo cáo còn có
   accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.
@@ -111,7 +116,7 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 ### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
 
 1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
-   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0; quyết định của PM về thứ tự khi không cấu hình nào đạt (mục 2). Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
+   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0. Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
    `configs/config.yaml` trên nhánh chạy.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối

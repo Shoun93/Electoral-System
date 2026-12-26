@@ -172,18 +172,32 @@ def _require_oof_authorized():
         raise PolicyNotApprovedError("The nested_oof_selection_implemented flag is not opened; training and OOF are blocked")
 
 
-def _violations(report):
-    """(NFR-10, coverage, selective risk) có trượt mục tiêu không. So trên tỉ số chưa làm tròn, tính lại từ số đếm:
-    số trong báo cáo làm tròn 4 chữ số, nên 0.97996 đọc thành 0.98 và 0.02004 thành 0.02. Thiếu số đếm là trượt."""
+def _ratios(report):
+    """(screening recall, coverage, selective risk) chưa làm tròn, tính lại từ số đếm: số trong báo cáo làm tròn
+    4 chữ số, nên 0.97996 đọc thành 0.98 và 0.02004 thành 0.02. Thiếu số đếm thì None."""
     def ratio(count, total):
         return report[count] / report[total] if report.get(count) is not None and report.get(total) else None
 
+    return (ratio("n_intercepted", "invalid_denominator"), ratio("n_auto", "n"),
+            ratio("n_wrong_auto", "selective_risk_denominator"))
+
+
+def _violations(report):
+    """(NFR-10, coverage, selective risk) có trượt mục tiêu không. Không tính được thì coi là trượt."""
     d = CFG["decision"]
-    recall = ratio("n_intercepted", "invalid_denominator")
-    coverage, risk = ratio("n_auto", "n"), ratio("n_wrong_auto", "selective_risk_denominator")
+    recall, coverage, risk = _ratios(report)
     return (recall is None or recall < d["nfr10_target"],
             coverage is None or coverage < d["coverage_min"],
             risk is None or risk > d["selective_risk_max"])
+
+
+def limits_status(report):
+    """Dòng "không đạt" (D-18b): giới hạn D-18 nào bị trượt. Chỉ cho lựa chọn trên Train, không cho Observed Test."""
+    missed = [name for name, miss in zip(("screening_recall", "coverage", "selective_risk"), _violations(report))
+              if miss]
+    head = "KHÔNG ĐẠT: " + ", ".join(missed) if missed else "ĐẠT"
+    return {"met": not missed, "missed": missed,
+            "text": f"{head} (giới hạn kỹ thuật cho dữ liệu giả lập, không phải nghiệm thu)"}
 
 
 def feasible(report):
@@ -195,14 +209,19 @@ def rank(report):
     """Do not rank configurations while policy or OOF authorization is unresolved.
 
     Feasible (D-18, 3A): highest coverage, then lower selective risk, then higher screening recall.
-    Not feasible: fewer violations, screening recall, coverage (the PM has not decided on this case).
+    Not feasible (D-18b, B2), always below any feasible report: fewer missed limits; then not referring every
+    ballot; then screening recall counted only up to nfr10_target; then lower selective risk counted only down
+    to selective_risk_max; then higher coverage. A full tie keeps the first configuration of the grid.
     """
     _require_oof_authorized()
     if feasible(report):
         return (2, report["coverage"], -report["selective_risk"], report[NFR10_METRIC])
-    recall, coverage = report.get(NFR10_METRIC), report.get("coverage")
-    return (0, -sum(_violations(report)), recall if recall is not None else -1.0,
-            coverage if coverage is not None else -1.0)
+    d = CFG["decision"]
+    recall, coverage, risk = _ratios(report)
+    return (0, -sum(_violations(report)), bool(report.get("n_auto")),
+            -1.0 if recall is None else min(recall, d["nfr10_target"]),
+            -(1.0 if risk is None else max(risk, d["selective_risk_max"])),
+            -1.0 if coverage is None else coverage)
 
 
 def select_tau(y, pred, conf_cnn, conf_c45, leaf_n=None, leaf_min_n=0, step=None, extra=None):
