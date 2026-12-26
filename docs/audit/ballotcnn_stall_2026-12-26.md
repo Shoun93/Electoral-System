@@ -1,0 +1,41 @@
+# Vì sao `BallotCNN` đứng ở val_acc 0.200 (WP-D1, 2026-12-26)
+
+**Phạm vi:** chỉ tối ưu module `BallotCNN` trên tối đa 64 ảnh tổng hợp (bộ sinh của repo, 60 ảnh, seed 7, thư mục tạm), CPU, lr 0.001 và dropout 0.3 theo `config.yaml`. Không gọi hàm huấn luyện có cổng, không lưu checkpoint. Kết quả trên tập đầy đủ: **NOT RUN**.
+
+## Nguyên nhân
+
+Lớp `Linear(50176, 128)` nhận đầu vào đều không âm (sau ReLU và MaxPool). Bước Adam đầu dịch mỗi trọng số khoảng `lr`, nên tổng trên 50.176 đầu vào dịch mạnh cùng một hướng: loss huấn luyện nhảy 1.68 → 28.8 (seed 0), giá trị trước ReLU trung bình tụt đến khoảng −53, tỷ lệ đơn vị chết tăng từ 0.38–0.42 lên 0.91–0.98 sau 20 bước, và mạng đoán gần như một lớp cho mọi ảnh.
+
+| Giả thuyết | Phép đo (một yếu tố mỗi lần) | Kết quả |
+|---|---|---|
+| Dải giá trị đầu vào | min 0, max 1, trung bình 0.054 | đúng thiết kế; không phải lỗi |
+| Nối nhãn sai | đọc mã; bản sửa học đúng 20/20 ảnh sau 80 bước | không |
+| lr quá lớn | 1e-4 và 1e-5, 3 seed, 20 bước | nhẹ hơn nhưng accuracy vẫn 0.20 |
+| Augmentation | tắt, 3 seed | vẫn chết 0.90–0.95, accuracy 0.20–0.27 |
+| Dropout | p = 0, 3 seed | vẫn sụp |
+| BatchNorm train/eval | GroupNorm thay BatchNorm; ước lượng lại thống kê BN | GroupNorm vẫn chết 0.99. Thống kê BN trễ gây lệch eval/train khi mới vài chục bước, không gây sụp |
+| Batch cuối nhỏ | 20 ảnh, batch 18 + 2, 30 bước | bản gốc vẫn sụp (loss tối đa 35) |
+| Dấu quá nhỏ ở 224 | ô khoảng 7×10 px; thử dấu 24×24 | dấu lớn hơn vẫn làm loss nhảy 13–19 |
+| **ReLU chết sau bước Adam đầu** | theo dõi theo bước | **xác nhận** |
+
+## Cách sửa
+
+Thêm `LayerNorm(128)` giữa `Linear` và `ReLU`. Vị trí dấu được giữ nguyên, vòng huấn luyện không đổi.
+
+| Phương án (20 ảnh, 30 bước, seed 0) | Đơn vị chết | Loss tối đa |
+|---|---|---|
+| gốc | 0.84 | 18.1 |
+| adaptive max/avg pool 7×7, 14×14 | 0.78–0.93 | 2.1–8.9 |
+| average pool 1×1 (mất vị trí, không dùng) | 0.51 | 1.6 |
+| BatchNorm1d (lỗi khi batch chỉ có 1 ảnh) | 0.39 | 1.5 |
+| **LayerNorm** | **0.34** | **1.9** |
+
+Đặt `LayerNorm` sau `ReLU` cũng hết sụp (20 ảnh, seed 0/1/42: chết 0.47–0.54, so với 0.34–0.38 khi đặt trước). Chọn đặt trước vì ít đơn vị chết hơn; phép thử tự động không phân biệt hai thứ tự này.
+
+60 ảnh, batch 32, có augmentation, 60 bước, seed 0/1/42: gốc đạt accuracy 0.25 / 0.25 / 0.20 (chết 0.98–1.00); bản sửa đạt 0.52 / 0.37 / 0.45 ở eval mode (chết 0.42–0.52); loss còn cao (1.47–1.51).
+
+## Giới hạn
+
+- Phép thử nhỏ không chứng minh chất lượng trên tập đầy đủ, không cho biết số epoch cần thiết hay dấu cỡ 7×10 px có đủ cho độ chính xác tốt. Các mục này **NOT RUN**.
+- Trên lô 5 ảnh, bản gốc cuối cùng vẫn học thuộc được; phép thử `tests/test_wpd1_ballotcnn.py` phân biệt hai bản bằng cú nhảy loss ở bước đầu (gốc 16–22, giới hạn 3.0).
+- Checkpoint `BallotCNN` cũ (`cnn_best.pt`) không nạp được vào kiến trúc mới.

@@ -1,6 +1,6 @@
 """
 HUẤN LUYỆN CNN (PyTorch).
-Kiến trúc: 3 khối [Conv3×3 → BN → ReLU → MaxPool2] + FC(128) + Dropout(0.3) + FC(5)
+Kiến trúc: 3 khối [Conv3×3 → BN → ReLU → MaxPool2] + FC(128) + LayerNorm + Dropout(0.3) + FC(5)
   224 → 112 → 56 → 28; Flatten 64×28×28 → 128 → 5 lớp.
 Tăng cường dữ liệu CHỈ khi huấn luyện (lưu đồ bước 2): xoay ±3°, dịch ±8 px, làm dày nét.
 Checkpoint lưu theo accuracy trên tập VALIDATION; tập test không tham gia huấn luyện.
@@ -30,7 +30,9 @@ class BallotCNN(nn.Module):
 
         self.features = nn.Sequential(block(1, 16), block(16, 32), block(32, 64))
         side = size // 8
-        self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(64 * side * side, 128), nn.ReLU(),
+        # LayerNorm trước ReLU: 50.176 đầu vào đều không âm nên một bước Adam đẩy cả 128 đơn vị cùng xuống âm và
+        # ReLU chết (docs/audit/ballotcnn_stall_2026-12-26.md). Checkpoint BallotCNN cũ không nạp được nữa.
+        self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(64 * side * side, 128), nn.LayerNorm(128), nn.ReLU(),
                                         nn.Dropout(0.3), nn.Linear(128, num_classes))
 
     def forward(self, x):
