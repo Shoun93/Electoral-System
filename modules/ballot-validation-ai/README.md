@@ -62,7 +62,8 @@ Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy 
 3. PM cấp phê duyệt riêng cho OOF.
 4. Nested group-aware OOF selection được triển khai và kiểm tra. Hàm `nested_group_oof` đã có và được kiểm
    bằng stub, chưa chạy trên dữ liệu của dự án và **chưa được nối vào `main.py`**: `main.py` vẫn gọi
-   `grid_search`: kể cả khi mở cờ, theo mã nó huấn luyện các mô hình rồi mới dừng ở bước đó. Flat OOF grid search bị vô hiệu vì dùng cùng OOF
+   `grid_search`: kể cả khi mở cả ba cờ và điền đủ chính sách nghiệm thu, theo mã nó huấn luyện các mô hình rồi mới dừng ở bước đó
+   (thiếu chính sách thì dừng trước khi huấn luyện). Flat OOF grid search bị vô hiệu vì dùng cùng OOF
    predictions để chọn và báo cáo sẽ gây selection optimism.
 
 Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, inference hay
