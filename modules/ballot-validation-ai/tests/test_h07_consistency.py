@@ -140,16 +140,6 @@ class TestFoldsAndSeeds(unittest.TestCase):
         self.assertEqual(len(decision._validate_group_folds(Y, numbers.astype(float), 2)), 2)    # đối chứng
 
 
-def reachable_grid_search(**fakes):
-    """grid_search bị tắt bằng câu raise đầu tiên. Bản sao trong test bỏ đúng câu đó để kiểm tra phần sau."""
-    tree = ast.parse(inspect.getsource(decision.grid_search))
-    body = tree.body[0].body
-    body.remove(next(s for s in body if isinstance(s, ast.Raise)))
-    space = dict(vars(decision), **fakes)
-    exec(compile(tree, "grid_search", "exec"), space)
-    return space["grid_search"]
-
-
 class TestGridSearch(unittest.TestCase):
     def test_passes_the_seed_and_adds_the_mark_rule_to_extra(self):
         seen = {}
@@ -157,7 +147,7 @@ class TestGridSearch(unittest.TestCase):
         p_marks = np.zeros((4, 5))
         p_marks[2, 0] = 0.9
 
-        def oof(H, y, groups, hp, seed=None):
+        def oof(H, y, groups, hp, k=None, seed=None):
             seen["seed"] = seed
             return proba, np.full(4, 9)
 
@@ -165,12 +155,12 @@ class TestGridSearch(unittest.TestCase):
             seen["extra"] = np.asarray(extra).tolist()
             return {"oof": {}}
 
-        search = reachable_grid_search(oof_c45=oof, select_tau=select)
         grid = {"grid_min_leaf": [3], "grid_cf": [0.25], "grid_leaf_min_n": [0]}
         for extra, expected in ((None, [True, True, False, False]), ([False, False, True, False],
                                                                       [True, True, True, False])):
-            with self.subTest(extra=extra), opened():
-                search(np.zeros((4, 1)), [0] * 4, [0] * 4, p_marks, grid=grid, extra=extra, seed=7)
+            with self.subTest(extra=extra), opened(), mock.patch.object(decision, "oof_c45", oof), \
+                    mock.patch.object(decision, "select_tau", select):
+                decision._search_grid(np.zeros((4, 1)), [0] * 4, [0] * 4, p_marks, grid, extra, 7)
                 self.assertEqual(seen, {"seed": 7, "extra": expected})
 
     def test_stays_disabled(self):
@@ -344,7 +334,7 @@ class TestPredictLayout(PredictCase):
         cv2.imwrite(small, np.full((425, 600), 255, np.uint8))
         edge = {"boxes": [[0, 0, 1200, 850]] * 5, "left_band": [0.5, 0.5, 9.5, 9.5], "extra_zone": BOX}
         own = self.layout({"bi_mat.png": ENTRY, "0.png": edge})
-        out = self.run_cli(small, "--layout", own)
+        out = self.run_cli(small, "--layout", own, "--synthetic-debug-console")
         self.assertIn("LỖI: không đọc được ảnh", out)
         self.assertIn("--layout", out)
         self.assertNotIn("bi_mat", out)
@@ -352,7 +342,7 @@ class TestPredictLayout(PredictCase):
                             ("no own entry", [small, "--layout", self.layout({"0.png": ENTRY})]),
                             ("no --layout", [small])):
             with self.subTest(label):
-                self.assertIn("Nhãn kỹ thuật", self.run_cli(*argv))
+                self.assertIn("Nhãn kỹ thuật", self.run_cli(*argv, "--synthetic-debug-console"))
 
 
 class TestPredictRouting(PredictCase):

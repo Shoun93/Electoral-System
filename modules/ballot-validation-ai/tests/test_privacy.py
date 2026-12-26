@@ -479,7 +479,7 @@ class TestInventory(FakeRunCase):
 
 class TestPredictPrivacy(PredictCase):
     def test_t_sec_04_t_priv_05_no_source_name_in_csv_console_or_image_names(self):
-        printed = self.run_cli(self.raw, "--csv", self.csv, "--annotate")
+        printed = self.run_cli(self.raw, "--csv", self.csv, "--annotate", "--synthetic-debug-console")
         rows = read_rows(self.csv)
         images = sorted(os.listdir(self.annotated))
         self.assertEqual((len(rows), len(images)), (40, 40))
@@ -497,13 +497,13 @@ class TestPredictPrivacy(PredictCase):
 
     def test_t_xa_13_marked_boxes_are_not_printed(self):
         """Ô được đánh dấu là nội dung phiếu: chỉ nằm trong CSV và ảnh đánh dấu (LOCAL_SECRET), không ra màn hình."""
-        printed = self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+        printed = self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv, "--synthetic-debug-console")
         self.assertIn("Phát hiện dấu trong 1 ô.", printed)
         for leak in ("đại biểu", "[0]", "0.9"):
             self.assertNotIn(leak, printed)
         self.assertEqual([r["marked_boxes"] for r in read_rows(self.csv)], ["[0]"])
         with mock.patch("builtins.input", side_effect=[os.path.join(self.raw, "0.png"), ""]):
-            self.assertNotIn("đại biểu", self.run_cli())
+            self.assertNotIn("đại biểu", self.run_cli("--synthetic-debug-console"))
         for label in main.CFG["labels"]:
             self.assertNotIn("đại biểu", predict.explain(label, [0, 1, 2, 3], 1.0, 1.0))
 
@@ -523,8 +523,8 @@ class TestPredictPrivacy(PredictCase):
 
     def test_t_xa_13_console_is_the_same_for_other_boxes(self):
         image = os.path.join(self.raw, "0.png")
-        for name, argv, typed in (("file", [image], ()), ("folder", [self.raw], ()), ("annotate", [image, "--annotate"], ()),
-                                  ("interactive", [], (image,))):
+        for name, argv, typed in (("file", [image, "--synthetic-debug-console"], ()), ("folder", [self.raw, "--synthetic-debug-console"], ()),
+                                  ("annotate", [image, "--annotate", "--synthetic-debug-console"], ()), ("interactive", ["--synthetic-debug-console"], (image,))):
             for label in range(5):
                 for left, right in (([.91, .02, .83, .04, .05], [.02, .91, .04, .83, .05]),
                                     ([.91, .82, .83, .84, .05], [.05, .82, .83, .84, .91])):
@@ -532,15 +532,66 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
+    def quiet(self, processed, unreadable=0, names=0, interactive=False):
+        """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
+        hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
+        source = "" if interactive else "file --csv, hoặc "
+        return (f"\n  Số ảnh đã xử lý      : {processed}\n  Số ảnh không đọc được: {unreadable}\n" + hint
+                + "  Ảnh đánh dấu         : ANH\n" * names
+                + "  Nghiệp vụ            : PENDING_REVIEW  |  pháp lý: LEGAL_UNRESOLVED\n"
+                + f"  Phạm vi              : {privacy.EVALUATION_LABEL}\n"
+                + f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console\n")
+
+    def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
+        image = os.path.join(self.raw, "0.png")
+        prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
+        cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
+                 ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
+                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
+        for label in range(5):
+            for n in (0, 1, 3, 5):
+                for name, argv, typed, expected in cases:
+                    with self.subTest(name, label=label, marks=n):
+                        self.assertEqual(self.console([.99] * n + [.01] * (5 - n), label, *argv, typed=typed), expected)
+
+    def test_console_without_flag_counts_unreadable_images(self):
+        bad = os.path.join(self.raw, "bad.png")
+        with open(bad, "w") as f:
+            f.write("x")
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+
+    def test_csv_without_an_input_is_refused_before_loading(self):
+        with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:
+            self.run_cli("--csv", self.csv)
+        self.assertIn("--csv", caught.exception.code)
+        self.load_models.assert_not_called()
+        self.assertFalse(os.path.exists(self.csv))
+
+    def test_abbreviated_options_are_refused(self):
+        for option in ("--synth", "--s", "--annot"):
+            err = io.StringIO()
+            with self.subTest(option), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                self.run_cli(os.path.join(self.raw, "0.png"), option)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(option, err.getvalue())
+
+    def test_debug_console_needs_the_synthetic_origin(self):
+        for origin in (None, "REAL_ELECTION", "synthetic_research_only", "SYNTHETIC_RESEARCH_ONLY "):
+            with self.subTest(origin=origin), self.assertRaises(SystemExit) as caught:
+                self.run_cli(self.raw, "--synthetic-debug-console", origin=origin)
+            self.assertIsInstance(caught.exception.code, str)
+            self.load_models.assert_not_called()
+
     def test_folder_is_processed_in_random_order(self):
         """Nếu không, thời điểm tạo ảnh đánh dấu và thứ tự dòng CSV đều lộ thứ tự tên file."""
         orders = []
         for _ in range(2):
             with mock.patch.object(predict, "predict_one", return_value={"error": "x"}) as one:
-                self.run_cli(self.raw)
+                self.run_cli(self.raw, "--synthetic-debug-console")
             orders.append([c.args[0] for c in one.call_args_list])
             with mock.patch.object(predict, "predict_one", side_effect=[{"error": str(i)} for i in range(40)]):
-                shown = [line.split()[-1] for line in self.run_cli(self.raw).splitlines() if "LỖI" in line]
+                shown = [line.split()[-1] for line in self.run_cli(self.raw, "--synthetic-debug-console").splitlines() if "LỖI" in line]
             self.assertEqual(sorted(shown, key=int), [str(i) for i in range(40)])
             self.assertNotEqual(shown, sorted(shown, key=int))         # thứ tự in khác cả thứ tự đọc file
         self.assertEqual(sorted(orders[0]), sorted(orders[1]))
@@ -557,7 +608,7 @@ class TestPredictPrivacy(PredictCase):
             saved = os.dup(2)
             os.dup2(err.fileno(), 2)
             try:
-                printed = self.run_cli(bad) + self.run_cli(broken)
+                printed = self.run_cli(bad, "--synthetic-debug-console") + self.run_cli(broken, "--synthetic-debug-console")
             finally:
                 os.dup2(saved, 2)
                 os.close(saved)
@@ -569,7 +620,8 @@ class TestPredictPrivacy(PredictCase):
         out = io.StringIO()
         with mock.patch("sys.argv", ["predict.py", "-h"]), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             predict.main()
-        self.assertEqual(set(re.findall(r"--[a-z]+", out.getvalue())), {"--help", "--layout", "--csv", "--annotate"})
+        self.assertEqual(set(re.findall(r"--[a-z][a-z-]*", out.getvalue())),
+                         {"--help", "--layout", "--csv", "--annotate", "--synthetic-debug-console"})
 
     def test_undeclared_or_real_data_refused(self):
         for origin in (None, "REAL_ELECTION"):
