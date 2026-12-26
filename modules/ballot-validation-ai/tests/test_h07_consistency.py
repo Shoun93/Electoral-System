@@ -204,16 +204,16 @@ class TestPipelineSeedAndRouting(PipelineCase):
                 out[name] = list(csv.DictReader(f))
         return out
 
-    def test_main_passes_its_seed_to_oof_c45_and_grid_search(self):
+    def test_main_passes_its_seed_to_oof_c45_and_the_selections(self):
         seen = {}
-        for name in ("oof_c45", "grid_search"):
+        for name in ("oof_c45", "nested_group_oof", "select_final"):
             def spy(*args, fake=self.stubs[name], name=name, **kwargs):
                 seen[name] = kwargs.get("seed")
                 return fake(*args, **kwargs)
             self.stubs[name] = spy
         self.cfg["cache"] = dict(main.CFG["cache"], seed=7)
         self.run_main(1)
-        self.assertEqual(seen, {"oof_c45": 7, "grid_search": 7})
+        self.assertEqual(seen, {"oof_c45": 7, "nested_group_oof": 7, "select_final": 7})
 
     def test_valid_outside_one_to_three_marks_goes_to_review(self):
         for count in (0, 4):
