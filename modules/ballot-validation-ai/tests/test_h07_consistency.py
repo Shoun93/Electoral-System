@@ -334,7 +334,7 @@ class TestPredictLayout(PredictCase):
         cv2.imwrite(small, np.full((425, 600), 255, np.uint8))
         edge = {"boxes": [[0, 0, 1200, 850]] * 5, "left_band": [0.5, 0.5, 9.5, 9.5], "extra_zone": BOX}
         own = self.layout({"bi_mat.png": ENTRY, "0.png": edge})
-        out = self.run_cli(small, "--layout", own)
+        out = self.run_cli(small, "--layout", own, "--synthetic-debug-console")
         self.assertIn("LỖI: không đọc được ảnh", out)
         self.assertIn("--layout", out)
         self.assertNotIn("bi_mat", out)
@@ -342,7 +342,7 @@ class TestPredictLayout(PredictCase):
                             ("no own entry", [small, "--layout", self.layout({"0.png": ENTRY})]),
                             ("no --layout", [small])):
             with self.subTest(label):
-                self.assertIn("Nhãn kỹ thuật", self.run_cli(*argv))
+                self.assertIn("Nhãn kỹ thuật", self.run_cli(*argv, "--synthetic-debug-console"))
 
 
 class TestPredictRouting(PredictCase):

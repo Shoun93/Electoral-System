@@ -444,6 +444,25 @@ class TestPredictOutputs(PredictCase):
             predict._create_private(self.csv, None)                  # lỗi khi ghi, sau khi file đã được tạo
         self.assertFalse(os.path.exists(self.csv))
 
+    def test_failed_png_encoding_stops_and_leaves_no_file(self):
+        with mock.patch.object(predict.cv2, "imencode", return_value=(False, np.empty(0, np.uint8))), \
+                self.assertRaises(SystemExit) as caught:
+            self.run_cli(os.path.join(self.raw, "0.png"), "--annotate", "--csv", self.csv)
+        self.assertIsInstance(caught.exception.code, str)
+        self.assertEqual(os.listdir(self.annotated), [])
+        self.assertFalse(os.path.exists(self.csv))
+
+    def test_end_of_input_and_ctrl_c_end_the_interactive_mode_like_an_empty_line(self):
+        with mock.patch("builtins.input", side_effect=[""]):
+            expected = self.run_cli()
+        for stop in (EOFError, KeyboardInterrupt):
+            with self.subTest(stop.__name__), mock.patch("builtins.input", side_effect=stop):
+                try:
+                    printed = self.run_cli()
+                except KeyboardInterrupt:                    # không để nó dừng cả bộ test
+                    self.fail("KeyboardInterrupt thoát ra ngoài")
+                self.assertEqual(printed, expected)
+
     def test_t_ls_07_csv_created_during_the_run_is_kept(self):
         def late(*a):                                                # file xuất hiện sau lần kiểm tra đầu tiên
             with open(self.csv, "w", encoding="utf-8") as f:
@@ -451,7 +470,7 @@ class TestPredictOutputs(PredictCase):
             return np.zeros(1)
 
         with mock.patch.object(predict, "show", late), self.assertRaisesRegex(SystemExit, "đã tồn tại"):
-            self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv)
+            self.run_cli(os.path.join(self.raw, "0.png"), "--csv", self.csv, "--synthetic-debug-console")
         with open(self.csv, encoding="utf-8") as f:
             self.assertEqual(f.read(), "của người khác")
 
