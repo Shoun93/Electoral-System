@@ -12,6 +12,9 @@ from evaluate import VALID_IDX, clopper_pearson_upper
 from feature_c45 import hybrid_features
 
 
+SELECTION_ONLY = "used for selection, not an estimate"
+
+
 class PolicyNotApprovedError(RuntimeError):
     """Raised when code is asked to make a selection under unresolved policy."""
 
@@ -162,7 +165,7 @@ def _require_oof_authorized():
     if d.get("oof_selection_authorized") is not True:
         raise PolicyNotApprovedError("OOF selection requires separate explicit PM authorization")
     if d.get("nested_oof_selection_implemented") is not True:
-        raise PolicyNotApprovedError("Nested group-aware OOF selection is not implemented; training and OOF are blocked")
+        raise PolicyNotApprovedError("The nested_oof_selection_implemented flag is not opened; training and OOF are blocked")
 
 
 def feasible(report):
@@ -312,7 +315,7 @@ def grid_search(H, y, groups, p_marks, grid=None, extra=None, seed=42):
     training rows of nested_group_oof.
     """
     raise PolicyNotApprovedError(
-        "Flat OOF grid search is disabled: nested group-aware selection is not implemented/approved."
+        "Flat OOF grid search is disabled: use nested_group_oof and select_final."
     )
 
 
@@ -335,6 +338,35 @@ def _search_grid(H, y, groups, p_marks, grid, extra, seed, k=None):
     if best is None:
         raise ValueError("Selection grid is empty")
     return best
+
+
+def _select_over_targets(H, y, groups, p_marks, stray, has_stray, grid, recall_targets, seed, k=None):
+    """Với mỗi recall mục tiêu: ngưỡng cờ dấu ngoài ô rồi _search_grid; giữ cấu hình có rank cao nhất."""
+    from stray_cnn import stray_threshold           # import trễ: stray_cnn import module này
+
+    best = None
+    for target in recall_targets:
+        tau_stray = stray_threshold(stray, has_stray, target)
+        candidate = _search_grid(H, y, groups, p_marks, grid, stray >= tau_stray, seed, k=k)
+        candidate.update(recall_target=target, tau_stray=tau_stray)
+        if best is None or rank(candidate["oof"]) > rank(best["oof"]):
+            best = candidate
+    if best is None:
+        raise ValueError("Selection grid is empty")
+    return best
+
+
+def select_final(H, y, groups, p_marks, stray, has_stray, seed=42):
+    """The deployed configuration: the procedure of one outer fold, run once on all training rows.
+
+    Its "oof" report chose the configuration, so it is optimistic: used for selection, not an estimate.
+    The only estimate is the pooled report of nested_group_oof.
+    """
+    _require_oof_authorized()
+    stray, has_stray = _as_1d("stray", stray, float), _as_1d("has_stray", has_stray, bool)
+    best = _select_over_targets(H, y, groups, p_marks, stray, has_stray, CFG["decision"],
+                                CFG["stray_cnn"]["recall_targets"], seed)
+    return dict(best, use=SELECTION_ONLY)
 
 
 def _checked_stage1(output, n_train, n_held):
@@ -391,8 +423,6 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
         _validate_group_folds(y[train_idx], groups[train_idx], k_inner, seed=seed)
         if not has_stray[train_idx].any():
             raise ValueError("an outer training part has no stray sample")
-    from stray_cnn import stray_threshold           # import trễ: stray_cnn import module này
-
     pred, pending = np.full(len(y), -1, dtype=int), np.zeros(len(y), dtype=bool)
     folds = []
     for fold, (train_idx, held_idx) in enumerate(outer):
@@ -401,14 +431,8 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
         H_train = hybrid_features(F[train_idx], p_train)
         H = np.empty((len(y), H_train.shape[1]))
         H[train_idx], H[held_idx] = H_train, hybrid_features(F[held_idx], p_held)
-        best = None
-        for target in recall_targets:
-            tau_stray = stray_threshold(stray_train, has_stray[train_idx], target)
-            candidate = _search_grid(H_train, y[train_idx], groups[train_idx], p_train, grid,
-                                     stray_train >= tau_stray, seed, k=k_inner)
-            candidate.update(recall_target=target, tau_stray=tau_stray)
-            if best is None or rank(candidate["oof"]) > rank(best["oof"]):
-                best = candidate
+        best = _select_over_targets(H_train, y[train_idx], groups[train_idx], p_train, stray_train,
+                                    has_stray[train_idx], grid, recall_targets, seed, k=k_inner)
         best.update(fold=fold, inner_oof=best.pop("oof"))
         proba, leaf_n = oof_c45(H, y, groups, {"min_leaf": best["min_leaf"], "cf": best["cf"]},
                                 splits=[(train_idx, held_idx)])
@@ -422,4 +446,4 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
     report["selective_risk_cp_upper_note"] = (
         "assumes independent rows and one fixed model; rows share groups and folds use different models, "
         "so it is not a valid bound here")
-    return {"pred": pred, "pending": pending, "folds": folds, "report": report}
+    return {"pred": pred, "pending": pending, "folds": folds, "report": report, "splits": outer}

@@ -4,7 +4,7 @@ Full model/OOF execution is blocked until PM policy approval and separate OOF au
 Observed Test is descriptive only, never an acceptance/selection source.
 Artifact của mỗi lần chạy nằm trong results/runs/<run_id>/ (không ghi đè), kèm manifest.json.
 """
-import contextlib, csv, datetime, hashlib, io, json, os, shutil, sys, tempfile
+import contextlib, csv, datetime, hashlib, io, json, os, secrets, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 import numpy as np
 import torch
@@ -14,10 +14,10 @@ from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from baselines import train_baselines
 from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
-from stray_cnn import load_inputs, oof_stray, predict_ensemble, stray_threshold
+from stray_cnn import load_inputs, oof_stray, predict_ensemble
 from evaluate import invalid_to_valid_report, summarize
-from decision import (PolicyNotApprovedError, confidences, grid_search, is_pending, oof_c45,
-                      rank, review_by_mark_count, screening_report)
+from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, nested_group_oof, oof_c45,
+                      review_by_mark_count, screening_report, select_final)
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
@@ -40,7 +40,7 @@ def _require_pipeline_authorization():
     if decision.get("oof_selection_authorized") is not True:
         raise PolicyNotApprovedError("Pipeline bị khóa: OOF/model-threshold selection cần PM phê duyệt riêng.")
     if decision.get("nested_oof_selection_implemented") is not True:
-        raise PolicyNotApprovedError("Pipeline bị khóa: nested group-aware OOF chưa được triển khai; flat OOF selection bị cấm.")
+        raise PolicyNotApprovedError("Pipeline bị khóa: cờ nested_oof_selection_implemented chưa được mở; flat OOF selection bị cấm.")
 
 def _file_sha256(path):
     digest = hashlib.sha256()
@@ -81,6 +81,18 @@ def _dump(obj):
 
 DETECTION_FIELDS = ("reason_code", "implementation_status", "detection_method", "review_status", "confidence",
                     "rule_version")
+
+def _write_label_arrays(path, role, y, groups, predictions, pending):
+    """Mảng nhãn cho src/ablation.py. Mỗi file một thứ tự dòng ngẫu nhiên và một bộ mã nhóm ngẫu nhiên riêng:
+    group_id có thể chứa nhãn hoặc tên."""
+    order = np.array(privacy.shuffled(range(len(y))))
+    codes = {g: secrets.token_hex(8) for g in np.unique(groups.astype(str))}
+    buffer = io.BytesIO()
+    np.savez(buffer, partition_role=role, reference="c45_manual", y_true=np.asarray(y, int)[order],
+             groups=np.array([codes[str(g)] for g in groups])[order],
+             **{f"pred_{n}": np.asarray(p, int)[order] for n, p in predictions.items()},
+             **{f"pending_{n}": np.asarray(p, bool)[order] for n, p in pending.items()})
+    sec._atomic_write_restricted(path, buffer.getvalue())
 
 def _detection_line(gray, p_marks):
     """Chỉ các trường được liệt kê: không định danh, không số đo của ảnh hay của ô (OD-11)."""
@@ -190,8 +202,8 @@ def _run(run_id, run_dir, results_dir):
 
     baselines = train_baselines(F[tr], y[tr])
     c45_manual = train_c45(F[tr], y[tr], F[va], y[va], save=False)
-    cnn_full = train_cnn(X[tr], y[tr], X[va], y[va], cfg={"save_path": os.path.join(models_dir, "cnn_best.pt")},
-                         seed=seed)
+    cnn_full = train_cnn(X[tr], y[tr], X[va], y[va], cfg={"save_path": os.path.join(models_dir, "cnn_best.pt"),
+                         "history_path": os.path.join(run_dir, "cnn_history.json")}, seed=seed)
 
     # CNN theo ô: ensemble các mô hình fold, để val/test cùng phân phối với OOF của train.
     folds = int(CFG["mark_cnn"].get("folds", 5))
@@ -218,12 +230,12 @@ def _run(run_id, run_dir, results_dir):
         n_strays = {row["file"]: int(row["n_strays"]) for row in csv.DictReader(stream)}
     has_stray = np.array([n_strays[str(name)] > 0 for name in files])
     stray_folds = int(CFG["stray_cnn"]["folds"])
+    XS_tr = load_inputs(files[tr], raw_dir)        # một lần, cho ensemble cuối và các fold ngoài
     def compute_stray():
         computed.add("stray")
-        XS = load_inputs(files, raw_dir)
-        s_tr_, models = oof_stray(XS[tr], has_stray[tr].astype(int), groups[tr], seed=seed, k=stray_folds)
-        return {"tr": s_tr_[:, None], "va": predict_ensemble(models, XS[va])[:, None],
-                "te": predict_ensemble(models, XS[te])[:, None]}, models
+        s_tr_, models = oof_stray(XS_tr, has_stray[tr].astype(int), groups[tr], seed=seed, k=stray_folds)
+        return {"tr": s_tr_[:, None], "va": predict_ensemble(models, load_inputs(files[va], raw_dir))[:, None],
+                "te": predict_ensemble(models, load_inputs(files[te], raw_dir))[:, None]}, models
     stray_inputs = {"source": np.asarray(source_key), "split": data["split"], "train": tr, "val": va, "test": te,
                     "has_stray": has_stray,
                     "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("stray_cnn", "decision")])}
@@ -237,19 +249,30 @@ def _run(run_id, run_dir, results_dir):
     H_va = hybrid_features(F[va], p_marks_va)
     H_te = hybrid_features(F[te], p_marks_te)
 
-    candidates = []
-    for recall_target in CFG["stray_cnn"]["recall_targets"]:
-        tau_stray = stray_threshold(s_tr, has_stray[tr], recall_target)
-        candidate = grid_search(H_tr, y[tr], groups[tr], p_marks_tr, extra=s_tr >= tau_stray, seed=seed)
-        candidate.update(recall_target=recall_target, tau_stray=tau_stray)
-        candidates.append(candidate)
-    best = max(candidates, key=lambda c: rank(c["oof"]))   # khóa cấu hình trước khi đọc Test
+    # Không cache cho fold ngoài: cache sai sẽ làm rò dòng held; đổi lại, run bị ngắt thì làm lại từ đầu.
+    def stage1(train_idx, held_idx):
+        rows = tr[train_idx]
+        p_fit, mark_models = oof_mark_probs(C[rows], M[rows], groups=groups[rows], strat=y[rows], k=folds, seed=seed,
+                                            return_models=True)
+        s_fit, stray_models = oof_stray(XS_tr[train_idx], has_stray[rows].astype(int), groups[rows], seed=seed,
+                                        k=stray_folds)
+        return (p_fit, predict_marks_ensemble(mark_models, C[tr[held_idx]]),
+                s_fit, predict_ensemble(stray_models, XS_tr[held_idx]))
+
+    nested = nested_group_oof(F[tr], y[tr], groups[tr], has_stray[tr], stage1, seed=seed)
+    # c45_manual trên đúng các fold ngoài đó, tham số cố định của config: mọi dòng được dự đoán một lần.
+    manual_oof = oof_c45(F[tr], y[tr], groups[tr], {k: CFG["c45"][k] for k in ("min_leaf", "cf")}, seed=seed,
+                         splits=nested["splits"])[0].argmax(1)
+    best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, s_tr, has_stray[tr], seed=seed)   # khóa trước Test
     # Từ đây mới được đọc nhãn Test.
+    test_preds = {}
     for name, model in baselines.items():
-        metrics[f"baseline_{name}"] = summarize(f"Baseline {name}", y[te], model.predict(F[te]))
-    metrics["c45_manual"] = summarize("C4.5 (đặc trưng thủ công)", y[te], c45_manual.predict(F[te]))
-    pred_full, _ = predict_cnn(cnn_full, X[te])
-    metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], pred_full)
+        test_preds[name] = model.predict(F[te])
+        metrics[f"baseline_{name}"] = summarize(f"Baseline {name}", y[te], test_preds[name])
+    test_preds["c45_manual"] = c45_manual.predict(F[te])
+    metrics["c45_manual"] = summarize("C4.5 (đặc trưng thủ công)", y[te], test_preds["c45_manual"])
+    test_preds["ballot_cnn"], _ = predict_cnn(cnn_full, X[te])
+    metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], test_preds["ballot_cnn"])
     metrics["mark_cnn_box_accuracy_observed_test"] = round(float(((p_marks_te > 0.5).astype(int) == M[te]).mean()), 4)
     flag_tr, flag_te = s_tr >= best["tau_stray"], s_te >= best["tau_stray"]
     invalid_labels = CFG["decision"]["invalid_labels"]
@@ -281,7 +304,15 @@ def _run(run_id, run_dir, results_dir):
     # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
     mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
         {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")}))
-    metrics["invalid_to_valid_oof"] = invalid_to_valid_report(y[tr], pred_oof, pend_oof, invalid_labels)
+    metrics["nested_outer_estimate"] = {
+        "description": "estimate of the selection procedure (outer folds), not of the deployed model",
+        "report": nested["report"]}
+    metrics["nested_outer_folds"] = [{k: v for k, v in fold.items() if k != "inner_oof"} for fold in nested["folds"]]
+    metrics["final_selection_used_for_selection_not_an_estimate"] = {
+        "use": SELECTION_ONLY, "report": best["oof"],
+        **{k: best[k] for k in ("min_leaf", "cf", "leaf_min_n", "tau_cnn", "tau_c45", "tau_stray", "recall_target")}}
+    metrics["invalid_to_valid_oof"] = dict(invalid_to_valid_report(y[tr], pred_oof, pend_oof, invalid_labels),
+                                           use=SELECTION_ONLY)
     metrics["invalid_to_valid_observed_test"] = invalid_to_valid_report(y[te], pred_h, pend_te, invalid_labels)
     print(f"[Observed Test — descriptive only] {sel}")
 
@@ -297,6 +328,10 @@ def _run(run_id, run_dir, results_dir):
             [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
              round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k]), privacy.EVALUATION_LABEL]
             for k, i in enumerate(tr))))
+    _write_label_arrays(os.path.join(run_dir, "ablation_outer_oof.npz"), "TRAIN_NESTED_OUTER_OOF", y[tr], groups[tr],
+                        {"hybrid": nested["pred"], "c45_manual": manual_oof}, {"hybrid": nested["pending"]})
+    _write_label_arrays(os.path.join(run_dir, "ablation_observed_test.npz"), "OBSERVED_TEST_DESCRIPTIVE_ONLY",
+                        y[te], groups[te], {"hybrid": pred_h, **test_preds}, {"hybrid": pend_te})
     mf.write_exclusive(os.path.join(run_dir, "detections.jsonl"), "".join(
         json.dumps(line, ensure_ascii=False) + "\n" for line in privacy.shuffled(
             _detection_line(read_gray(image_path(raw_dir, str(files[i]))), p_marks_te[k])
@@ -334,15 +369,17 @@ def _run(run_id, run_dir, results_dir):
     log_run({"run_id": run_id, "evaluation_label": privacy.EVALUATION_LABEL,
              "c45_manual_acc_observed_test": metrics["c45_manual"]["accuracy"],
              "cnn_full_acc_observed_test": metrics["cnn_full_image"]["accuracy"],
-             "hybrid_acc_oof": round(float((pred_oof == y[tr]).mean()), 4),
+             "hybrid_acc_oof": round(float((pred_oof == y[tr]).mean()), 4), "hybrid_acc_oof_use": SELECTION_ONLY,
              "hybrid_acc_observed_test": metrics["hybrid_cnn_c45_observed_test"]["accuracy"],
              "coverage_observed_test": sel["coverage"]}, log_path)
     check_drift(log_path, key="hybrid_acc_oof")
+    print(f"hybrid_acc_oof: {SELECTION_ONLY}")
     mf.write_exclusive(os.path.join(run_dir, "metrics.json"), _dump(metrics))
 
     names = ["predictions.csv", "oof_predictions.csv", "detections.jsonl", "fabric_batch.json", "hashchain.json",
              "metrics.json", "thresholds.json",
-             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt"]
+             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt",
+             "ablation_outer_oof.npz", "ablation_observed_test.npz", "cnn_history.json"]
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
     mf.lock_artifacts(paths.values())

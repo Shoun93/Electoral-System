@@ -4,7 +4,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 
 > Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mọi số đo đã công bố là của dữ liệu phiên bản 2.0 và mã cũ hơn; dữ liệu hiện tại là 3.0, chưa đo mô hình nào trên đó. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo được xử lý và nested group-aware OOF được nối vào `main.py` (`nested_group_oof` đã có trong `src/decision.py`, khóa bằng ba cờ và chưa chạy trên dữ liệu dự án; `main.py` vẫn gọi `grid_search` đã bị tắt). PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo được xử lý. `main.py` đã nối nested group-aware OOF (`nested_group_oof`, `select_final`), vẫn khóa bằng ba cờ và **chưa bao giờ chạy**; lượt chạy đầy đủ: **NOT RUN**. Trước khi mở cờ PM phải quyết định: tập nhãn INVALID, mục tiêu NFR10, Coverage tối thiểu, giới hạn rủi ro, estimand của `ablation.py`, quy tắc 5 lớp cho CNN dấu, và cấp văn bản cho phép huấn luyện/OOF ([release notes](docs/release/RELEASE_NOTES.md) mục 8). PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
@@ -43,6 +43,7 @@ Electoral-System/
 │   └── stride.md                       # phân tích STRIDE tầng sổ cái
 ├── testdata/                           # vector kiểm thử Merkle v2 và dữ liệu mẫu export B02
 ├── tools/evidence/                     # run_msr.py và msr_tests.csv (harness bằng chứng I02)
+├── tools/paper/                        # plot_results.py: vẽ hình từ file kết quả (cần matplotlib)
 └── modules/
     ├── ballot-validation-ai/           # pipeline AI + hash-chain cục bộ + MLOps tối thiểu
     └── blockchain-ledger/
@@ -131,6 +132,8 @@ Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/ru
 | `thresholds.json` | Ngưỡng `PENDING_REVIEW` mà `predict.py` đọc |
 | `detections.jsonl` | Kết quả luật của phiếu Observed Test, không có định danh phiếu (`LOCAL_SECRET`) |
 | `predictions.csv`, `oof_predictions.csv` | Dự đoán Observed Test và OOF Train |
+| `ablation_outer_oof.npz`, `ablation_observed_test.npz` | Nhãn và dự đoán đầu vào cho `src/ablation.py` |
+| `cnn_history.json` | Lịch sử huấn luyện `BallotCNN` theo epoch |
 | `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ; danh sách cam kết đã sắp để đăng ký tập trên sổ cái (xem mục 2) |
 | `log.txt`, `models/` | Log và mô hình của run (`hybrid_c45.json`, `mark_cnn.pt`, `stray_cnn.pt`, `cnn_best.pt`) |
 
@@ -203,7 +206,7 @@ CNN toàn ảnh 224×224 được huấn luyện như đối chứng.
 
 ```
 modules/ballot-validation-ai/
-├── main.py                 # pipeline end-to-end (đang khóa; vẫn gọi grid_search đã tắt, chưa nối nested_group_oof)
+├── main.py                 # pipeline end-to-end (đang khóa; đã nối nested group-aware OOF, chưa bao giờ chạy)
 ├── predict.py              # suy luận từ run hoàn tất; mặc định in tối thiểu, --synthetic-debug-console chỉ cho dữ liệu giả lập
 ├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đều false, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
 ├── requirements.txt        # cận dưới thư viện Python (không khóa phiên bản)

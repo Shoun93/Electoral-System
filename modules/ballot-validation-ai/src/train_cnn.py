@@ -5,6 +5,7 @@ Kiến trúc: 3 khối [Conv3×3 → BN → ReLU → MaxPool2] + FC(128) + Layer
 Tăng cường dữ liệu CHỈ khi huấn luyện (lưu đồ bước 2): xoay ±3°, dịch ±8 px, làm dày nét.
 Checkpoint lưu theo accuracy trên tập VALIDATION; tập test không tham gia huấn luyện.
 """
+import json
 import math
 import os
 
@@ -16,6 +17,8 @@ from sklearn.metrics import classification_report
 
 from config import CFG, abspath
 from decision import _require_oof_authorized, _validate_group_folds
+from manifest import write_exclusive
+from privacy import EVALUATION_LABEL
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -71,7 +74,7 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
     save_path = abspath(hp["save_path"])
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
-    best = -1.0
+    best, history = -1.0, []
     for ep in range(1, hp["epochs"] + 1):
         model.train()
         perm = torch.randperm(len(Xt))
@@ -87,14 +90,26 @@ def train_cnn(X_tr, y_tr, X_va, y_va, cfg=None, seed=42):
             opt.step()
             total += loss.item() * len(idx)
         model.eval()
-        with torch.no_grad():
-            pred = model(Xv.to(DEVICE)).argmax(1).cpu()
+        # Hook chỉ đọc đầu ra ReLU sau lớp 128: đơn vị "chết" là đơn vị bằng 0 với mọi ảnh validation.
+        alive = []
+        hook = model.classifier[3].register_forward_hook(lambda _m, _i, out: alive.append((out > 0).any(0)))
+        try:
+            with torch.no_grad():
+                pred = model(Xv.to(DEVICE)).argmax(1).cpu()
+        finally:
+            hook.remove()
         acc = (pred == yv).float().mean().item()
-        print(f"Epoch {ep:02d} | loss={total / len(Xt):.4f} | val_acc={acc:.4f}")
+        dead = 1 - alive[0].float().mean().item()
+        history.append({"epoch": ep, "train_loss": total / len(Xt), "val_accuracy": acc, "dead_unit_share": dead})
+        print(f"Epoch {ep:02d} | loss={total / len(Xt):.4f} | val_acc={acc:.4f} | dead={dead:.4f}")
         if acc > best:
             best = acc
             torch.save(model.state_dict(), save_path)
 
+    if hp.get("history_path"):
+        write_exclusive(hp["history_path"], json.dumps(
+            {"evaluation_label": EVALUATION_LABEL, "partition_role": "VALIDATION", "units": 128, "epochs": history},
+            ensure_ascii=False, indent=1))
     model.load_state_dict(torch.load(save_path, map_location=DEVICE, weights_only=True))
     print(f"✅ Best val_acc = {best:.4f} → {save_path}")
     model.eval()

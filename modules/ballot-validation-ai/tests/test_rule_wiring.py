@@ -143,7 +143,7 @@ class TestTestReadRegistration(PipelineCase):
 
     def test_ac5_failed_run_keeps_its_registration(self):
         boom = mock.Mock(side_effect=RuntimeError("boom"))
-        for count, name in enumerate(("grid_search", "load_dataset", "dataset_key"), 1):
+        for count, name in enumerate(("select_final", "load_dataset", "dataset_key"), 1):
             with self.subTest(name), mock.patch.dict(self.stubs, {name: boom}):
                 before = set(os.listdir(os.path.join(self.results, "runs"))) if count > 1 else set()
                 with self.pipeline(), self.assertRaisesRegex(RuntimeError, "boom"):
@@ -169,7 +169,7 @@ class TestTestReadRegistration(PipelineCase):
 
         data = self.load_dataset.return_value
         self.load_dataset.return_value = dict(data, y=data["y"].view(Watched), M=data["M"].view(Watched))
-        summarize, grid, predict_cnn = main.summarize, self.stubs["grid_search"], self.stubs["predict_cnn"]
+        summarize, predict_cnn = main.summarize, self.stubs["predict_cnn"]
 
         def record(name, function):
             def wrapper(*args, **kwargs):
@@ -177,17 +177,19 @@ class TestTestReadRegistration(PipelineCase):
                 return function(*args, **kwargs)
             return wrapper
 
-        def watched_grid(*args, **kwargs):
-            seen.append(list(events))
-            return grid(*args, **kwargs)
+        def watched(selection):
+            def wrapper(*args, **kwargs):
+                seen.append(list(events))
+                return selection(*args, **kwargs)
+            return wrapper
 
-        self.stubs.update(grid_search=watched_grid, summarize=record("summarize", summarize),
+        self.stubs.update({name: watched(self.stubs[name]) for name in ("nested_group_oof", "select_final")},
+                          summarize=record("summarize", summarize),
                           predict_cnn=record("predict", predict_cnn),
                           train_baselines=lambda F, y: {"fake": Model()})
         with self.pipeline():
             main.main()
-        self.assertTrue(seen)
-        self.assertEqual(seen[-1], [])
+        self.assertEqual(seen, [[], []])
         self.assertLessEqual({"Test labels", "summarize", "predict"}, set(events))
         self.assertEqual(len(self.registry()), 1)
 

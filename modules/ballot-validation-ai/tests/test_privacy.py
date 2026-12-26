@@ -78,7 +78,8 @@ class FakeRunCase(PipelineCase):
         shutil.rmtree(self.raw)
         os.makedirs(self.raw)
         self.use_order(range(N_TRAIN + N_TEST))
-        self.stubs.update(train_baselines=lambda F, y: {}, oof_c45=self.fake_oof, train_c45=self.fake_train)
+        self.stubs.update(train_baselines=lambda F, y: {}, oof_c45=self.fake_oof, train_c45=self.fake_train,
+                          train_cnn=self.fake_cnn)
         self.cfg["hashchain"] = {"difficulty": 1}
 
     def use_order(self, order):
@@ -101,7 +102,12 @@ class FakeRunCase(PipelineCase):
         self.test_rows = np.flatnonzero(order >= N_TRAIN)
 
     @staticmethod
-    def fake_oof(H, y, groups, hp, seed=42):
+    def fake_cnn(*args, cfg=None, **kwargs):
+        with open(cfg["history_path"], "w", encoding="utf-8") as f:      # như train_cnn thật
+            json.dump({"evaluation_label": privacy.EVALUATION_LABEL}, f)
+
+    @staticmethod
+    def fake_oof(H, y, groups, hp, seed=42, splits=None):
         return FakeModel().predict_proba(H), FakeModel().leaf_size(H)
 
     @staticmethod

@@ -24,7 +24,7 @@ import secrets_store as sec                                                  # n
 from c45 import C45Classifier                                                # noqa: E402
 from decision import confidences, is_pending, review_by_mark_count, screening_report  # noqa: E402
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
-from stray_cnn import StrayNet                                               # noqa: E402
+from stray_cnn import StrayNet, stray_threshold                              # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 
 POSIX = unittest.skipUnless(os.name == "posix", "quyền POSIX")
@@ -90,16 +90,23 @@ class PipelineCase(unittest.TestCase):
             self.calls.append("stray")
             return np.linspace(0.1, 1, len(X)), [StrayNet()]
 
-        def fake_c45(H, y_, groups, hp, seed=42):
+        def fake_c45(H, y_, groups, hp, seed=42, splits=None):
             return np.eye(5)[y_], np.full(len(y_), 100)
 
-        def fake_grid(H, y_, groups, p_marks, extra=None, seed=42):
+        def fake_select(H, y_, groups, p_marks, stray, has_stray, seed=42):
             proba, leaf = fake_c45(H, y_, groups, None)
             cc, cd = confidences(p_marks, proba)
+            tau_stray = stray_threshold(stray, has_stray, 0.95)
             pending = is_pending(cc, cd, 0.9, 0.5, leaf_n=leaf,
-                                 extra=extra | review_by_mark_count(proba.argmax(1), p_marks))
+                                 extra=(stray >= tau_stray) | review_by_mark_count(proba.argmax(1), p_marks))
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
+                    "tau_stray": tau_stray, "recall_target": 0.95,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
+
+        def fake_nested(F, y_, groups, has_stray, stage1, seed=42):
+            rows, pending = np.arange(len(y_)), np.zeros(len(y_), bool)
+            return {"pred": np.array(y_), "pending": pending, "folds": [], "splits": [(rows, rows)],
+                    "report": screening_report(y_, y_, pending, invalid_labels=[1, 2, 3, 4])}
 
         def fake_train_c45(F_tr, y_tr, F_va, y_va, feature_names=None, save=True, tag="c45_model", hp=None,
                            model_dir=None):
@@ -118,7 +125,7 @@ class PipelineCase(unittest.TestCase):
                       "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
                       "load_inputs": lambda f, r: np.zeros((len(f), 8, 8), np.float32), "oof_stray": fake_stray,
                       "predict_ensemble": lambda m, X: np.zeros(len(X)), "oof_c45": fake_c45,
-                      "grid_search": fake_grid}
+                      "nested_group_oof": fake_nested, "select_final": fake_select}
         self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
 
     def in_tree_paths(self, name):
@@ -176,7 +183,7 @@ class PipelineCase(unittest.TestCase):
 class TestPipelineWiring(PipelineCase):
     def test_every_training_and_oof_step_is_replaced(self):
         for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "oof_stray", "oof_c45",
-                     "grid_search"):
+                     "nested_group_oof", "select_final"):
             with self.subTest(name):
                 self.assertIn(name, self.stubs)
                 self.assertIsNot(self.stubs[name], getattr(main, name))
