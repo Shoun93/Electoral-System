@@ -21,11 +21,13 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from realtime import RealtimeHub, detect_lan_ips, parse_device_label
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "ballot-validation-ai" / "src"))
@@ -71,7 +73,11 @@ import logging
 import threading
 import zipfile
 
-APP_VERSION = "v3-chain-engine"
+APP_VERSION = "v4-mobile-link"
+hub = RealtimeHub()
+SCAN_PAIRING_TTL = 4 * 3600      # QR ghép nối điện thoại chụp phiếu có hiệu lực 4 giờ
+QR_LOGIN_DESKTOP_TTL = 120       # QR đăng nhập máy tính (từ điện thoại) có hiệu lực 120 giây
+QR_HANDOFF_MOBILE_TTL = 90       # QR chuyển phiên sang điện thoại có hiệu lực 90 giây
 print(f"[KND] main.py {APP_VERSION} | bridge: {'đã import' if bridge is not None else 'KHÔNG import được'}"
       f" | mô hình của dự án: {'tìm thấy' if bridge is not None and bridge.available() else 'không thấy'}"
       f" | opencv/scan: {'ok' if scan is not None else 'thiếu: ' + str(SCAN_ERR)}")
@@ -96,27 +102,49 @@ CREATE TABLE IF NOT EXISTS scan_ballots(id INTEGER PRIMARY KEY AUTOINCREMENT, el
   final_label TEXT, final_marked TEXT, reviewer TEXT, UNIQUE(election_id, sha));
 CREATE TABLE IF NOT EXISTS scan_images(ballot_id INTEGER PRIMARY KEY, img BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS chain_blocks(election_id TEXT, idx INTEGER, kind TEXT, body TEXT NOT NULL, PRIMARY KEY(election_id, idx)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scan_pairings(token TEXT PRIMARY KEY, election_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+  created_ts REAL NOT NULL, expires_ts REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS scan_devices(id TEXT PRIMARY KEY, pairing_token TEXT NOT NULL, election_id TEXT NOT NULL,
+  device_token TEXT UNIQUE NOT NULL, label TEXT NOT NULL, uploaded_count INTEGER NOT NULL DEFAULT 0,
+  created_ts REAL NOT NULL, last_seen_ts REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS qr_auth_challenges(id TEXT PRIMARY KEY, secret TEXT NOT NULL, direction TEXT NOT NULL,
+  status TEXT NOT NULL, user_id TEXT, requester_info TEXT DEFAULT '', issued_token TEXT,
+  created_ts REAL NOT NULL, expires_ts REAL NOT NULL, short_code TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS idx_sb_election ON scan_ballots(election_id, final_label);
+CREATE INDEX IF NOT EXISTS idx_sd_election ON scan_devices(election_id, revoked);
+CREATE INDEX IF NOT EXISTS idx_sp_election ON scan_pairings(election_id, revoked);
 """
 _ready = set()
 
 
-def conn():
+def _open_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10, check_same_thread=False)
     c.row_factory = sqlite3.Row
     if str(DB_PATH) not in _ready:
         c.executescript(SCHEMA)
-        try:
-            c.execute("ALTER TABLE scan_ballots ADD COLUMN engine TEXT")
-        except sqlite3.OperationalError:
-            pass
+        for alter in (
+            "ALTER TABLE scan_ballots ADD COLUMN engine TEXT",
+            "ALTER TABLE sessions ADD COLUMN device_label TEXT DEFAULT ''",
+            "ALTER TABLE sessions ADD COLUMN created_ts REAL DEFAULT 0",
+            "ALTER TABLE sessions ADD COLUMN last_seen_ts REAL DEFAULT 0",
+            "ALTER TABLE qr_auth_challenges ADD COLUMN short_code TEXT DEFAULT ''",
+        ):
+            try:
+                c.execute(alter)
+            except sqlite3.OperationalError:
+                pass
         # Ảnh nằm riêng một bảng để sửa nhãn một phiếu không phải ghi lại cả ảnh 1 MB. Chuyển ảnh của bản cũ sang bảng mới (một lần).
         c.execute("BEGIN IMMEDIATE")
         c.execute("INSERT OR IGNORE INTO scan_images SELECT id, img FROM scan_ballots WHERE length(img) > 0")
         c.execute("UPDATE scan_ballots SET img = x'' WHERE length(img) > 0")
         c.execute("COMMIT")
         _ready.add(str(DB_PATH))
+    return c
+
+
+def conn():
+    c = _open_db()
     try:
         yield c
     finally:
@@ -133,10 +161,24 @@ def hash_pw(pw, salt):
 
 def user(authorization: str = Header(default=""), c=Depends(conn)):
     tok = authorization.removeprefix("Bearer ").strip()
-    row = c.execute("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?", (tok,)).fetchone()
+    row = c.execute(
+        "SELECT u.*, s.last_seen_ts AS _last_seen FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?",
+        (tok,),
+    ).fetchone()
     if not row:
         raise HTTPException(401, "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.")
+    now = time.time()
+    if now - float(row["_last_seen"] or 0) > 60:
+        try:
+            c.execute("UPDATE sessions SET last_seen_ts=? WHERE token=?", (now, tok))
+        except sqlite3.Error:
+            pass
     return row
+
+
+def session_id_of(tok: str) -> str:
+    """ID ẩn danh hóa của phiên (12 ký tự SHA-256) dùng cho màn quản lý thiết bị mà không lộ token thật."""
+    return hashlib.sha256(tok.encode()).hexdigest()[:12]
 
 
 class RegisterIn(BaseModel):
@@ -196,14 +238,18 @@ async def on_error(request, exc):
     return JSONResponse(status_code=500, content={"detail": f"Lỗi máy chủ ({type(exc).__name__}): {exc}"})
 
 
-def new_session(c, uid):
+def new_session(c, uid, device_label: str = ""):
     tok = secrets.token_urlsafe(32)
-    c.execute("INSERT INTO sessions VALUES(?,?)", (tok, uid))
+    now = time.time()
+    c.execute(
+        "INSERT INTO sessions(token, user_id, device_label, created_ts, last_seen_ts) VALUES(?,?,?,?,?)",
+        (tok, uid, (device_label or "Trình duyệt")[:120], now, now),
+    )
     return {"token": tok}
 
 
 @app.post("/api/register")
-def register(b: RegisterIn, c=Depends(conn)):
+def register(b: RegisterIn, request: Request, c=Depends(conn)):
     email, phone = b.email.strip().lower(), b.phone.strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Email không hợp lệ.")
@@ -216,21 +262,89 @@ def register(b: RegisterIn, c=Depends(conn)):
                   (uid, b.name.strip(), phone, email, salt, hash_pw(b.password, salt)))
     except sqlite3.IntegrityError:
         raise HTTPException(409, "Email hoặc số điện thoại này đã có tài khoản. Hãy đăng nhập.")
-    return new_session(c, uid)
+    return new_session(c, uid, parse_device_label(request.headers.get("user-agent", "")))
 
 
 @app.post("/api/login")
-def login(b: LoginIn, c=Depends(conn)):
+def login(b: LoginIn, request: Request, c=Depends(conn)):
     k = b.id.strip().lower()
     row = c.execute("SELECT * FROM users WHERE email=? OR phone=?", (k, k)).fetchone()
     if not row or not secrets.compare_digest(row["pw"], hash_pw(b.password, row["salt"])):
         raise HTTPException(401, "Sai tài khoản hoặc mật khẩu.")
-    return new_session(c, row["id"])
+    return new_session(c, row["id"], parse_device_label(request.headers.get("user-agent", "")))
 
 
 @app.get("/api/me")
 def me(u=Depends(user)):
     return {"id": u["id"], "name": u["name"], "email": u["email"]}
+
+
+@app.get("/api/sessions")
+def list_sessions(authorization: str = Header(default=""), u=Depends(user), c=Depends(conn)):
+    cur_tok = authorization.removeprefix("Bearer ").strip()
+    rows = c.execute(
+        "SELECT token, device_label, created_ts, last_seen_ts FROM sessions WHERE user_id=? ORDER BY last_seen_ts DESC, created_ts DESC",
+        (u["id"],),
+    ).fetchall()
+    return [
+        {
+            "id": session_id_of(r["token"]),
+            "device_label": r["device_label"] or "Trình duyệt",
+            "created_ts": float(r["created_ts"] or 0),
+            "last_seen_ts": float(r["last_seen_ts"] or 0),
+            "current": secrets.compare_digest(r["token"], cur_tok),
+        }
+        for r in rows
+    ]
+
+
+@app.delete("/api/sessions/{sid}")
+def revoke_session(sid: str, authorization: str = Header(default=""), u=Depends(user), c=Depends(conn)):
+    cur_tok = authorization.removeprefix("Bearer ").strip()
+    if sid == "others":
+        removed = c.execute("DELETE FROM sessions WHERE user_id=? AND token!=?", (u["id"], cur_tok)).rowcount
+        return {"revoked": removed}
+    rows = c.execute("SELECT token FROM sessions WHERE user_id=?", (u["id"],)).fetchall()
+    for r in rows:
+        if session_id_of(r["token"]) == sid:
+            c.execute("DELETE FROM sessions WHERE token=?", (r["token"],))
+            return {"revoked": 1, "was_current": secrets.compare_digest(r["token"], cur_tok)}
+    raise HTTPException(404, "Không tìm thấy phiên đăng nhập này.")
+
+
+@app.get("/api/system/network")
+def system_network(request: Request):
+    """Cung cấp danh sách địa chỉ truy cập LAN/HTTPS để máy tính tạo mã QR mà điện thoại quét được."""
+    public_url = (os.environ.get("KND_PUBLIC_URL") or "").strip().rstrip("/")
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    host_hdr = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    port = request.url.port or (443 if proto == "https" else 80)
+    if ":" in host_hdr and not host_hdr.endswith("]"):
+        try:
+            port = int(host_hdr.rsplit(":", 1)[1])
+        except ValueError:
+            pass
+    lan_ips = detect_lan_ips()
+    suggested: list[str] = []
+    if public_url:
+        suggested.append(public_url)
+    req_host = host_hdr.split(":")[0].lower() if host_hdr else ""
+    if req_host and req_host not in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+        origin = f"{proto}://{host_hdr}"
+        if origin not in suggested:
+            suggested.append(origin)
+    for ip in lan_ips:
+        default_port = (proto == "http" and port == 80) or (proto == "https" and port == 443)
+        url = f"{proto}://{ip}" if default_port else f"{proto}://{ip}:{port}"
+        if url not in suggested:
+            suggested.append(url)
+    return {
+        "public_url": public_url,
+        "lan_ips": lan_ips,
+        "port": port,
+        "is_https": proto == "https",
+        "suggested_origins": suggested,
+    }
 
 
 def status(e):
@@ -315,10 +429,13 @@ def vote(eid: str, b: VoteIn, u=Depends(user), c=Depends(conn)):
         except sqlite3.IntegrityError:
             raise HTTPException(409, "Bạn đã bỏ phiếu cuộc bầu cử này.")
         c.execute("INSERT INTO ballots VALUES(?,?,?)", (receipt, eid, b.choice))
+        count = c.execute("SELECT COUNT(*) FROM registry WHERE election_id=?", (eid,)).fetchone()[0]
         c.execute("COMMIT")
     except BaseException:
         c.execute("ROLLBACK")
         raise
+    # Chỉ phát tổng số lượt đã bỏ phiếu — tuyệt đối không gửi lựa chọn hay kết quả tạm tính
+    hub.broadcast_sync(f"election:{eid}", {"event": "vote_count", "election_id": eid, "count": count})
     return {"receipt": receipt}
 
 
@@ -457,7 +574,7 @@ def cleanup_orphans():
             db.execute(f"DELETE FROM scan_ballots WHERE id IN ({q})", ids)
             db.execute("COMMIT")
             time.sleep(0.02)
-        for t in ("scan_cfg", "chain_blocks", "ballots", "registry"):
+        for t in ("scan_cfg", "scan_pairings", "scan_devices", "chain_blocks", "ballots", "registry"):
             db.execute(f"DELETE FROM {t} WHERE election_id NOT IN (SELECT id FROM elections)")
         db.close()
     except Exception as ex:
@@ -479,7 +596,7 @@ def delete_election(eid: str, u=Depends(user), c=Depends(conn)):
                       "WHERE b.election_id=?", (eid,)).fetchone()[0]
     c.execute("BEGIN IMMEDIATE")
     try:
-        for t in ("scan_cfg", "chain_blocks", "ballots", "registry"):
+        for t in ("scan_cfg", "scan_pairings", "scan_devices", "chain_blocks", "ballots", "registry"):
             c.execute(f"DELETE FROM {t} WHERE election_id=?", (eid,))
         c.execute("DELETE FROM elections WHERE id=?", (eid,))
         c.execute("COMMIT")
@@ -509,7 +626,15 @@ def close(eid: str, invalidate_pending: int = 0, u=Depends(user), c=Depends(conn
                                         "previous": "PENDING_REVIEW", "reviewer": u["id"], "bulk": True} for r in pend]
                               + [{"type": "bulk_invalidate", "count": len(pend), "reviewer": u["id"]}])
     c.execute("UPDATE elections SET closed=1 WHERE id=?", (eid,))
-    return {"root": finalize(c, get(c, eid))}
+    root = finalize(c, get(c, eid))
+    hub.broadcast_sync(f"election:{eid}", {"event": "election_closed", "election_id": eid, "root": root})
+    if e["type"] == "s":
+        c.execute("UPDATE scan_pairings SET revoked=1 WHERE election_id=?", (eid,))
+        dev_rows = c.execute("SELECT id FROM scan_devices WHERE election_id=? AND revoked=0", (eid,)).fetchall()
+        c.execute("UPDATE scan_devices SET revoked=1 WHERE election_id=?", (eid,))
+        for dr in dev_rows:
+            hub.broadcast_sync(f"scan_device:{dr['id']}", {"event": "election_closed", "election_id": eid})
+    return {"root": root}
 
 
 @app.get("/api/elections/{eid}/results")
@@ -691,7 +816,8 @@ def ingest(c, eid, tpl, boxes, mx, name, data):
     ensure_anchor(c, eid, engine, mx, len(boxes))
     chain_append(c, eid, {"type": "ballot_classified", "ballot_id": ballot_pid(sha), "pred": pred_str(fin[0], fin[1]),
                           "conf": round(float(r["conf"]), 4), "image_sha256": sha, "engine": engine, "suggested": r["label"]})
-    return {"duplicate": False, "label": r["label"], "pending": r["pending"]}
+    return {"duplicate": False, "label": r["label"], "label_vi": LABEL_VI.get(r["label"], r["label"]),
+            "pending": r["pending"], "conf": round(float(r["conf"]), 4), "reasons": r["reasons"]}
 
 
 @app.post("/api/elections/{eid}/scan/images")
@@ -700,7 +826,11 @@ def scan_image(eid: str, b: ScanImgIn, u=Depends(user), c=Depends(conn)):
     if status(e) == "closed":
         raise HTTPException(409, "Cuộc bầu cử đã được đóng nên không tải thêm phiếu được.")
     tpl, boxes, mx = cfg_of(c, eid)
-    return ingest(c, eid, tpl, boxes, mx, b.name, from_data_url(b.data))
+    r = ingest(c, eid, tpl, boxes, mx, b.name, from_data_url(b.data))
+    if not r.get("duplicate"):
+        hub.broadcast_sync(f"election:{eid}", {"event": "scan_ballot_ingested", "election_id": eid,
+                                               "label": r.get("label"), "pending": bool(r.get("pending"))})
+    return r
 
 
 def archive_ingest(c, eid, tpl, boxes, mx, raw):
@@ -761,7 +891,10 @@ def handle_upload(eid, name, data, u, c):
 async def scan_upload(eid: str, request: Request, name: str = "", u=Depends(user), c=Depends(conn)):
     """Nhận tệp nhị phân (một ảnh hoặc một ZIP) trực tiếp trong thân yêu cầu, không qua base64."""
     data = await request.body()
-    return await run_in_threadpool(handle_upload, eid, name[:200], data, u, c)
+    res = await run_in_threadpool(handle_upload, eid, name[:200], data, u, c)
+    if res.get("ok"):
+        hub.broadcast_sync(f"election:{eid}", {"event": "scan_ballot_ingested", "election_id": eid, "ok": res["ok"]})
+    return res
 
 
 def invalid_list(c, eid, mx):
@@ -848,6 +981,7 @@ def scan_review(bid: int, b: ReviewIn, u=Depends(user), c=Depends(conn)):
               (b.label, json.dumps(marked), u["name"], bid))
     chain_append(c, r["election_id"], {"type": "ballot_reviewed", "ballot_id": ballot_pid(r["sha"]), "pred": pred_str(b.label, json.dumps(marked)),
                                        "previous": pred_str(r["final_label"], None) if r["final_label"] is None else r["final_label"], "reviewer": u["id"]})
+    hub.broadcast_sync(f"election:{r['election_id']}", {"event": "scan_ballot_reviewed", "election_id": r["election_id"], "ballot_id": bid})
     return {"ok": True}
 
 
@@ -920,6 +1054,607 @@ def chain_selftest(eid: str, u=Depends(user), c=Depends(conn)):
     blocks[k]["data"] = dict(blocks[k]["data"], pred="valid:0" if blocks[k]["data"].get("pred") != "valid:0" else "blank")
     ok, bad = verify_blocks(blocks)
     return {"detected": not ok, "bad_index": bad, "tampered_index": k, "total": len(blocks)}
+
+
+# ==========================================================================
+# LIÊN KẾT ĐIỆN THOẠI <-> MÁY TÍNH: GHÉP NỐI CHỤP PHIẾU, ĐĂNG NHẬP QR & WEBSOCKET
+# ==========================================================================
+
+
+def _scan_devices_payload(c, eid: str) -> list[dict]:
+    rows = c.execute(
+        "SELECT id, label, uploaded_count, created_ts, last_seen_ts FROM scan_devices "
+        "WHERE election_id=? AND revoked=0 ORDER BY created_ts DESC",
+        (eid,),
+    ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "label": r["label"],
+            "uploaded_count": r["uploaded_count"],
+            "created_ts": r["created_ts"],
+            "last_seen_ts": r["last_seen_ts"],
+            "online": hub.is_connected(f"scan_device:{r['id']}"),
+        }
+        for r in rows
+    ]
+
+
+def _broadcast_scan_devices(c, eid: str) -> None:
+    hub.broadcast_sync(
+        f"election:{eid}",
+        {"event": "scan_device_update", "election_id": eid, "devices": _scan_devices_payload(c, eid)},
+    )
+
+
+def _template_ratio(c, eid: str) -> float:
+    try:
+        tpl, _, _ = cfg_of(c, eid)
+        h, w = tpl.shape[:2]
+        if h > 0 and w > 0:
+            return round(w / h, 4)
+    except Exception:
+        pass
+    return round(1200 / 850, 4)
+
+
+def scan_device_auth(x_scan_device_token: str = Header(default=""), c=Depends(conn)):
+    tok = x_scan_device_token.strip()
+    if not tok:
+        raise HTTPException(401, "Thiếu mã phiên thiết bị chụp phiếu.")
+    dev = c.execute("SELECT * FROM scan_devices WHERE device_token=?", (tok,)).fetchone()
+    if not dev or dev["revoked"]:
+        raise HTTPException(401, "Thiết bị này đã bị ngắt kết nối hoặc mã ghép nối đã bị thu hồi.")
+    pair = c.execute("SELECT revoked, expires_ts FROM scan_pairings WHERE token=?", (dev["pairing_token"],)).fetchone()
+    if not pair or pair["revoked"] or pair["expires_ts"] < time.time():
+        raise HTTPException(401, "Mã ghép nối chụp phiếu đã hết hạn hoặc bị thu hồi.")
+    e = get(c, dev["election_id"])
+    if status(e) == "closed":
+        raise HTTPException(409, "Cuộc bầu cử đã đóng, không thể tiếp tục gửi ảnh phiếu.")
+    return dev, e
+
+
+class RemoteJoinIn(BaseModel):
+    pairing_token: str
+    label: str = Field("", max_length=80)
+
+
+@app.post("/api/elections/{eid}/scan/pairing")
+def create_scan_pairing(eid: str, force_new: int = 0, disconnect_devices: int = 0, u=Depends(user), c=Depends(conn)):
+    e = scan_owner(c, eid, u)
+    if status(e) == "closed":
+        raise HTTPException(409, "Cuộc bầu cử đã đóng.")
+    cfg_of(c, eid)  # bắt buộc đã cấu hình mẫu phiếu trống trước khi ghép nối điện thoại
+    now = time.time()
+    existing = c.execute(
+        "SELECT * FROM scan_pairings WHERE election_id=? AND revoked=0 AND expires_ts>? ORDER BY created_ts DESC LIMIT 1",
+        (eid, now),
+    ).fetchone()
+    if existing and not force_new:
+        return {
+            "pairing_token": existing["token"],
+            "election_id": eid,
+            "election_name": e["name"],
+            "expires_ts": existing["expires_ts"],
+            "devices": _scan_devices_payload(c, eid),
+        }
+    c.execute("UPDATE scan_pairings SET revoked=1 WHERE election_id=? AND revoked=0", (eid,))
+    if disconnect_devices:
+        old_devs = c.execute("SELECT id FROM scan_devices WHERE election_id=? AND revoked=0", (eid,)).fetchall()
+        c.execute("UPDATE scan_devices SET revoked=1 WHERE election_id=? AND revoked=0", (eid,))
+        for dr in old_devs:
+            hub.broadcast_sync(f"scan_device:{dr['id']}", {"event": "revoked", "reason": "Mã ghép nối đã được tạo mới."})
+    tok = secrets.token_urlsafe(24)
+    exp = now + SCAN_PAIRING_TTL
+    c.execute("INSERT INTO scan_pairings VALUES(?,?,?,?,?,0)", (tok, eid, u["id"], now, exp))
+    _broadcast_scan_devices(c, eid)
+    return {
+        "pairing_token": tok,
+        "election_id": eid,
+        "election_name": e["name"],
+        "expires_ts": exp,
+        "devices": _scan_devices_payload(c, eid),
+    }
+
+
+@app.delete("/api/elections/{eid}/scan/pairing")
+def revoke_scan_pairing(eid: str, keep_devices: int = 0, u=Depends(user), c=Depends(conn)):
+    scan_owner(c, eid, u)
+    c.execute("UPDATE scan_pairings SET revoked=1 WHERE election_id=? AND revoked=0", (eid,))
+    disconnected = 0
+    if not keep_devices:
+        old_devs = c.execute("SELECT id FROM scan_devices WHERE election_id=? AND revoked=0", (eid,)).fetchall()
+        c.execute("UPDATE scan_devices SET revoked=1 WHERE election_id=? AND revoked=0", (eid,))
+        disconnected = len(old_devs)
+        for dr in old_devs:
+            hub.broadcast_sync(f"scan_device:{dr['id']}", {"event": "revoked", "reason": "Người tổ chức đã thu hồi mã ghép nối."})
+    _broadcast_scan_devices(c, eid)
+    return {"revoked": True, "disconnected": disconnected}
+
+
+@app.get("/api/elections/{eid}/scan/devices")
+def list_scan_devices(eid: str, u=Depends(user), c=Depends(conn)):
+    scan_owner(c, eid, u)
+    now = time.time()
+    pair = c.execute(
+        "SELECT token, expires_ts FROM scan_pairings WHERE election_id=? AND revoked=0 AND expires_ts>? ORDER BY created_ts DESC LIMIT 1",
+        (eid, now),
+    ).fetchone()
+    return {
+        "pairing_token": pair["token"] if pair else None,
+        "expires_ts": pair["expires_ts"] if pair else None,
+        "devices": _scan_devices_payload(c, eid),
+    }
+
+
+@app.delete("/api/elections/{eid}/scan/devices/{did}")
+def disconnect_scan_device(eid: str, did: str, u=Depends(user), c=Depends(conn)):
+    scan_owner(c, eid, u)
+    row = c.execute("SELECT id FROM scan_devices WHERE id=? AND election_id=?", (did, eid)).fetchone()
+    if not row:
+        raise HTTPException(404, "Không tìm thấy thiết bị chụp phiếu.")
+    c.execute("UPDATE scan_devices SET revoked=1 WHERE id=?", (did,))
+    hub.broadcast_sync(f"scan_device:{did}", {"event": "revoked", "reason": "Máy tính đã ngắt kết nối thiết bị này."})
+    _broadcast_scan_devices(c, eid)
+    return {"disconnected": True}
+
+
+@app.post("/api/scan/remote/join")
+def remote_scan_join(b: RemoteJoinIn, request: Request, c=Depends(conn)):
+    now = time.time()
+    pair = c.execute("SELECT * FROM scan_pairings WHERE token=?", (b.pairing_token.strip(),)).fetchone()
+    if not pair or pair["revoked"] or pair["expires_ts"] < now:
+        raise HTTPException(401, "Mã QR ghép nối không hợp lệ, đã hết hạn hoặc đã bị thu hồi.")
+    e = get(c, pair["election_id"])
+    if status(e) == "closed":
+        raise HTTPException(409, "Cuộc bầu cử đã đóng.")
+    cfg = c.execute("SELECT mx FROM scan_cfg WHERE election_id=?", (e["id"],)).fetchone()
+    if not cfg:
+        raise HTTPException(409, "Cuộc bầu cử chưa cấu hình mẫu phiếu trống.")
+    did = "SD-" + rnd(8)
+    dtok = secrets.token_urlsafe(32)
+    label = (b.label.strip() or parse_device_label(request.headers.get("user-agent", "")))[:80]
+    c.execute(
+        "INSERT INTO scan_devices VALUES(?,?,?,?,?,0,?,?,0)",
+        (did, pair["token"], e["id"], dtok, label, now, now),
+    )
+    _broadcast_scan_devices(c, e["id"])
+    return {
+        "device_id": did,
+        "device_token": dtok,
+        "label": label,
+        "election_id": e["id"],
+        "election_name": e["name"],
+        "max": cfg["mx"],
+        "candidates": [x[0] for x in json.loads(e["cands"])],
+        "template_ratio": _template_ratio(c, e["id"]),
+        "expires_ts": pair["expires_ts"],
+    }
+
+
+@app.get("/api/scan/remote/info")
+def remote_scan_info(auth=Depends(scan_device_auth), c=Depends(conn)):
+    dev, e = auth
+    cfg = c.execute("SELECT mx FROM scan_cfg WHERE election_id=?", (e["id"],)).fetchone()
+    total_election = c.execute("SELECT COUNT(*) FROM scan_ballots WHERE election_id=?", (e["id"],)).fetchone()[0]
+    return {
+        "device_id": dev["id"],
+        "label": dev["label"],
+        "uploaded_count": dev["uploaded_count"],
+        "election_id": e["id"],
+        "election_name": e["name"],
+        "election_total": total_election,
+        "max": cfg["mx"] if cfg else 1,
+        "candidates": [x[0] for x in json.loads(e["cands"])],
+        "template_ratio": _template_ratio(c, e["id"]),
+        "status": status(e),
+    }
+
+
+def _handle_remote_upload(dev, e, name: str, data: bytes, c):
+    if scan is None:
+        raise HTTPException(501, f"Máy chủ chưa cài opencv-python-headless và numpy ({SCAN_ERR}).")
+    if not data:
+        raise HTTPException(422, "Ảnh trống (0 byte).")
+    if len(data) > 25_000_000:
+        raise HTTPException(422, "Ảnh quá lớn (tối đa 25 MB).")
+    tpl, boxes, mx = cfg_of(c, e["id"])
+    r = ingest(c, e["id"], tpl, boxes, mx, name or f"phone_{int(time.time())}.jpg", data)
+    now = time.time()
+    if not r["duplicate"]:
+        c.execute("UPDATE scan_devices SET uploaded_count=uploaded_count+1, last_seen_ts=? WHERE id=?", (now, dev["id"]))
+    else:
+        c.execute("UPDATE scan_devices SET last_seen_ts=? WHERE id=?", (now, dev["id"]))
+    up_cnt = c.execute("SELECT uploaded_count FROM scan_devices WHERE id=?", (dev["id"],)).fetchone()[0]
+    total_election = c.execute("SELECT COUNT(*) FROM scan_ballots WHERE election_id=?", (e["id"],)).fetchone()[0]
+    pend_cnt = c.execute("SELECT COUNT(*) FROM scan_ballots WHERE election_id=? AND final_label IS NULL", (e["id"],)).fetchone()[0]
+    if not r["duplicate"]:
+        hub.broadcast_sync(
+            f"election:{e['id']}",
+            {
+                "event": "scan_ballot_ingested",
+                "election_id": e["id"],
+                "total": total_election,
+                "pending_count": pend_cnt,
+                "label": r.get("label"),
+                "label_vi": r.get("label_vi"),
+                "pending": bool(r.get("pending")),
+                "device_id": dev["id"],
+                "device_label": dev["label"],
+            },
+        )
+        _broadcast_scan_devices(c, e["id"])
+    return {**r, "uploaded_count": up_cnt, "election_total": total_election}
+
+
+@app.post("/api/scan/remote/upload")
+async def remote_scan_upload(request: Request, name: str = "", auth=Depends(scan_device_auth), c=Depends(conn)):
+    """Điện thoại đã ghép nối gửi ảnh phiếu bầu trực tiếp lên máy chủ, chỉ có quyền scan_upload."""
+    dev, e = auth
+    data = await request.body()
+    return await run_in_threadpool(_handle_remote_upload, dev, e, name[:200], data, c)
+
+
+# ---------- Đăng nhập & Chuyển phiên 2 chiều qua QR ----------
+
+
+class QrCreateIn(BaseModel):
+    direction: Literal["to_desktop", "to_mobile"] = "to_desktop"
+
+
+class QrPollIn(BaseModel):
+    secret: str
+
+
+class QrClaimCodeIn(BaseModel):
+    code: str
+
+
+def _decode_qr_bytes(raw: bytes) -> str:
+    """Giải mã mã QR từ ảnh chụp màn hình máy tính bằng OpenCV (đa tỉ lệ để chống sọc moiré LCD)."""
+    if scan is None:
+        raise HTTPException(501, f"Máy chủ chưa cài OpenCV để giải mã ảnh QR ({SCAN_ERR}).")
+    if not raw or len(raw) > 15_000_000:
+        raise HTTPException(422, "Ảnh không hợp lệ hoặc quá lớn (tối đa 15 MB).")
+    import cv2
+    import numpy as np
+
+    arr = np.frombuffer(raw, np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(422, "Không đọc được tệp ảnh (hãy chụp ảnh JPG hoặc PNG).")
+
+    det = cv2.QRCodeDetector()
+
+    def try_detect(frame) -> str:
+        val, _, _ = det.detectAndDecode(frame)
+        if val and val.strip():
+            return val.strip()
+        try:
+            ok, vals, _, _ = det.detectAndDecodeMulti(frame)
+            if ok and vals:
+                for v in vals:
+                    if v and v.strip():
+                        return v.strip()
+        except Exception:
+            pass
+        return ""
+
+    h, w = img.shape[:2]
+    candidates = []
+    # 1. Thử các kích thước giảm dần để triệt moiré khi chụp màn hình laptop
+    for max_side in (1400, 900, 600):
+        if max(h, w) > max_side:
+            scale = max_side / max(h, w)
+            resized = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+        else:
+            resized = img
+        candidates.append(resized)
+        gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
+        candidates.append(gray)
+        # Tăng tương phản + lọc mờ nhẹ khử sọc màn hình
+        blur = cv2.GaussianBlur(gray, (3, 3), 0)
+        _, otsu = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        candidates.append(otsu)
+
+    for frame in candidates:
+        found = try_detect(frame)
+        if found:
+            return found
+
+    raise HTTPException(422, "Không nhận diện được mã QR trong ảnh. Hãy đưa camera lại gần mã QR, tránh bị chói rồi chụp lại.")
+
+
+@app.post("/api/qr/decode")
+async def qr_decode_image(request: Request):
+    """Giải mã mã QR trực tiếp từ ảnh chụp trên trình duyệt điện thoại (hoạt động cả khi chạy HTTP LAN)."""
+    raw = await request.body()
+    text = await run_in_threadpool(_decode_qr_bytes, raw)
+    return {"text": text}
+
+
+@app.post("/api/auth/qr/create")
+def qr_auth_create(b: QrCreateIn, request: Request, authorization: str = Header(default=""), c=Depends(conn)):
+    now = time.time()
+    # Dọn các challenge hết hạn cũ
+    c.execute("DELETE FROM qr_auth_challenges WHERE expires_ts < ?", (now - 300,))
+    cid = "QR-" + rnd(10)
+    sec = secrets.token_urlsafe(24)
+    ua = parse_device_label(request.headers.get("user-agent", ""))
+    client_ip = request.client.host if request.client else ""
+    req_info = f"{ua} ({client_ip})" if client_ip else ua
+
+    if b.direction == "to_mobile":
+        tok = authorization.removeprefix("Bearer ").strip()
+        row = c.execute("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?", (tok,)).fetchone()
+        if not row:
+            raise HTTPException(401, "Vui lòng đăng nhập trước khi tạo mã chuyển phiên sang điện thoại.")
+        exp = now + QR_HANDOFF_MOBILE_TTL
+        short_code = rnd(6)
+        c.execute(
+            "INSERT INTO qr_auth_challenges(id,secret,direction,status,user_id,requester_info,issued_token,created_ts,expires_ts,short_code) "
+            "VALUES(?,?,?,?,?,?,NULL,?,?,?)",
+            (cid, sec, "to_mobile", "pending", row["id"], req_info, now, exp, short_code),
+        )
+        return {"id": cid, "secret": sec, "short_code": short_code, "direction": "to_mobile", "expires_ts": exp, "ttl": QR_HANDOFF_MOBILE_TTL}
+
+    exp = now + QR_LOGIN_DESKTOP_TTL
+    c.execute(
+        "INSERT INTO qr_auth_challenges(id,secret,direction,status,user_id,requester_info,issued_token,created_ts,expires_ts,short_code) "
+        "VALUES(?,?,?,?,NULL,?,NULL,?,?,'')",
+        (cid, sec, "to_desktop", "pending", req_info, now, exp),
+    )
+    return {"id": cid, "secret": sec, "direction": "to_desktop", "expires_ts": exp, "ttl": QR_LOGIN_DESKTOP_TTL}
+
+
+@app.get("/api/auth/qr/{cid}")
+def qr_auth_info(cid: str, c=Depends(conn)):
+    row = c.execute("SELECT * FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Mã QR đăng nhập không tồn tại hoặc đã bị hủy.")
+    now = time.time()
+    expired = row["expires_ts"] < now
+    st = "expired" if (expired and row["status"] == "pending") else row["status"]
+    user_name = None
+    if row["direction"] == "to_mobile" and row["user_id"]:
+        ur = c.execute("SELECT name, email FROM users WHERE id=?", (row["user_id"],)).fetchone()
+        if ur:
+            user_name = ur["name"]
+    return {
+        "id": row["id"],
+        "direction": row["direction"],
+        "status": st,
+        "requester_info": row["requester_info"],
+        "user_name": user_name,
+        "expires_ts": row["expires_ts"],
+    }
+
+
+@app.post("/api/auth/qr/{cid}/approve")
+def qr_auth_approve(cid: str, u=Depends(user), c=Depends(conn)):
+    """Chiều A: Điện thoại đã đăng nhập bấm xác nhận cho máy tính đang hiện QR đăng nhập."""
+    now = time.time()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        row = c.execute("SELECT * FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+        if not row or row["direction"] != "to_desktop":
+            raise HTTPException(404, "Không tìm thấy yêu cầu đăng nhập QR hợp lệ.")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Mã QR này đã được sử dụng hoặc đã bị hủy.")
+        if row["expires_ts"] < now:
+            raise HTTPException(410, "Mã QR đã hết hạn. Hãy làm mới mã trên máy tính.")
+        sess = new_session(c, u["id"], row["requester_info"] or "Máy tính (QR)")
+        c.execute(
+            "UPDATE qr_auth_challenges SET status='approved', user_id=?, issued_token=? WHERE id=? AND status='pending'",
+            (u["id"], sess["token"], cid),
+        )
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+    hub.broadcast_sync(f"qr_auth:{cid}", {"event": "approved", "token": sess["token"], "user_name": u["name"]})
+    return {"ok": True, "requester_info": row["requester_info"]}
+
+
+@app.post("/api/auth/qr/{cid}/poll")
+def qr_auth_poll(cid: str, b: QrPollIn, c=Depends(conn)):
+    """Fallback polling cho máy tính (khi WebSocket bị gián đoạn); mỗi token chỉ được lấy ra đúng 1 lần."""
+    now = time.time()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        row = c.execute("SELECT * FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+        if not row or not secrets.compare_digest(row["secret"], b.secret):
+            raise HTTPException(404, "Không tìm thấy phiên QR.")
+        if row["status"] == "approved" and row["issued_token"]:
+            tok = row["issued_token"]
+            c.execute("UPDATE qr_auth_challenges SET status='consumed', issued_token=NULL WHERE id=?", (cid,))
+            c.execute("COMMIT")
+            return {"status": "approved", "token": tok}
+        st = "expired" if (row["status"] == "pending" and row["expires_ts"] < now) else row["status"]
+        c.execute("COMMIT")
+        return {"status": st}
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+
+
+@app.post("/api/auth/qr/{cid}/claim")
+def qr_auth_claim(cid: str, b: QrPollIn, request: Request, c=Depends(conn)):
+    """Chiều B: Điện thoại quét QR chuyển phiên từ máy tính và nhận session token riêng (dùng 1 lần)."""
+    now = time.time()
+    dev_label = parse_device_label(request.headers.get("user-agent", ""))
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        row = c.execute("SELECT * FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+        if not row or row["direction"] != "to_mobile" or not secrets.compare_digest(row["secret"], b.secret):
+            raise HTTPException(404, "Mã QR chuyển phiên không hợp lệ.")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Mã QR này đã được dùng hoặc đã bị hủy.")
+        if row["expires_ts"] < now:
+            raise HTTPException(410, "Mã QR đã hết hạn. Hãy tạo mã mới trên máy tính.")
+        ur = c.execute("SELECT id, name, email FROM users WHERE id=?", (row["user_id"],)).fetchone()
+        if not ur:
+            raise HTTPException(404, "Tài khoản không còn tồn tại.")
+        sess = new_session(c, ur["id"], dev_label)
+        c.execute("UPDATE qr_auth_challenges SET status='consumed' WHERE id=? AND status='pending'", (cid,))
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+    hub.broadcast_sync(f"qr_auth:{cid}", {"event": "claimed", "device_label": dev_label})
+    return {"token": sess["token"], "user": {"id": ur["id"], "name": ur["name"], "email": ur["email"]}}
+
+
+@app.post("/api/auth/qr/claim-code")
+def qr_auth_claim_by_code(b: QrClaimCodeIn, request: Request, c=Depends(conn)):
+    """Chiều B (dự phòng 6 ký tự): Điện thoại nhập mã nhanh 6 ký tự hiển thị dưới QR trên máy tính để đăng nhập 1 lần."""
+    code = re.sub(r"[^A-Z0-9]", "", b.code.strip().upper())
+    if len(code) != 6:
+        raise HTTPException(422, "Mã nhanh phải gồm đúng 6 ký tự.")
+    now = time.time()
+    dev_label = parse_device_label(request.headers.get("user-agent", ""))
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        row = c.execute(
+            "SELECT * FROM qr_auth_challenges WHERE short_code=? AND direction='to_mobile' ORDER BY created_ts DESC LIMIT 1",
+            (code,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Không tìm thấy mã chuyển phiên này. Hãy kiểm tra lại mã trên máy tính.")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Mã này đã được sử dụng hoặc đã bị hủy.")
+        if row["expires_ts"] < now:
+            raise HTTPException(410, "Mã đã hết hạn (90 giây). Hãy bấm tạo mã mới trên máy tính.")
+        ur = c.execute("SELECT id, name, email FROM users WHERE id=?", (row["user_id"],)).fetchone()
+        if not ur:
+            raise HTTPException(404, "Tài khoản không còn tồn tại.")
+        sess = new_session(c, ur["id"], dev_label)
+        c.execute("UPDATE qr_auth_challenges SET status='consumed' WHERE id=? AND status='pending'", (row["id"],))
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+    hub.broadcast_sync(f"qr_auth:{row['id']}", {"event": "claimed", "device_label": dev_label})
+    return {"token": sess["token"], "user": {"id": ur["id"], "name": ur["name"], "email": ur["email"]}}
+
+
+@app.post("/api/auth/qr/{cid}/cancel")
+def qr_auth_cancel(cid: str, b: QrPollIn, c=Depends(conn)):
+    row = c.execute("SELECT secret FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+    if row and secrets.compare_digest(row["secret"], b.secret):
+        c.execute("UPDATE qr_auth_challenges SET status='cancelled', issued_token=NULL WHERE id=?", (cid,))
+        hub.broadcast_sync(f"qr_auth:{cid}", {"event": "cancelled"})
+    return {"ok": True}
+
+
+# ---------- Kênh WebSocket Thời gian thực ----------
+
+
+@app.websocket("/ws/election/{eid}")
+async def ws_election(ws: WebSocket, eid: str, token: str = ""):
+    db = _open_db()
+    try:
+        u = db.execute("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?", (token.strip(),)).fetchone()
+        e = db.execute("SELECT * FROM elections WHERE id=?", (eid,)).fetchone()
+        if not u or not e:
+            await ws.close(code=4401)
+            return
+        is_owner = e["owner"] == u["id"]
+        init_payload = {
+            "event": "connected",
+            "election_id": eid,
+            "status": status(e),
+            "count": db.execute("SELECT COUNT(*) FROM registry WHERE election_id=?", (eid,)).fetchone()[0] if is_owner else None,
+            "devices": _scan_devices_payload(db, eid) if (is_owner and e["type"] == "s") else None,
+        }
+    finally:
+        db.close()
+
+    channel = f"election:{eid}"
+    await hub.connect(channel, ws)
+    try:
+        await ws.send_json(init_payload)
+        while True:
+            msg = await ws.receive_text()
+            if msg == "ping":
+                await ws.send_json({"event": "pong"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.disconnect(channel, ws)
+
+
+@app.websocket("/ws/scan-device/{did}")
+async def ws_scan_device(ws: WebSocket, did: str, token: str = ""):
+    db = _open_db()
+    try:
+        dev = db.execute("SELECT * FROM scan_devices WHERE id=? AND device_token=?", (did, token.strip())).fetchone()
+        if not dev or dev["revoked"]:
+            await ws.close(code=4401)
+            return
+        eid = dev["election_id"]
+        e = db.execute("SELECT * FROM elections WHERE id=?", (eid,)).fetchone()
+        if not e or status(e) == "closed":
+            await ws.close(code=4409)
+            return
+        db.execute("UPDATE scan_devices SET last_seen_ts=? WHERE id=?", (time.time(), did))
+    finally:
+        db.close()
+
+    channel = f"scan_device:{did}"
+    await hub.connect(channel, ws)
+    db2 = _open_db()
+    try:
+        await hub.broadcast(f"election:{eid}", {"event": "scan_device_update", "election_id": eid, "devices": _scan_devices_payload(db2, eid)})
+    finally:
+        db2.close()
+    try:
+        await ws.send_json({"event": "connected", "device_id": did, "election_id": eid})
+        while True:
+            msg = await ws.receive_text()
+            if msg == "ping":
+                await ws.send_json({"event": "pong"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.disconnect(channel, ws)
+        db3 = _open_db()
+        try:
+            await hub.broadcast(f"election:{eid}", {"event": "scan_device_update", "election_id": eid, "devices": _scan_devices_payload(db3, eid)})
+        finally:
+            db3.close()
+
+
+@app.websocket("/ws/qr-auth/{cid}")
+async def ws_qr_auth(ws: WebSocket, cid: str, secret: str = ""):
+    db = _open_db()
+    approved_token = None
+    try:
+        row = db.execute("SELECT * FROM qr_auth_challenges WHERE id=?", (cid,)).fetchone()
+        if not row or not secrets.compare_digest(row["secret"], secret.strip()):
+            await ws.close(code=4401)
+            return
+        if row["status"] == "approved" and row["issued_token"]:
+            approved_token = row["issued_token"]
+            db.execute("UPDATE qr_auth_challenges SET status='consumed', issued_token=NULL WHERE id=?", (cid,))
+    finally:
+        db.close()
+
+    channel = f"qr_auth:{cid}"
+    await hub.connect(channel, ws)
+    try:
+        if approved_token:
+            await ws.send_json({"event": "approved", "token": approved_token})
+            return
+        await ws.send_json({"event": "waiting", "id": cid})
+        while True:
+            msg = await ws.receive_text()
+            if msg == "ping":
+                await ws.send_json({"event": "pong"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.disconnect(channel, ws)
 
 
 @app.get("/")
