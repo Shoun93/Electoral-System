@@ -220,7 +220,7 @@ def _run(run_id, run_dir, results_dir):
         # Đổi mã huấn luyện hoặc mã chia fold thì cache cũng hết hiệu lực.
         "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("train_cnn", "decision")]),
     }
-    marks, mark_ckpt = _cached_ensemble(cache_dir, "mark", mark_inputs, dict(CFG["mark_cnn"]), seed, folds,
+    marks, mark_ckpt = _cached_ensemble(cache_dir, "mark", mark_inputs, dict(CFG["mark_cnn"], device=DEVICE), seed, folds,
                                         expected_rows, compute_marks)
     p_marks_tr, p_marks_va, p_marks_te = marks["tr"], marks["va"], marks["te"]
     shutil.copyfile(mark_ckpt, os.path.join(models_dir, "mark_cnn.pt"))
@@ -239,7 +239,7 @@ def _run(run_id, run_dir, results_dir):
     stray_inputs = {"source": np.asarray(source_key), "split": data["split"], "train": tr, "val": va, "test": te,
                     "has_stray": has_stray,
                     "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("stray_cnn", "decision")])}
-    stray_cfg = {"epochs": CFG["stray_cnn"]["epochs"]}
+    stray_cfg = {"epochs": CFG["stray_cnn"]["epochs"], "device": DEVICE}
     stray, stray_ckpt = _cached_ensemble(cache_dir, "stray", stray_inputs, stray_cfg, seed, stray_folds,
                                          expected_rows, compute_stray)
     s_tr, s_te = stray["tr"][:, 0], stray["te"][:, 0]

@@ -9,14 +9,16 @@ import unittest
 from unittest import mock
 
 MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
+sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abspath(__file__))]
 
 import numpy as np                                                            # noqa: E402
 import torch                                                                  # noqa: E402
 
+import main                                                                  # noqa: E402
 import predict                                                               # noqa: E402
 import stray_cnn                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
+from test_wiring import PipelineCase                                         # noqa: E402
 
 SEED, N, BS = 7, 10, 4
 NO_CUDA = "NOT RUN: cần GPU NVIDIA có CUDA; lệnh chạy ở README của module, mục 4"
@@ -125,6 +127,19 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(returned, [4, 4, 2])                          # kết quả GPU phải về CPU trước .numpy()
         self.assertEqual(model.seen, [("meta", 4), ("meta", 4), ("meta", 2)])
         self.assertEqual((out.dtype, out.tolist()), (np.float32, [0.5] * N))
+
+
+class CacheDeviceTests(PipelineCase):
+    def test_cache_of_another_device_is_not_reused(self):
+        computed = []
+        with self.pipeline():
+            for device in ("cpu", "cpu", "cuda", "cuda", "cpu"):
+                before = len(self.calls)
+                with mock.patch.object(main, "DEVICE", device):
+                    main.main()
+                computed.append(self.calls[before:])
+        both = ["mark", "stray"]
+        self.assertEqual(computed, [both, [], both, [], both])
 
 
 class CheckpointTests(unittest.TestCase):

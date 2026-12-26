@@ -114,8 +114,8 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
   Chúng so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3 tương đối và 1e-5 tuyệt đối) và so hai lần
   chạy GPU ở chế độ tất định. Dung sai là đề xuất, chưa đo trên GPU.
 - CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
-  cuối, và cache tạo trên thiết bị khác là một lượt chạy khác. Khóa cache **không** chứa thiết bị: khi đổi thiết bị, hãy
-  xóa thư mục cache trước khi chạy.
+  cuối, và cache tạo trên thiết bị khác là một lượt chạy khác. Khóa cache của cả hai ensemble chứa thiết bị, nên cache
+  tạo trên thiết bị khác không được dùng lại: không phải xóa gì.
 - Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
   `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
   Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối). Trên loại CPU này: **khoảng nửa giờ đến 1,5 giờ,
