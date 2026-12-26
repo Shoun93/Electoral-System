@@ -13,6 +13,7 @@ import json
 import math
 import os
 import statistics
+import sys
 
 LABEL = "đánh giá kỹ thuật trên dữ liệu giả lập"
 MARKERS = "osD^vP*X"
@@ -274,4 +275,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     main()

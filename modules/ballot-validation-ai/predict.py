@@ -169,6 +169,10 @@ def load_thresholds(data, path):
                 or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
                 or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45", "tau_stray")) or th["leaf_min_n"] < 0:
             raise ValueError
+        limits = content.get("limits")
+        if not (isinstance(limits, dict) and limits.get("met") is True):
+            print("CẢNH BÁO: ngưỡng của run này không đạt giới hạn D-18 trên Train, hoặc run không ghi trạng thái đó "
+                  "(giới hạn kỹ thuật cho dữ liệu giả lập, không phải nghiệm thu hay kết luận pháp lý).", file=sys.stderr)
         return th
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
         sys.exit(f"Không đọc được ngưỡng PENDING_REVIEW từ {path} ({type(e).__name__}). Chạy main.py trước.")

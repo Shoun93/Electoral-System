@@ -68,7 +68,7 @@ class PipelineCase(unittest.TestCase):
         files = np.array([f"{i}.png" for i in range(n)])
         for name in files:
             cv2.imwrite(os.path.join(raw, name), np.full((850, 1200), 255, np.uint8))
-        with open(os.path.join(d, "all.csv"), "w") as f:
+        with open(os.path.join(d, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for i, name in enumerate(files)))
         data = {"X": np.zeros((n, 8, 8), np.float32), "F": np.random.default_rng(0).random((n, 8)),
                 "C": np.zeros((n, 5, 48, 48), np.float32), "M": np.zeros((n, 5), int), "y": y, "files": files,
@@ -146,9 +146,9 @@ class PipelineCase(unittest.TestCase):
         src = os.path.join(self.dir, "src")
         os.mkdir(src)
         cv2.imwrite(os.path.join(src, "0.png"), np.full((850, 1200), 255, np.uint8))
-        with open(os.path.join(src, "boxes.json"), "w") as f:
+        with open(os.path.join(src, "boxes.json"), "w", encoding="utf-8") as f:
             json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-        with open(os.path.join(src, "all.csv"), "w") as f:
+        with open(os.path.join(src, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
         data = dict(main.CFG["data"], raw_dir=src, labels_csv=os.path.join(src, "all.csv"),
                     boxes_json=os.path.join(src, "boxes.json"))
@@ -436,11 +436,11 @@ class TestPredictOutputs(PredictCase):
         locked, store, fifo, folder = (os.path.join(self.dir, n) for n in
                                        ("predictions.csv", "opening_store.enc", "fifo.csv", "folder.csv"))
         for path in (locked, store):
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("giữ nguyên")
         os.chmod(locked, 0o400)                                      # artifact đã khóa của một run
         writable = os.path.join(self.dir, "old.csv")
-        with open(writable, "w") as f:
+        with open(writable, "w", encoding="utf-8") as f:
             f.write("giữ nguyên")
         dangling = os.path.join(self.dir, "dangling.csv")
         special = []
@@ -456,7 +456,7 @@ class TestPredictOutputs(PredictCase):
             with self.subTest(os.path.basename(path)):
                 self.assert_refused(image, "--csv", path)
         for path in (locked, writable, store):
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "giữ nguyên")
 
     def test_t_ls_07_failed_write_leaves_no_partial_file(self):

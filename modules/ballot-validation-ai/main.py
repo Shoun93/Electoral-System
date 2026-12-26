@@ -111,14 +111,35 @@ def _preflight():
     processed = sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
     for name in ("runs", "cache"):          # có thể là symlink trỏ vào repo
         sec.assert_outside_git_worktree(os.path.join(results_dir, name))
-    if not os.path.isfile(abspath(CFG["data"]["labels_csv"])):
+    labels_csv, raw_dir = abspath(CFG["data"]["labels_csv"]), abspath(CFG["data"]["raw_dir"])
+    if not os.path.isfile(labels_csv) or not os.path.getsize(labels_csv):
         raise FileNotFoundError(f"Không tìm thấy manifest dữ liệu: {abspath(CFG['data']['labels_csv'])}. "
                                 "Phase 1 không tự động sinh/thay đổi dataset.")
+    if not os.path.isdir(raw_dir) or not os.listdir(raw_dir):
+        raise FileNotFoundError(f"Thư mục ảnh không có hoặc rỗng: {raw_dir}")
     for path in (results_dir, os.path.dirname(processed)):
         if os.path.isdir(path):
             sec.ensure_private_dir(path)        # từ chối trước khi tạo bất kỳ thư mục nào
-    sec.resolve_secrets_dir()
-    return sec.ensure_private_dir(results_dir)
+    secrets_dir = sec.resolve_secrets_dir()
+    results_dir = sec.ensure_private_dir(results_dir)
+    for folder in (results_dir, secrets_dir):
+        _require_hard_links(folder)
+    return results_dir
+
+def _require_hard_links(folder):
+    """hashchain.json và kho mở cam kết được ghi bằng hard link: báo trước khi huấn luyện, không phải sau."""
+    probe = os.path.join(folder, f".hardlink-probe-{secrets.token_hex(8)}")
+    try:
+        with open(probe, "xb") as f:
+            f.write(secrets.token_bytes(16))
+        os.link(probe, probe + ".link")
+    except OSError as e:
+        raise sec.SecretPathError(f"Không tạo được hard link trong {folder} ({type(e).__name__}). "
+                                  "Chọn thư mục trên hệ thống file có hard link.") from e
+    finally:
+        for path in (probe, probe + ".link"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
 
 @contextlib.contextmanager
 def _private_umask():
@@ -303,7 +324,8 @@ def _run(run_id, run_dir, results_dir):
     metrics["hybrid_selective_observed_test"] = sel
     # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
     mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
-        {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")}))
+        {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")},
+         "limits": limits_status(best["oof"])}))       # predict.py cảnh báo khi không đạt
     metrics["nested_outer_estimate"] = {
         "description": "estimate of the selection procedure (outer folds), not of the deployed model",
         "report": nested["report"], "limits": limits_status(nested["report"])}

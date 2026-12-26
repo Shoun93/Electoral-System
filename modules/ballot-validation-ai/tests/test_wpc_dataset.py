@@ -247,7 +247,7 @@ class TestRunContract(unittest.TestCase):
                 data = os.path.join(out, "data")
                 os.makedirs(data)
                 if kind == "file":
-                    open(os.path.join(data, "preview"), "w").close()
+                    open(os.path.join(data, "preview"), "w", encoding="utf-8").close()
                 else:
                     os.symlink(os.path.join(out, "nowhere"), os.path.join(data, "preview"))
                 with self.assertRaises(FileExistsError):

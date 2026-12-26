@@ -199,7 +199,7 @@ class TestSecretsStore(unittest.TestCase):
     def test_t_fc_05_fallback_key_file_is_ignored(self):
         self.write()
         fallback = self.path + ".key_PROPOSED_FALLBACK_NOT_KMS"
-        with open(fallback, "w") as f:
+        with open(fallback, "w", encoding="utf-8") as f:
             f.write(os.environ.pop("BALLOT_SALT_KEY"))
         with mock.patch("builtins.open", side_effect=open) as spy, self.assertRaises(sec.SecretKeyError):
             self.read()
@@ -268,7 +268,7 @@ class TestSecretsStore(unittest.TestCase):
             path = abspath(CFG["data"][name])
             with self.subTest(name):
                 self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=MODULE_DIR).returncode, 0)
-                tracked = subprocess.run(["git", "ls-files", "--", path], cwd=MODULE_DIR, capture_output=True, text=True)
+                tracked = subprocess.run(["git", "ls-files", "--", path], cwd=MODULE_DIR, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual((tracked.returncode, tracked.stdout), (0, ""))
 
 
@@ -414,9 +414,9 @@ class TestRegressions(unittest.TestCase):
             data = dict(preprocess.CFG["data"], raw_dir=d, labels_csv=os.path.join(d, "all.csv"),
                         boxes_json=os.path.join(d, "boxes.json"), processed_npz=os.path.join(d, "d.npz"))
             box = [10, 10, 40, 40]
-            with open(data["boxes_json"], "w") as f:
+            with open(data["boxes_json"], "w", encoding="utf-8") as f:
                 json.dump({"a.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-            with open(data["labels_csv"], "w") as f:
+            with open(data["labels_csv"], "w", encoding="utf-8") as f:
                 f.write("file,label,split,group_id,o_co_danh_dau\na.png,blank,train,g0,\n")
             img = os.path.join(d, "a.png")
             cv2.imwrite(img, np.full((60, 60), 255, np.uint8))

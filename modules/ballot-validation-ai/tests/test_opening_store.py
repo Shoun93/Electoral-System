@@ -71,13 +71,13 @@ class StoreCase(unittest.TestCase):
         if tamper:
             tamper(chain)
         chain.save(os.path.join(run_dir, "hashchain.json"))
-        with open(os.path.join(run_dir, "fabric_batch.json"), "w") as f:
+        with open(os.path.join(run_dir, "fabric_batch.json"), "w", encoding="utf-8") as f:
             json.dump(batch, f)
         data = {"run_id": run_id, "data_origin": privacy.SYNTHETIC_ORIGIN,
                 "opening_store_sha256": opstore.write_store(entries, run_id, secrets or self.secrets),
                 "artifacts": {"hashchain.json": file_sha256(os.path.join(run_dir, "hashchain.json"))}}
         data.update(manifest or {})
-        with open(os.path.join(run_dir, "manifest.json"), "w") as f:
+        with open(os.path.join(run_dir, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump(data, f)
         return run_dir
 
@@ -236,7 +236,7 @@ class TestReadAndWrite(StoreCase):
         with open(foreign, encoding="utf-8") as f:
             renamed = dict(json.load(f), run_id="run-1")
         relabelled = os.path.join(self.dir, "relabelled.dek.json")
-        with open(relabelled, "w") as f:
+        with open(relabelled, "w", encoding="utf-8") as f:
             json.dump(renamed, f)
         for path in (os.path.join(self.dir, "none.dek.json"), foreign, relabelled):
             with self.subTest(os.path.basename(path)), self.assertRaises(sec.SecretKeyError):
@@ -313,10 +313,10 @@ class TestVerification(StoreCase):
 
     def test_batch_without_expected_root(self):
         path = os.path.join(self.run_dir, "fabric_batch.json")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             batch = json.load(f)
         del batch["expected_root_local_only"]
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(batch, f)
         self.assert_only_failed(self.verify(), "MERKLE_ROOT", 1, [])
 
@@ -529,7 +529,7 @@ class TestLog(StoreCase):
     def test_other_files_in_the_folder_do_not_block_the_log(self):
         self.store().open_ballot(self.commits[0], **REQUEST)
         for name in ("ghi chu.json", "00000001.json.tmp.ab"):
-            with open(os.path.join(self.log_dir, name), "w") as f:
+            with open(os.path.join(self.log_dir, name), "w", encoding="utf-8") as f:
                 f.write("x")
         self.store().open_ballot(self.commits[1], **REQUEST)
         self.assertEqual(len(self.log()), 2)
@@ -690,13 +690,13 @@ class TestCustody(StoreCase):
         new = self.hand_over()
         with open(self.new_record, encoding="utf-8") as f:
             record = json.load(f)
-        with open(self.new_record, "w") as f:
+        with open(self.new_record, "w", encoding="utf-8") as f:
             json.dump(dict(record, wrapped_dek=record["wrapped_dek"][::-1]), f)
         for name, ledger in (("bản ghi hỏng", self.commits), ("đối chiếu sai", self.commits[1:])):
             with self.subTest(name), self.refused("NEW_KEY_RECORD_NOT_VERIFIED"):
                 self.retire(new, ledger=ledger)
             self.assertEqual((self.log()[-1]["event"], self.log()[-1]["run_id"]), ("INCIDENT", "run-1"))
-            with open(self.new_record, "w") as f:                     # lần sau: bản ghi đúng, sổ cái thiếu một phiếu
+            with open(self.new_record, "w", encoding="utf-8") as f:                     # lần sau: bản ghi đúng, sổ cái thiếu một phiếu
                 json.dump(record, f)
         self.assert_nothing_deleted()
         self.assertTrue(self.verify()["ok"])

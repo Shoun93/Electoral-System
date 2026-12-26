@@ -93,7 +93,7 @@ class FakeRunCase(PipelineCase):
         for name in self.names:
             with open(os.path.join(self.raw, name), "wb") as f:
                 f.write(name[::-1].encode())
-        with open(self.cfg["data"]["labels_csv"], "w") as f:
+        with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for name, i in zip(self.names, order)))
         self.load_dataset.return_value = {
             "X": np.zeros((n, 2, 2), np.float32), "F": np.column_stack([self.conf, label, np.zeros((n, 6))]),
@@ -369,7 +369,7 @@ class TestExport(FakeRunCase):
             self.assert_not_exported()
         rewrite(good, relock=True)
         extra = os.path.join(self.run_dir, "extra.csv")
-        with self.subTest("file chưa phân loại"), open(extra, "w"):
+        with self.subTest("file chưa phân loại"), open(extra, "w", encoding="utf-8"):
             self.assert_not_exported()
         os.unlink(extra)
         out = self.export()
@@ -565,7 +565,7 @@ class TestPredictPrivacy(PredictCase):
 
     def test_console_without_flag_counts_unreadable_images(self):
         bad = os.path.join(self.raw, "bad.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
         self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
         self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
@@ -609,7 +609,7 @@ class TestPredictPrivacy(PredictCase):
 
     def test_unreadable_image_is_not_named(self):
         bad = os.path.join(self.raw, "TEN_RIENG.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
         broken = os.path.join(self.raw, "TEN_RIENG_2.png")
         images = [bad]
