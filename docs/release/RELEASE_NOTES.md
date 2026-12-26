@@ -40,7 +40,7 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | WP-H (sau RC1) | `main.py` chọn cấu hình bằng `nested_group_oof` và `select_final`; ghi `ablation_outer_oof.npz`, `ablation_observed_test.npz`, `cnn_history.json`; script vẽ hình `tools/paper/plot_results.py` | Hàm giả và mảng tổng hợp. **Vẫn khóa bằng ba cờ; chưa bao giờ chạy.** Lượt đầy đủ: **NOT RUN**. Không nằm trong RC1 |
 | WP-K (sau RC1) | Phép chọn theo chính sách D-18 (mục 8): NFR-10 so với screening recall, ưu tiên coverage khi đã đạt, so ngưỡng trên tỉ số chưa làm tròn; thêm báo cáo `blank`, Invalid → Valid của fold ngoài, CNN dấu ở mức ô | Mảng tổng hợp và mô hình giả. **Vẫn khóa, chưa chạy; `config.yaml` mới có `selective_risk_max: 0.02`** |
 | WP-L (sau RC1) | Thứ tự D-18b (B2) khi trượt giới hạn; dòng `ĐẠT`/`KHÔNG ĐẠT` trong `metrics.json` và trên màn hình | Mảng tổng hợp và mô hình giả. **Vẫn khóa; chưa chạy** |
-| WP-O (sau RC1) | `.gitattributes` (checkout dùng LF); CI kiểm `SHA256SUMS` đủ file và đúng hash; job `node-tests` và `windows-tests`; test bỏ phần symlink, FIFO hoặc bash khi Windows không có | Kiểm trên Linux, Windows chỉ mới mô phỏng. **Hai job mới chưa chạy trên GitHub; unit test trên Windows: NOT RUN** |
+| WP-O (sau RC1) | `.gitattributes` (checkout dùng LF); CI kiểm `SHA256SUMS` đủ file và đúng hash; job `node-tests` và `windows-tests`; test bỏ phần symlink, FIFO hoặc bash khi Windows không có | Kiểm trên Linux, Windows chỉ mới mô phỏng. **Lượt đầu của job `windows-tests` dừng ở bước cài đặt, chưa chạy test nào; unit test trên Windows: NOT RUN** |
 
 ### Bản ứng viên RC1 (2026-12-26): NOT release-ready, chỉ dữ liệu giả lập
 
