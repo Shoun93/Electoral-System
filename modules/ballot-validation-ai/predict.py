@@ -21,6 +21,7 @@ cá nhân của phiếu giả lập nên là dữ liệu mật (LOCAL_SECRET).
 Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô ở vị trí mẫu).
 """
 import argparse
+import contextlib
 import csv
 import hashlib
 import io
@@ -209,13 +210,19 @@ def csv_target(path):
 
 def _create_private(path, data):
     """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi lỗi thì xóa file dở."""
-    with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
-        try:
-            f.write(data)
-            f.flush()
-        except BaseException:
-            os.unlink(path)
-            raise
+    # Trên Windows mode "x" đi xuyên qua symlink trỏ vào chỗ chưa có file, nên kiểm tên trước; ở đó vẫn còn một
+    # khoảng nhỏ giữa lúc kiểm và lúc mở. Trên POSIX mode "x" đóng khoảng đó.
+    if os.path.lexists(path):
+        raise FileExistsError(f"Đích đã tồn tại, không ghi đè: {path}")
+    f = open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600))
+    try:
+        f.write(data)
+        f.close()
+    except BaseException:
+        with contextlib.suppress(OSError):          # lỗi ghi mới là lỗi cần báo
+            f.close()                               # Windows không xóa được file còn mở
+        os.unlink(path)
+        raise
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
@@ -381,4 +388,7 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     main()

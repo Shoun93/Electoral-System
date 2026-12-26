@@ -227,6 +227,9 @@ def audit_run_privacy(fabric_batch, hashchain_blocks, known_filenames=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     if len(sys.argv) != 3:
         sys.exit("Cách dùng: python src/privacy.py <results_dir>/runs/<run_id> <thư mục mới>")
     print("Đã xuất vào", export_shareable(*sys.argv[1:]))
