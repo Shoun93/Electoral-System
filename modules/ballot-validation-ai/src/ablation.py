@@ -10,6 +10,7 @@ tắc nào, người gọi phải đưa nhãn sinh từ một quy tắc đã đ�
 input.npz: y_true, groups, partition_role, pred_<tên>, tùy chọn pending_<tên> (bool) và reference (tên).
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ from manifest import file_sha256, lib_versions
 from privacy import EVALUATION_LABEL
 
 NOT_COMPUTED = "NOT_COMPUTED_NO_APPROVED_ESTIMAND"
+MACRO_F1_RULE = "macro F1: mean over the labels present in y_true or the predictions, in each sample and draw"
 ESTIMAND_KEYS = {"name", "error_rows", "denominator_rows", "level", "approval_source"}
 
 
@@ -46,11 +48,11 @@ def _div(num, den):
 
 
 def _metrics(cm):
-    """cm (..., K, K), hàng = thực tế. F1 của lớp không có ở cả hai phía là 0, như evaluate.summarize."""
+    """cm (..., K, K), hàng = thực tế. Lớp không có ở cả hai phía bị bỏ khỏi macro F1, như evaluate.summarize."""
     tp = np.diagonal(cm, axis1=-2, axis2=-1)
     true, pred = cm.sum(-1), cm.sum(-2)
     return {"accuracy": _div(tp.sum(-1), true.sum(-1)),
-            "macro_f1": np.nan_to_num(_div(2 * tp, true + pred)).mean(-1),
+            "macro_f1": np.nanmean(_div(2 * tp, true + pred), axis=-1),
             "recall": _div(tp, true)}
 
 
@@ -117,6 +119,7 @@ def compare(y_true, groups, predictions, role, pending=None, reference=None, est
     if (y < 0).any() or (y >= K).any():
         raise ValueError("labels must be class indices")
 
+    # ponytail: ma trận (n_boot, số nhóm), khoảng 500 MB ở 10 000 nhóm và 2000 lần rút; lớn hơn thì chia khối.
     rng = np.random.default_rng(seed)
     drawn = rng.integers(len(ids), size=(n_boot, len(ids)))
     times = np.stack([np.bincount(row, minlength=len(ids)) for row in drawn])      # (B, G)
@@ -166,7 +169,7 @@ def compare(y_true, groups, predictions, role, pending=None, reference=None, est
     return {"evaluation_label": EVALUATION_LABEL, "partition_role": role,
             "use": "descriptive only, not for selection" if "test" in role.casefold() else "descriptive",
             "bootstrap": {"unit": "group", "method": "percentile", "seed": seed, "draws": n_boot, "level": level},
-            "n_rows": n, "n_groups": len(ids), "labels": labels, "reference": reference,
+            "macro_f1_rule": MACRO_F1_RULE, "n_rows": n, "n_groups": len(ids), "labels": labels, "reference": reference,
             "models": models, "differences": differences, "input_sha256": hashes,
             "versions": {"python": platform.python_version(), **lib_versions(["numpy", "scipy"])}}
 
@@ -178,18 +181,23 @@ def _cell(metric):
     return f"{metric['value']:.4f} [{low:.4f}, {high:.4f}]"
 
 
+def _line(text):
+    """Tên và vai trò do người gọi đặt: không được tạo thêm dòng."""
+    return " ".join(str(text).splitlines())
+
+
 def markdown(report):
     labels = report["labels"]
     boot = report["bootstrap"]
-    caption = f"*{report['evaluation_label']} — partition: {report['partition_role']}*"
+    caption = f"*{report['evaluation_label']} — partition: {_line(report['partition_role'])}*"
     lines = [f"# Comparison report: {report['evaluation_label']}", "",
-             f"Partition: {report['partition_role']} ({report['use']}). Rows: {report['n_rows']}, "
+             f"Partition: {_line(report['partition_role'])} ({report['use']}). Rows: {report['n_rows']}, "
              f"groups: {report['n_groups']}. Intervals: {boot['level']} percentile, bootstrap over groups, "
-             f"{boot['draws']} draws, seed {boot['seed']}."]
+             f"{boot['draws']} draws, seed {boot['seed']}.", "", report["macro_f1_rule"] + "."]
 
     def table(title, header, rows):
-        safe = [[str(c).replace("|", "\\|").replace("\n", " ") for c in row] for row in [header] + rows]
-        lines.extend(["", f"## {title}", "", caption, "", "| " + " | ".join(safe[0]) + " |",
+        safe = [[_line(c).replace("|", "\\|") for c in row] for row in [header] + rows]
+        lines.extend(["", f"## {_line(title)}", "", caption, "", "| " + " | ".join(safe[0]) + " |",
                       "|---" * len(header) + "|"] + ["| " + " | ".join(row) + " |" for row in safe[1:]])
 
     models = report["models"]
@@ -227,8 +235,18 @@ def write(report, out_dir):
     paths = [os.path.join(out_dir, name) for name in files]
     if any(os.path.lexists(path) for path in paths):
         raise FileExistsError(f"report already exists in {out_dir}")
-    for path, text in zip(paths, files.values()):
-        sec._atomic_write_restricted(path, text.encode("utf-8"))
+    written = []
+    try:
+        for path, text in zip(paths, files.values()):
+            written.append(path)
+            sec._atomic_write_restricted(path, text.encode("utf-8"))
+    except BaseException as error:           # một nửa cặp file sẽ chặn lần chạy lại
+        if isinstance(error, FileExistsError):
+            written.pop()                    # file của người khác, không xóa
+        for path in written:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        raise
 
 
 def main(argv=None):

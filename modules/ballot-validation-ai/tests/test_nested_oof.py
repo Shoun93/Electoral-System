@@ -134,6 +134,25 @@ class TestIsolation(unittest.TestCase):
             np.testing.assert_array_equal(out["pending"][held], expected)
 
 
+    def test_the_seed_reaches_every_fold_maker(self):
+        seeds = []
+        real = decision.oof_c45
+
+        def spy(*args, **kw):
+            if kw.get("splits") is None:
+                seeds.append(kw.get("seed"))
+            return real(*args, **kw)
+
+        with mock.patch.object(decision, "oof_c45", spy):
+            run()
+        self.assertEqual(set(seeds), {7})
+
+    def test_pooled_report_says_its_bound_is_not_valid_here(self):
+        note = run()[0]["report"]["selective_risk_cp_upper_note"]
+        for words in ("independent rows", "one fixed model", "not a valid bound"):
+            self.assertIn(words, note)
+
+
 class TestRefusals(unittest.TestCase):
     def refused(self, error, **kwargs):
         def stage1(tr, held):

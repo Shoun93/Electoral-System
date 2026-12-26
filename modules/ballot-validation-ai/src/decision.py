@@ -287,7 +287,7 @@ def oof_c45(H, y, groups, hp, k=None, seed=42, splits=None):
         raise ValueError("H, y and groups must have consistent sample dimensions")
     splits = _validate_group_folds(y, groups, k, seed=seed) if splits is None else _check_splits(splits, groups)
     proba = np.full((len(y), len(CFG["labels"])), np.nan)
-    leaf_n = np.full(len(y), -1, dtype=int)          # -1 và NaN: dùng nhầm dòng chưa dự đoán thì bị từ chối
+    leaf_n = np.full(len(y), -1, dtype=int)          # chỉ đọc dòng held: argmax không từ chối NaN
     for fold, (tr_i, va_i) in enumerate(splits):
         if set(groups[tr_i].astype(str)) & set(groups[va_i].astype(str)):
             raise ValueError(f"Group leakage in OOF fold {fold}")
@@ -354,14 +354,18 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
 
     stage1(train_idx, held_idx) -> (p_marks_train, p_marks_held, stray_train, stray_held): inner OOF
     probabilities for the training rows, and predictions of mark and stray models trained on the training
-    rows only for the held rows. The caller must use labels of train_idx only; this function passes indices.
+    rows only for the held rows. The caller must use labels of train_idx only and must split the inner OOF of
+    both models by groups[train_idx]; this function passes indices and can verify neither, only shapes and range.
     F are the 8 structural features (nothing learned), has_stray the stray labels per row.
     For each outer fold the stray threshold, C4.5 parameters and all thresholds come from the outer
-    training rows. Labels of held rows are read only for the pooled report.
+    training rows. Labels of held rows are used only to stratify the outer split, in the class check and for
+    the pooled report; no choice inside a fold reads them.
 
     Limits: the report estimates the selection procedure, not one final model (every outer fold may choose
     differently). Inside one outer fold C4.5 is trained on inner OOF probabilities whose models saw other
     inner folds (usual stacking); this affects the choice, not the outer estimate.
+    selective_risk_cp_upper (pooled and inner_oof) assumes independent rows and one fixed model: it is not a
+    valid bound here.
     """
     _require_oof_authorized()
     d = CFG["decision"]
@@ -414,5 +418,8 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
             cc, cd, best["tau_cnn"], best["tau_c45"], leaf_n=leaf_n[held_idx], leaf_min_n=best["leaf_min_n"],
             extra=(stray_held >= best["tau_stray"]) | review_by_mark_count(pred[held_idx], p_held))
         folds.append(best)
-    return {"pred": pred, "pending": pending, "folds": folds,
-            "report": screening_report(y, pred, pending, invalid_labels=d["invalid_labels"])}
+    report = screening_report(y, pred, pending, invalid_labels=d["invalid_labels"])
+    report["selective_risk_cp_upper_note"] = (
+        "assumes independent rows and one fixed model; rows share groups and folds use different models, "
+        "so it is not a valid bound here")
+    return {"pred": pred, "pending": pending, "folds": folds, "report": report}
