@@ -15,7 +15,7 @@ from baselines import train_baselines
 from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
 from stray_cnn import load_inputs, oof_stray, predict_ensemble
-from evaluate import invalid_to_valid_report, summarize
+from evaluate import blank_report, invalid_to_valid_report, mark_box_report, summarize
 from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, nested_group_oof, oof_c45,
                       review_by_mark_count, screening_report, select_final)
 from hashchain import HashChain, sha256_file
@@ -311,9 +311,18 @@ def _run(run_id, run_dir, results_dir):
     metrics["final_selection_used_for_selection_not_an_estimate"] = {
         "use": SELECTION_ONLY, "report": best["oof"],
         **{k: best[k] for k in ("min_leaf", "cf", "leaf_min_n", "tau_cnn", "tau_c45", "tau_stray", "recall_target")}}
+    metrics["invalid_to_valid_outer_oof"] = dict(
+        invalid_to_valid_report(y[tr], nested["pred"], nested["pending"], invalid_labels),
+        note="Clopper–Pearson bound assumes independent rows; rows share groups and folds use different models")
     metrics["invalid_to_valid_oof"] = dict(invalid_to_valid_report(y[tr], pred_oof, pend_oof, invalid_labels),
                                            use=SELECTION_ONLY)
     metrics["invalid_to_valid_observed_test"] = invalid_to_valid_report(y[te], pred_h, pend_te, invalid_labels)
+    metrics["blank_outer_oof"] = blank_report(y[tr], nested["pred"], nested["pending"], invalid_labels)
+    metrics["blank_final_selection_oof"] = dict(blank_report(y[tr], pred_oof, pend_oof, invalid_labels),
+                                                use=SELECTION_ONLY)
+    metrics["blank_observed_test"] = blank_report(y[te], pred_h, pend_te, invalid_labels)
+    metrics["mark_cnn_box_train_oof"] = mark_box_report(M[tr], p_marks_tr)
+    metrics["mark_cnn_box_observed_test"] = mark_box_report(M[te], p_marks_te)
     print(f"[Observed Test — descriptive only] {sel}")
 
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
