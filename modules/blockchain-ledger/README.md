@@ -126,6 +126,8 @@ Chaincode chạy thành server riêng khi có `CHAINCODE_SERVER_ADDRESS` và `CO
 Gói chaincode là `metadata.json` (`type: ccaas`) và `code.tar.gz` chứa `connection.json` ([cc_service.md][ccs],
 [builder][build] có sẵn trong [image peer][img] và khai trong [core.yaml][core]).
 
+Fabric 3.1.6 phát hành ngày 2026-12-17, có gia cố bảo mật ([nguồn](https://newreleases.io/project/github/hyperledger/fabric/release/v3.1.6), đọc 2026-12-27); PM chưa quyết định phiên bản (BD-05), các lệnh trong README này giữ 3.1.5.
+
 Cần: Linux, Docker, GNU tar, `jq` (`addOrg3.sh` dùng), Fabric 3.1.5 binary và image, fabric-samples. Lệnh chạy từ đầu:
 
 ```bash
@@ -256,9 +258,12 @@ Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa ph�
 Mạng Fabric dùng `test-network` của fabric-samples (cần Docker, Go và Fabric binary):
 
 ```bash
-curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh
-bash install-fabric.sh docker samples binary          # tải fabric-samples + image + binary
-cd fabric-samples/test-network
+cd "$HOME"
+curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
+bash install-fabric.sh --fabric-version 3.1.5 docker samples binary          # tải fabric-samples + image + binary
+# fabric-samples không có tag v3.x, nên lấy đúng commit đã đối chiếu
+git -C "$HOME/fabric-samples" checkout 5789681b4f4d24e58fa40f19a69f5496892374b6
+cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca   # mạng 2 tổ chức (Org1, Org2)
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)   # thêm Org3 (cần để đủ 3 tổ chức)
 cd /path/to/electoral-system/modules/blockchain-ledger
