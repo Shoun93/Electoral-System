@@ -1,6 +1,6 @@
 # Release notes, Phase 1, Deliverable A (BẢN NHÁP)
 
-- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-26 cho `main` `46e5014` (sau pull request #72 đến #79). Các gói WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78) và WP-G (#79) đã merge; **PM chưa nghiệm thu**. PM đã ký rủi ro (WP-07, mục 9). Chưa có bản ứng viên phát hành (RC). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
+- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-26 cho `main` `2c17b3a` (sau pull request #72 đến #81). Các gói WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78) và WP-G (#79) đã merge; **PM chưa nghiệm thu**. PM đã ký rủi ro (WP-07, mục 9; #80). Bản ứng viên RC1 đã được gắn tag, **not release-ready** (mục 1). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
 - **Không sẵn sàng phát hành.** PM quyết định ngày 2026-12-24 08:30: không công bố hoặc phát hành Phase 1 như một bản sẵn sàng phát hành khi các cổng P0/P1 và pháp lý/bảo mật bắt buộc còn mở. Một bản chụp phục vụ nghiên cứu chỉ có thể được xem xét nếu ghi rõ là chưa sẵn sàng phát hành. Nguồn: Sổ quyết định, cập nhật thứ mười bảy.
 - **Nhãn của mọi kết quả:** "đánh giá kỹ thuật trên dữ liệu giả lập".
 - [LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.
@@ -37,6 +37,15 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | WP-E1 (#76) | Gói Go `b03prep`: hàm thuần cho B03, B04 và Q3.22; chaincode không import ([thiết kế](../design/ledger_b03_b04_prep.md)) | Unit. Fabric: **NOT RUN** |
 | WP-E2 (#77) | `network/deploy_ccaas.sh`, client đo và kịch bản lỗi trong `modules/blockchain-ledger/benchmark/` ([README sổ cái](../../modules/blockchain-ledger/README.md)) | `shellcheck`, test tĩnh và test Node với gateway giả (CI không chạy test Node). Fabric: **NOT RUN**, không có số đo |
 | WP-F (#78) | `Dockerfile` gốc hai giai đoạn, `.dockerignore` gốc, [lệnh đọc hash và digest còn thiếu](../audit/supply_chain_pins_pending.md); `run_msr.py` từ chối thư mục kết quả trong mọi kho Git và bắt thêm tên file bí mật | Unit và test tĩnh. `docker build`: **NOT RUN** |
+
+### Bản ứng viên RC1 (2026-12-26): NOT release-ready, chỉ dữ liệu giả lập
+
+- Annotated tag `phase1-line-a-rc1` trên commit `d35c67735ece0ce1e0144cd61055755ab99731f6` (merge của #80), tạo theo lệnh bằng văn bản của PM. Không có GitHub release.
+- WP-08: 12 phép kiểm trên đúng commit đó; 526 test Python, I02 121 PASS, 0 FAIL, 9 NOT RUN; lượt CI `51907490798`. Review độc lập: PASS WITH FINDINGS. WP-08 cũng kiểm T-DOC-01 (đạt, có ghi chú), T-DOC-02 và T-SEC-08. Trạng thái tiêu chí ở mục 2 không được nâng.
+- T-CI-01 dựa trên lượt CI đó, PM chấp nhận, vì tag không tự khởi chạy workflow.
+- Bó bằng chứng giữ nội bộ, SHA-256 `57b5c719c65808af0676b176b3e4569cb3f7a863bfdc057d93e63b2844ab3552`.
+- Tag không nghiệm thu gói việc nào và không đóng phát hiện nào.
+- `main` đã đi tiếp sau commit được gắn tag (#81, chỉ đổi `README.md`). Bản release notes này mới hơn tag.
 
 **Không có trong bản này:** bỏ phiếu trực tuyến, đăng ký và xác thực cử tri (R01, R02), PBFT/SmartBFT, backend, giao diện web, MLOps đầy đủ. File `KND – Hệ thống Bầu cử Điện tử.html` ở gốc kho là bản thiết kế giao diện cũ, có màn hình bỏ phiếu trực tuyến; nó nằm ngoài phạm vi (Q-09, C-003).
 
@@ -87,7 +96,7 @@ PASS trong bảng chỉ có nghĩa ở mức ghi kèm. Kết quả từng test, 
 | A-AC-12 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu trước #52; thay đổi của #52 được PM phê chuẩn (mục 5) |
 | A-AC-13 | B05, WP-01 | PASS (unit, file mẫu theo bản ghi B02; `test_merkle_vectors.py`, `contract_test.go`) | PM chưa nghiệm thu bản đọc bản ghi B02. `CLEAN` không có nghĩa tập đã đóng, đầy đủ hay đúng trên sổ cái thật (mục 6) |
 | A-AC-23, A-AC-24 | B03-FC, B04-FC | PASS (unit) | Không có bằng chứng ở mức triển khai |
-| **A-AC-15** | I04 | **NOT RUN** | I04 chưa có lệnh bắt đầu |
+| **A-AC-15** | I04 | **NOT RUN** | Tag RC1 đã tạo theo lệnh PM (mục 1); trạng thái tiêu chí chờ PM |
 | **A-AC-18** | A06 | **INCOMPLETE** | Đã có quyết định PD-09 (mục 3). Còn phải kiểm trên RC |
 | **A-AC-19** | I01, WP-02 | **INCOMPLETE** | `set_id` trong `fabric_batch.json` chỉ là ID cục bộ. `plan_registration` chia ref thành các tập và cấp ID ngẫu nhiên cho sổ cái; chưa nơi nào lưu danh sách nối hai loại ID (câu 3.17). Chưa có artifact từ pipeline thật; chưa quyết chỗ đặt trường nguồn gốc mô hình |
 | **A-AC-20** | I02 | **INCOMPLETE** | Phải chạy lại toàn bộ trên RC |
@@ -115,7 +124,7 @@ PD-23 = B′, không phải C: không WP nào bị loại theo A02-X, nên khôn
 | T-ACF-07, T-ACF-10, T-ACF-11, T-DCF-09 | Cần mạng Fabric thật. PM chấp nhận cho MSR (C-4) |
 | T-XA-04, T-XA-12 | Chưa có ngưỡng ô nhỏ của PD-32 `[Legal confirmation needed]`, nên không xuất file chỉ số nào |
 | T-DOC-01, T-DOC-02 | Kiểm tài liệu này trên RC |
-| T-CI-01 | Cần nhãn RC (I04) |
+| T-CI-01 | Cần nhãn RC (I04). Với RC1: dựa trên lượt CI `51907490798`, PM chấp nhận (mục 1) |
 
 Danh sách 130 test của I02 không gồm các test mới của A04, A05, WP-06A, B02 và các gói sau đó; chúng chạy trong cùng lượt nhưng ngoài bảng. Trên bản sao sạch của `9183552` (2026-12-26): 526 test Python OK, I02 121 PASS, 9 NOT RUN, 0 FAIL (mô hình giả, dữ liệu giả lập). Trên `46e5014` (cùng cây mã với `1ca5ea4`): 526 test Python, 121 PASS, 0 FAIL, 9 NOT RUN, lượt CI `51902397851`. [Chỉ mục I02](../evidence/I02_evidence_index.md) đã cam kết vẫn là bản của `62f9999`.
 
@@ -130,8 +139,9 @@ Nguồn: Chỉ mục I02; Sổ quyết định; `M01_scope_and_exclusions.md` c�
 - **Quyết định của PM (2026-12-23 19:39): phương án B.** Giữ nguyên lịch sử, không rewrite, không force-push, ghi giới hạn này. Kho đang công khai. Không biết đã có ai tải chưa. PM xác nhận bản ghi quyết định này ngày 2026-12-24 08:30.
 - **Không nạp hai mô hình cũ** `models/hybrid_c45.joblib` và `models/cnn_best.pt`: cả hai dùng pickle, nạp vào có thể chạy mã trong file.
 - Dữ liệu là giả lập. Lần tìm khóa trong lịch sử chỉ là **regex-pattern scan only**: không thấy khóa không có nghĩa là lịch sử không chứa bí mật.
+- **`Pic_interface.docx`:** file đã được bỏ khỏi cây ở #43 nhưng vẫn đọc được trong lịch sử công khai từ commit `e11a601`. Metadata của file chứa tên một người. PM quyết định (2026-12-26): không rewrite history, không force-push, để giữ chuỗi SHA của bằng chứng; biện pháp khác chỉ xét khi có yêu cầu riêng.
 
-Nguồn: Sổ quyết định, PD-09.
+Nguồn: Sổ quyết định, PD-09 và cập nhật thứ mười tám.
 
 ## 4. Màn hình của `predict.py`
 
@@ -159,7 +169,7 @@ Giới hạn:
 
 **Ghi private data (#69).** Chính sách của chaincode vẫn là `OutOf(2, …)`; riêng collection `BallotPrivate` đòi `AND('Org2MSP.peer','Org3MSP.peer')`. Vì vậy `RecordBallot` cần cả Org2 và Org3 ký; không cần Org1, và client vẫn không được xin endorsement ở peer Org1 (mục 6). **Cái giá: peer của Org2 hoặc của Org3 ngừng thì không ghi được phiếu nào.** Suy từ tài liệu Fabric và test với stub giả; **NOT RUN trên Fabric**, chưa được chứng minh.
 
-Thiết kế B02 đã được PM phê duyệt và B02 đã merge (#55, #56). Thiết kế B03 và B04 chưa được phê duyệt. WP-E1 chỉ thêm hàm thuần trong `b03prep`, chaincode không import; chưa được nối vào giao dịch nào. Các thao tác đóng vẫn tắt.
+Thiết kế B02 đã được PM phê duyệt và B02 đã merge (#55, #56). Thiết kế B03 và B04 chưa được phê duyệt. WP-E1 chỉ thêm hàm thuần trong `b03prep`, chaincode không import; chưa được nối vào giao dịch nào. Các thao tác đóng vẫn tắt. PM quyết định ngày 2026-12-26 (D-14): B03 và B04 **ngoài phạm vi Tuyến A của Phase 1**.
 
 Pull request #52 đã thay đổi ba file được bảo vệ (`merkle/merkle.go`, `merkle/merkle_test.go`, `.github/workflows/phase1-tests.yml`). Ngày 2026-12-25 PM phê chuẩn sau merge cho đúng commit `035ff6a`, và sửa PD-14 thành: cả Go và Python chỉ nhận hex chữ thường 64 ký tự. Việc phê chuẩn không cho phép thay đổi nào sau đó.
 
@@ -224,7 +234,7 @@ Nguồn: README sổ cái; Sổ quyết định, PD-31 và cập nhật thứ m�
 - **Quy tắc số ô (A-008):** phiếu có nhãn kỹ thuật `valid` mà có 0 hoặc hơn 3 ô có dấu bị chuyển sang chờ duyệt. Một hàm trong `src/decision.py`, dùng chung cho `main.py` và `predict.py`; nó không đưa ra kết luận nào. **Hai số 1 và 3 chưa được phê duyệt** `[Legal confirmation needed]`. `predict.py` còn hai ngưỡng viết sẵn chỉ để chọn câu lý do.
 - R03 và R10 coi `true`/`false` là thiếu ngưỡng; chính sách nghiệm thu cũng không nhận `true`/`false` làm số (#61, #64). Từ WP-B, ngưỡng `NaN`, vô cực, không phải số hoặc ngoài khoảng có nghĩa được coi là thiếu; số đo không xác định cũng cho `REVIEW_REQUIRED`, không bao giờ `PASS`.
 - Hai bước CNN theo fold dùng cùng cách chia fold theo nhóm như C4.5, seed bằng seed của lượt chạy cộng số fold, và dừng nếu phần huấn luyện của một fold thiếu một lớp. Mới kiểm bằng mô hình giả.
-- Nested group-aware OOF: hàm `nested_group_oof` đã có (WP-D2), khóa bằng cùng ba cờ và chưa chạy trên dữ liệu của dự án. **`main.py` chưa nối hàm này:** nó vẫn gọi `grid_search` (đã tắt) và báo chưa được triển khai, nên kể cả khi mở cả ba cờ và điền đủ chính sách nghiệm thu, pipeline cũng không chạy hết: theo mã, nó huấn luyện các mô hình trước rồi mới dừng ở bước chọn ngưỡng. Thiếu chính sách thì dừng trước khi huấn luyện. Trước khi mở cổng PM còn phải quyết định: tập nhãn INVALID, mục tiêu NFR10, Coverage tối thiểu, giới hạn rủi ro, estimand của `ablation.py`, và quy tắc 5 lớp cho CNN dấu. Thời gian chạy của toàn lưới chưa đo.
+- Nested group-aware OOF: hàm `nested_group_oof` đã có (WP-D2), khóa bằng cùng ba cờ và chưa chạy trên dữ liệu của dự án. **`main.py` chưa nối hàm này:** nó vẫn gọi `grid_search` (đã tắt) và báo chưa được triển khai, nên kể cả khi mở cả ba cờ và điền đủ chính sách nghiệm thu, pipeline cũng không chạy hết: theo mã, nó huấn luyện các mô hình trước rồi mới dừng ở bước chọn ngưỡng. Thiếu chính sách thì dừng trước khi huấn luyện. PM đã đồng ý mở việc nối hàm này (WP-H) sau RC1, ba cờ giữ `false`; bản này chưa làm. Trước khi mở cổng PM còn phải quyết định: tập nhãn INVALID, mục tiêu NFR10, Coverage tối thiểu, giới hạn rủi ro, estimand của `ablation.py`, và quy tắc 5 lớp cho CNN dấu. Thời gian chạy của toàn lưới chưa đo.
 - `legal_label`: `LEGAL_UNRESOLVED`. Chưa có bảng ánh xạ nào được duyệt. INVALID và BLANK là hai trạng thái riêng.
 - **Phase 1 không huấn luyện mô hình, không chạy OOF, không dùng Independent Test.** Bộ test không chạy hàm huấn luyện có cổng, baseline hay OOF trên dữ liệu của dự án; `test_wpd1_ballotcnn.py` tối ưu riêng module `BallotCNN` trên 5 ảnh tổng hợp (không ghi checkpoint), và chẩn đoán WP-D1 đã tối ưu module này trên tối đa 64 ảnh tổng hợp; `C45Classifier.fit` chạy trong test của thuật toán (`test_units.py`) và để dựng mô hình nhỏ cho test nạp mô hình (`test_model_provenance.py`), đều trên số ngẫu nhiên. Một số test mở cờ tạm trong bộ nhớ, với hàm giả hoặc dừng trước bước huấn luyện. Ba cờ phê duyệt trong `config.yaml` đều là `false`. Các chỉ số trong `README.md` và `docs/audit` có từ trước Phase 1, trên tập test đã bị xem nhiều lần, bằng dữ liệu phiên bản 2.0 và mã cũ hơn; chúng không phải bằng chứng nghiệm thu và không so sánh được với dữ liệu 3.0.
 - **A-AC-05 (A-018):** các hàm huấn luyện và OOF công khai (`train_cnn`, `train_c45`, `train_baselines`, `oof_mark_probs`, `oof_stray`) và các hàm chọn cấu hình trong `decision.py` từ chối chạy khi thiếu một trong ba cờ. Hàm riêng (`_fit`, `_fit_mark_cnn`) và lớp `C45Classifier` không kiểm cờ. Trong `tests/test_training_gates.py`, **chỉ các ca từ chối của R1 và R3 chứng minh cổng chặn**; R2, R4, R5 và các test dùng hàm giả thì không. R5 là tìm tĩnh: không phát hiện một công tắc mới ngay trong cổng, hay một script khác mở cờ trong bộ nhớ. Tiêu chí còn **INCOMPLETE** và phải chạy lại trên RC. **Cấm gọi trực tiếp các hàm huấn luyện khi chưa có văn bản của PM.**
@@ -244,9 +254,10 @@ PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md
 - Điều kiện: chỉ dữ liệu giả lập. Không triển khai lên kênh Fabric nào. Chỉ có hiệu lực cho RC của Tuyến A.
 - Hết hiệu lực khi một trong ba việc bắt đầu: dùng dữ liệu thật, triển khai Fabric, hoặc Tuyến B.
 - Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan.
+- Triển khai Fabric làm chữ ký hết hiệu lực, nên PM yêu cầu chỉ chạy đo trên Fabric sau khi chốt RC1. Chữ ký có hiệu lực cho ứng viên Tuyến A theo các điều kiện của gói, và hết hiệu lực khi bắt đầu triển khai Fabric, dùng dữ liệu thật hoặc sang Tuyến B; mã đổi thì phải xem lại các mục bị ảnh hưởng.
 - Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 
-**Theo quy tắc phát hành của gói kế hoạch (M02, mục 6), bản này chưa thể được ghi là sẵn sàng phát hành:** B-002 (P0) và A-003, A-004, A-005 còn mở; Q-04 và Q-06 mới chỉ tắt, chưa được chứng minh ở mức triển khai. Chấp nhận rủi ro ở cột cuối không tự gỡ quy tắc này. L-001 có chặn phát hành hay không: [CẦN PM XÁC NHẬN].
+**Theo quy tắc phát hành của gói kế hoạch (M02, mục 6), bản này chưa thể được ghi là sẵn sàng phát hành:** B-002 (P0) và A-003, A-004, A-005 còn mở; Q-04 và Q-06 mới chỉ tắt, chưa được chứng minh ở mức triển khai. Chấp nhận rủi ro ở cột cuối không tự gỡ quy tắc này. L-001 (PM, 2026-12-26): không chặn RC1 của Tuyến A, nhưng **chặn phát hành thật và dữ liệu thật**; vẫn mở (PD-03 = C so với Q-11) đến WP-17 hoặc quyết định mới.
 
 | Phát hiện | Mức | Nội dung ngắn | Biện pháp hiện có | Chấp nhận rủi ro của PM |
 |---|---|---|---|---|
@@ -315,13 +326,13 @@ Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là kh
 1. Đã xong: PM ký 17 mục rủi ro ngày 2026-12-26 (WP-07, mục 9).
 2. PM quyết định cách xử lý các phát hiện đang chặn phát hành (mục 9). `[CẦN PM XÁC NHẬN]`
 3. PD-32 và LB-OPEN. `[Legal confirmation needed]`
-4. Lệnh bắt đầu I04: tạo RC, chạy CI và chạy lại I02 trên RC, kiểm T-DOC-01, T-DOC-02, T-SEC-08, tạo lại checksum.
+4. Đã xong cho RC1: chạy CI và I02, kiểm T-DOC-01, T-DOC-02, T-SEC-08 và checksum trên commit được gắn tag (mục 1).
 5. Quyết định về A-AC-02 điểm (6). Từ WP-B chi tiết từng phiếu chỉ in khi có cờ `--synthetic-debug-console`; PM quyết định điểm này đạt hay chưa. `[CẦN PM XÁC NHẬN]`
-6. B02: thiết kế đã được duyệt, PD-02 cho B02 đã cấp và đã dùng (#55, #56). Trước khi nối B03 và B04 vào chaincode (WP-E1 mới có hàm thuần): trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách cố định các mã lý do khi thay thế một tập), 3.5 (ánh xạ vai trò `model_registrar`), 3.17 (danh sách nối `setID` với đơn vị kiểm phiếu); phê duyệt bản sửa mới của thiết kế; cấp PD-02. `[CẦN PM XÁC NHẬN]`
+6. B02: thiết kế đã được duyệt, PD-02 cho B02 đã cấp và đã dùng (#55, #56). B03 và B04 ngoài phạm vi Tuyến A (mục 5). Các câu sau vẫn mở cho lần làm sau, trước khi nối vào chaincode (WP-E1 mới có hàm thuần): trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách cố định các mã lý do khi thay thế một tập), 3.5 (ánh xạ vai trò `model_registrar`), 3.17 (danh sách nối `setID` với đơn vị kiểm phiếu); phê duyệt bản sửa mới của thiết kế; cấp PD-02. `[CẦN PM XÁC NHẬN]`
 7. Câu 11 (nâng phiên bản Go) còn mở `[CẦN PM XÁC NHẬN]`. Câu 12 đã quyết: bỏ `acceptance_feasible` (#63).
 8. Đóng các điểm mở của chuỗi cung ứng (mục 10).
 9. Máy chạy Fabric: hiện không có, nên các test Fabric vẫn NOT RUN (PM, 2026-12-24).
 
-**WP-07 đã được ký.** WP-B đến WP-G đã merge, PM chưa nghiệm thu. Còn lại cho RC: WP-08 (kiểm toàn bộ trên đúng commit) và lệnh bằng văn bản của PM để gắn tag.
+**RC1 đã được gắn tag** (mục 1). Ứng viên sau cần xem lại các mục rủi ro mà mã đổi đụng tới.
 
 **Thứ tự:** sau khi PM ký danh sách rủi ro (WP-07) mới đến I04: tạo bản ứng viên phát hành ghi rõ "not release-ready"; chỉ gắn tag khi PM có văn bản cho đúng commit đó.
