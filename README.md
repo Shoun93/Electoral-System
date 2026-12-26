@@ -4,7 +4,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 
 > Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mọi số đo đã công bố là của dữ liệu phiên bản 2.0 và mã cũ hơn; dữ liệu hiện tại là 3.0, chưa đo mô hình nào trên đó. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo được xử lý và nested group-aware OOF được nối vào `main.py` (hàm đã có, khóa bằng ba cờ, chưa chạy).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi các quyết định PM còn treo được xử lý và nested group-aware OOF được nối vào `main.py` (`nested_group_oof` đã có trong `src/decision.py`, khóa bằng ba cờ và chưa chạy trên dữ liệu dự án; `main.py` vẫn gọi `grid_search` đã bị tắt). PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
@@ -26,19 +26,30 @@ Dữ liệu giả lập dùng chung: [`dataset/generate_dataset.py`](dataset/gen
 ```
 Electoral-System/
 ├── README.md
-├── Dockerfile                    # container cho pipeline Python (build từ gốc repo)
+├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02 (chưa chạy test Node benchmark/)
+├── Dockerfile                          # container cho pipeline Python (build từ gốc repo; chưa build kiểm chứng)
 ├── .dockerignore
+├── KND – Hệ thống Bầu cử Điện tử.html  # bản thiết kế giao diện cũ ngoài phạm vi (xem docs/release/RELEASE_NOTES.md)
 ├── dataset/
-│   ├── generate_dataset.py       # sinh phiếu giả lập (bộ dữ liệu của pipeline)
-│   └── generate_valid.py         # thêm phiếu nhãn valid: seed 1042, thư mục đích phải rỗng, ghi image_sha256
+│   ├── generate_dataset.py             # sinh phiếu giả lập v3.0 (bộ dữ liệu của pipeline)
+│   └── generate_valid.py               # thêm phiếu nhãn valid: seed 1042, thư mục đích phải rỗng, ghi image_sha256
 ├── docs/
-│   └── stride.md                 # phân tích STRIDE tầng sổ cái
+│   ├── audit/                          # kiểm toán, chẩn đoán BallotCNN, chuỗi cung ứng còn mở
+│   ├── contracts/                      # JSON schema hợp đồng dữ liệu (fabric_batch.schema.json)
+│   ├── design/                         # thiết kế chuẩn bị B03/B04
+│   ├── evidence/                       # chỉ mục bằng chứng I02
+│   ├── phase1/                         # hồ sơ đóng kế hoạch Phase 1 và sổ quyết định
+│   ├── release/                        # release notes (bản nháp) và SHA256SUMS
+│   └── stride.md                       # phân tích STRIDE tầng sổ cái
+├── testdata/                           # vector kiểm thử Merkle v2 và dữ liệu mẫu export B02
+├── tools/evidence/                     # run_msr.py và msr_tests.csv (harness bằng chứng I02)
 └── modules/
-    ├── ballot-validation-ai/     # pipeline AI + hash-chain cục bộ + MLOps tối thiểu
+    ├── ballot-validation-ai/           # pipeline AI + hash-chain cục bộ + MLOps tối thiểu
     └── blockchain-ledger/
-        ├── chaincode/ballot/     # chaincode Go: main.go, merkle/, b03prep/ (chưa nối), collections.json, Dockerfile
-        ├── benchmark/            # client đo và kịch bản lỗi (NOT RUN)
-        └── network/              # deploy.sh, deploy_ccaas.sh (NOT RUN)
+        ├── chaincode/ballot/           # chaincode Go: main.go, merkle/, b03prep/ (chưa nối), collections.json, Dockerfile
+        ├── benchmark/                  # client đo và kịch bản lỗi (NOT RUN)
+        ├── network/                    # deploy.sh, deploy_ccaas.sh, ccaas/ (NOT RUN)
+        └── tools/reconcile_ledger.py   # công cụ đối soát ngoại tuyến bản export B02
 ```
 
 ## Hướng dẫn chạy từng bước
@@ -192,26 +203,35 @@ CNN toàn ảnh 224×224 được huấn luyện như đối chứng.
 
 ```
 modules/ballot-validation-ai/
-├── main.py                 # pipeline end-to-end
-├── configs/config.yaml     # mọi siêu tham số và đường dẫn
-├── requirements.txt
+├── main.py                 # pipeline end-to-end (đang khóa; vẫn gọi grid_search đã tắt, chưa nối nested_group_oof)
+├── predict.py              # suy luận từ run hoàn tất; mặc định in tối thiểu, --synthetic-debug-console chỉ cho dữ liệu giả lập
+├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đều false, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
+├── requirements.txt        # cận dưới thư viện Python (không khóa phiên bản)
+├── requirements.lock       # khóa phiên bản + SHA-256 cho CI và Dockerfile (chưa gồm torch)
 ├── src/
 │   ├── config.py           # đọc config (đường dẫn tính theo vị trí file)
 │   ├── preprocess.py       # nhị phân hóa, crop ô, tạo data/processed/dataset.npz
 │   ├── feature_c45.py      # 8 đặc trưng thủ công
 │   ├── c45.py              # biến thể C4.5 (numpy), không phải Release 8
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
-│   ├── train_cnn.py        # CNN toàn ảnh (đối chứng) và CNN phát hiện dấu theo ô
+│   ├── train_cnn.py        # CNN toàn ảnh (đối chứng, có LayerNorm(128)) và CNN phát hiện dấu theo ô
 │   ├── stray_cnn.py        # CNN phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
 │   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt, nested group-aware OOF
 │   ├── ablation.py         # báo cáo so sánh bộ phân loại trên mảng dự đoán có sẵn
-│   ├── cache.py            # cache xác suất CNN theo checksum
+│   ├── cache.py            # cache xác suất CNN theo checksum (CACHE_SCHEMA_VERSION = 3)
 │   ├── manifest.py         # thư mục run, manifest, sổ đăng ký Test
 │   ├── baselines.py        # majority, Naive Bayes, kNN
 │   ├── evaluate.py         # báo cáo 5 lớp, nhị phân hợp lệ/không hợp lệ, ma trận nhầm lẫn
 │   ├── hashchain.py        # chuỗi khối cục bộ (SHA-256 + PoW nhẹ), lưu và xác minh
 │   ├── merkle.py           # gốc Merkle (cùng vector kiểm thử với Go)
-│   └── monitor.py          # PSI, log lịch sử, cảnh báo suy giảm
+│   ├── monitor.py          # PSI, log lịch sử, cảnh báo suy giảm
+│   ├── commitment.py       # tính cam kết phiếu SHA-256(salt || ...) khớp chaincode Go
+│   ├── fabric_integration.py # xuất fabric_batch.json theo hợp đồng I01a
+│   ├── legal_label.py      # registry nhãn pháp lý; mặc định luôn trả LEGAL_UNRESOLVED
+│   ├── opening_store.py    # kho mở cam kết mã hóa Fernet ngoài kho Git
+│   ├── privacy.py          # kiểm toán riêng tư đầu ra, xáo trộn độc lập, xuất gói chia sẻ
+│   ├── reason_codes.py     # detector R03/R10 (IMPLEMENTED_PENDING_VERIFICATION); R04–R08 khung và R09 NOT_IMPLEMENTED
+│   └── secrets_store.py    # kiểm tra fail-closed cho BALLOT_SALT_KEY và BALLOT_SECRETS_DIR
 └── tests/                  # unit test, không cần dữ liệu thật
 ```
 
@@ -285,12 +305,12 @@ Chi tiết và trạng thái từng thành phần: [`modules/blockchain-ledger/R
 
 Tóm tắt thiết kế:
 
-- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo).
+- **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo). Riêng `RecordModelAnchor` hiện chỉ kiểm tra `Org1MSP`, chưa kiểm tra `role`.
 - **Endorsement:** chaincode `OutOf(2, Org1MSP.peer, Org2MSP.peer, Org3MSP.peer)`; collection `BallotPrivate` đòi `AND('Org2MSP.peer','Org3MSP.peer')`, nên peer Org2 hoặc Org3 ngừng thì không ghi được phiếu (NOT RUN trên Fabric; [chi tiết](modules/blockchain-ledger/README.md)).
 - **Ghi một lần:** `putNew`/`putNewPrivate` từ chối ghi đè khóa đã có.
 - **Private data (WP-01):** collection `BallotPrivate` (chỉ Org2 và Org3 đọc/ghi) giữ bản ghi đầy đủ khóa bằng `pseudoID` ngẫu nhiên. Sổ cái công khai chỉ có cam kết (`ballotcommit:<commit>`), không có `pred`/`conf`/`imageSha256`/tên file.
-- **Tập và lô (B02):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID, refsJSON)` ghi một đoạn liền nhau của tập (nhiều lô rời nhau cho một tập), đối chiếu với sổ cái và tự tính root/count; `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi.
-- **⛔ Đang tắt cho đến B03:** `CommitBatch`, `AttestEmptySet` và `ProposeSupersedeExpectedSet` luôn trả lỗi `DISABLED_PENDING_B03_Q04`, nên bản này không đóng được lô nào. **Khóa tập không phải là phê duyệt** tập cuối cùng.
+- **Tập và lô (B02):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID, refsJSON)` ghi một đoạn liền nhau của tập (nhiều lô rời nhau cho một tập), đối chiếu với sổ cái và tự tính root/count; `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi. Công cụ đối soát ngoại tuyến bản export B02 nằm ở `modules/blockchain-ledger/tools/reconcile_ledger.py` (chưa kiểm trên export Fabric thật).
+- **⛔ Đang tắt cho đến B03:** `CommitBatch`, `AttestEmptySet` và `ProposeSupersedeExpectedSet` luôn trả lỗi `DISABLED_PENDING_B03_Q04`, nên bản này không đóng được lô nào. Gói `chaincode/ballot/b03prep/` mới chứa các hàm thuần có unit test; `main.go` chưa import. **Khóa tập không phải là phê duyệt** tập cuối cùng.
 - Chi tiết thiết kế đầy đủ: [`modules/blockchain-ledger/README.md`](modules/blockchain-ledger/README.md).
 - **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, chỉ cấu hình Raft. PBFT và SmartBFT chưa làm.
 
@@ -300,13 +320,13 @@ Tóm tắt thiết kế:
 |---|---|
 | Cây Merkle Go (`chaincode/ballot/merkle/`) | ✅ `go test ./merkle/` |
 | Cây Merkle Python (`src/merkle.py`) | ✅ cùng vector với Go |
-| Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
+| Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `go.mod` đặt `go 1.21.0` (đã hết hỗ trợ). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` (NOT RUN) |
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT, SmartBFT | ❌ Chưa làm |
-| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI không chạy test Node của `benchmark/` |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)
@@ -352,9 +372,15 @@ Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. P
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
 - Chưa có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có, NOT RUN).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
+- **Chuỗi cung ứng còn mở:** `torch==2.16.0+cpu` chưa có hash SHA-256 trong `requirements.lock`/CI/`Dockerfile`; ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) chưa ghim digest; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ); các Docker image chưa được build kiểm chứng. Chi tiết và lệnh lấy hash/digest: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
 
 ## Tài liệu
 
+- `docs/release/RELEASE_NOTES.md`: bản nháp release notes, trạng thái nghiệm thu và rủi ro WP-07.
+- `docs/audit/phase1_status.md`: trạng thái safeguard Phase 1 và các quyết định PM còn treo.
+- `docs/audit/ballotcnn_stall_2026-12-26.md`: chẩn đoán hiện tượng `BallotCNN` dừng học.
+- `docs/audit/supply_chain_pins_pending.md`: các hash/digest chuỗi cung ứng còn thiếu.
+- `docs/design/ledger_b03_b04_prep.md`: thiết kế các hàm chuẩn bị B03/B04/Q3.22 (`b03prep`).
 - `docs/stride.md`: phân tích STRIDE tầng sổ cái.
 - `modules/blockchain-ledger/README.md`: chi tiết blockchain.
 - `modules/ballot-validation-ai/README.md`: chi tiết pipeline AI.
