@@ -2,6 +2,7 @@
 
 Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu theo ô + C4.5,
 kèm đánh giá selective classification và hash-chain cục bộ.
+`main.py` đã nối phép chọn nested group-aware OOF; phép chọn vẫn khóa và **chưa từng chạy** trên dữ liệu của dự án.
 
 > **Trạng thái:** đã có Phase 1 safeguards; pipeline huấn luyện đang khóa (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
@@ -17,7 +18,7 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
 - src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
-  (`nested_group_oof`, đang khóa).
+  (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật; đang khóa).
 - src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
   input.npz thư_mục_ngoài_git`); không huấn luyện, không đọc ảnh, không ghi đè.
 - src/evaluate.py: báo cáo phân lớp, cận trên Clopper–Pearson, Invalid → Valid Auto.
@@ -25,7 +26,21 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/cache.py: cache xác suất CNN theo checksum dữ liệu, cấu hình, checkpoint,
   seed, folds và schema; ghi cache atomic.
 - src/hashchain.py, src/merkle.py: hash-chain cục bộ và Merkle batch.
+- tools/paper/plot_results.py (ở gốc kho): vẽ hình từ `report.json` của `ablation.py`, từ `cnn_history.json` và từ
+  file JSON của client đo. Cần `tools/paper/requirements.txt` (matplotlib). Không huấn luyện, không đọc ảnh.
 - tests/: unit tests không cần sinh dataset hoặc huấn luyện mô hình.
+
+File mà một lượt chạy `main.py` được phê duyệt sẽ ghi thêm trong thư mục run:
+
+| File | Nội dung |
+|---|---|
+| `ablation_outer_oof.npz` | Nhãn và dự đoán của các fold ngoài trên Train (mô hình lai, C4.5 đặc trưng thủ công) |
+| `ablation_observed_test.npz` | Nhãn và dự đoán trên Observed Test, chỉ mô tả |
+| `cnn_history.json` | Mỗi epoch của `BallotCNN`: loss Train, accuracy Validation, tỷ lệ đơn vị không hoạt động |
+
+Trong `metrics.json`, `nested_outer_estimate` là ước lượng của **quy trình chọn**, không phải của mô hình triển khai.
+`final_selection_used_for_selection_not_an_estimate`, `invalid_to_valid_oof` và các dòng của `oof_predictions.csv` thuộc
+lượt đã dùng để chọn, không phải ước lượng (`oof_predictions.csv` không có cột ghi điều này).
 
 ## 2. Quy ước đánh giá
 
@@ -60,17 +75,42 @@ Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy 
 1. PM phê duyệt định nghĩa INVALID, bao gồm cách xử lý BLANK.
 2. PM phê duyệt rõ các ngưỡng nghiệm thu; không tự dùng Coverage 0.80/0.34.
 3. PM cấp phê duyệt riêng cho OOF.
-4. Nested group-aware OOF selection được triển khai và kiểm tra. Hàm `nested_group_oof` đã có và được kiểm
-   bằng stub, chưa chạy trên dữ liệu của dự án và **chưa được nối vào `main.py`**: `main.py` vẫn gọi
-   `grid_search`: kể cả khi mở cả ba cờ và điền đủ chính sách nghiệm thu, theo mã nó huấn luyện các mô hình rồi mới dừng ở bước đó
-   (thiếu chính sách thì dừng trước khi huấn luyện). Flat OOF grid search bị vô hiệu vì dùng cùng OOF
-   predictions để chọn và báo cáo sẽ gây selection optimism.
+4. Nested group-aware OOF selection được triển khai và kiểm tra, và người có thẩm quyền mở cờ
+   `nested_oof_selection_implemented`. `main.py` đã gọi `nested_group_oof` rồi `select_final`; mới kiểm bằng hàm giả và
+   mảng tổng hợp, **chưa chạy trên dữ liệu của dự án**. Ba cờ đều `false`, nên `main()` dừng ngay đầu,
+   trước khi đọc dữ liệu. Flat OOF grid search (`grid_search`) vẫn từ chối chạy vì dùng cùng OOF predictions để chọn
+   và báo cáo sẽ gây selection optimism.
 
 Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, inference hay
 đánh giá trên Observed Test. Module không tự động sinh hoặc thay đổi dataset.
 
 Invalid → Valid Auto trong metrics.json là `BLOCKED_POLICY_NOT_APPROVED` khi chưa có nhãn INVALID;
 khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_label`.
+
+### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
+
+1. PM quyết định: tập nhãn INVALID (gồm BLANK), mục tiêu NFR10, Coverage tối thiểu, giới hạn rủi ro, estimand của
+   `ablation.py`, quy tắc 5 lớp cho CNN dấu; và cấp văn bản cho phép huấn luyện/OOF. Người có thẩm quyền điền chính sách
+   và mở ba cờ trong `configs/config.yaml`.
+2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
+3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
+   (MarkCNN, StrayNet); 5 fold ngoài, mỗi fold huấn luyện lại hai CNN trên phần Train của fold; `select_final`; sau đó
+   mới đọc nhãn Test và ghi run.
+4. Với mỗi file `ablation_*.npz`: `python src/ablation.py <run>/<file>.npz <thư_mục_mới_ngoài_git>`.
+5. Từ gốc kho: `pip install -r tools/paper/requirements.txt`, rồi
+   `python tools/paper/plot_results.py report <thư_mục>/report.json --out <thư_mục_mới>` và
+   `python tools/paper/plot_results.py history <run>/cnn_history.json --out <thư_mục_mới>`.
+
+### Số lần huấn luyện và thời gian
+
+- Đếm theo mã, khi cache trống: **61 lượt huấn luyện mạng nơ-ron**. `BallotCNN` 1. MarkCNN 30: 5 fold của ensemble cuối
+  và 5 fold ngoài × 5 fold trong. StrayNet 30: chia như MarkCNN. Chưa tính các lần `fit` C4.5.
+- Cache chỉ giữ hai ensemble cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
+  MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
+- StrayNet huấn luyện trên **CPU**, kể cả khi có GPU: `stray_cnn._fit` không chuyển mô hình sang GPU.
+- Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
+  `fit`). Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối), ngoại suy khoảng nửa giờ, **chưa tính
+  bất kỳ huấn luyện nào**. Đây là ngoại suy; thời gian của toàn lượt chạy chưa đo.
 
 ## 5. Khóa, đường dẫn và file nội bộ
 
