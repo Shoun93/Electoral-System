@@ -1,0 +1,20 @@
+{
+  "name": "KND – Hệ thống Bầu cử Điện tử",
+  "short_name": "KND Bầu cử",
+  "description": "Tổ chức và tham gia bầu cử điện tử, chụp kiểm phiếu giấy AI và kiểm chứng Merkle trên điện thoại và máy tính.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f4ee",
+  "theme_color": "#b91c1c",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

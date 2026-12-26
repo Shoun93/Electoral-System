@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#b91c1c"/>
+  <g transform="translate(56 106) scale(4)">
+    <path d="M30 2l24-2 6 18-8 3-6-1z" fill="#fff"/>
+    <rect x="36" y="6" width="14" height="3" rx="1.5" fill="#b91c1c" opacity=".75"/>
+    <path d="M58 14l8 4-18 20-6-4z" fill="#fff"/>
+    <text x="2" y="68" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-style="italic" font-size="52" fill="#fff" textLength="96" lengthAdjust="spacingAndGlyphs">KND</text>
+  </g>
+</svg>
