@@ -108,9 +108,11 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 - Cache chỉ giữ hai ensemble cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
   MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
 - StrayNet huấn luyện trên GPU khi máy có CUDA, cùng `DEVICE` với các mạng khác; chỉ từng batch được đưa lên GPU.
-  `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, ba phép thử CUDA phải đạt và không bị
-  bỏ qua (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì; ở đây **NOT RUN** vì không có GPU):
-  `python -m unittest tests.test_wpj_straynet_device -v`
+  `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, ba phép thử CUDA phải đạt
+  (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì):
+  `python -m unittest tests.cuda_straynet -v`
+  File này **không thuộc bộ test của CI** và là **NOT RUN** cho tới khi chủ dự án chạy trên máy GPU. Không có CUDA thì
+  lệnh kết thúc bằng FAILED (mã thoát khác 0).
   Chúng so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3 tương đối và 1e-5 tuyệt đối) và so hai lần
   chạy GPU ở chế độ tất định. Dung sai là đề xuất, chưa đo trên GPU.
 - CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
