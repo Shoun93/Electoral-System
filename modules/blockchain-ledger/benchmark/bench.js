@@ -53,6 +53,8 @@ async function main() {
       environment: {
         node: process.version, packages: pkg.dependencies, os: `${os.type()} ${os.release()} ${os.arch()}`,
         cpu: os.cpus()[0]?.model, cpus: os.cpus().length, memoryBytes: os.totalmem(),
+        // Image của test-network gắn thẻ latest: hỏi chính chương trình để biết phiên bản.
+        peerVersions: [1, 2, 3].map((org) => attempt('docker', ['exec', `peer0.org${org}.example.com`, 'peer', 'version'])),
         containers: attempt('docker', ['ps', '--format', '{{.Names}} {{.Image}}']).split('\n'),
         repositoryCommit: attempt('git', ['-C', __dirname, 'rev-parse', 'HEAD']),
         channel: await net.blockSettings(),

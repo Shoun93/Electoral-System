@@ -48,13 +48,13 @@ function fakeNet(rule = () => null) {
   const ledger = new Set();
   const calls = [];
   const down = new Set();
-  const grpcError = (code, message) => Object.assign(new Error(message), { code });
+  const grpcError = (code, message, details) => Object.assign(new Error(message), { code, details });
   const contract = (org, via = org) => ({
     newProposal: (name, options) => ({
       endorse: async () => {
         calls.push({ org, via, name, options });
         const forced = rule({ org, via, name, options, down });
-        if (forced?.stage === 'endorse') throw grpcError(forced.code, 'forced');
+        if (forced?.stage === 'endorse') throw grpcError(forced.code, forced.message || 'forced', forced.details);
         return {
           submit: async () => ({
             getStatus: async () => {
@@ -79,7 +79,9 @@ function fakeNet(rule = () => null) {
   });
   return { contract, calls, down, ledger };
 }
-const peersMustBeUp = ({ name, down }) => (name === 'RecordBallot' && down.size ? { stage: 'endorse', code: 9 } : null);
+const stoppedOrg = (down) => `Org${[...down][0].match(/org(\d)/)[1]}MSP`;
+const peersMustBeUp = ({ name, down }) => (name === 'RecordBallot' && down.size
+  ? { stage: 'endorse', code: 14, message: `failed to find any endorsing peers for org(s): ${stoppedOrg(down)}` } : null);
 const org1Refused = ({ org, name }) => (name === 'VerifyBallot' && org === 1 ? { message: 'không được phép xác minh phiếu' } : null);
 const run = (name, net, extra = {}) => lib.runFault(name, {
   contract: net.contract,
@@ -139,6 +141,45 @@ test('a write that commits is a FAIL; a broken control or unknown outcome is nev
   assert.strictEqual(broken.down.size, 0);
   const unknown = fakeNet(({ down }) => (down.size ? { stage: 'commit-status' } : null));
   assert.strictEqual((await run('org3-down', unknown)).verdict, 'INCONCLUSIVE');
+});
+
+test('peer down: only a rejection tied to the stopped org is a PASS', async () => {
+  const cases = [
+    ['PASS', { stage: 'endorse', code: 10, details: [{ mspId: 'Org3MSP', message: 'connection refused' }] }],
+    ['PASS', { stage: 'endorse', code: 10, details: [{ mspId: 'Org2MSP', message: 'required to disseminate to at least 1 peers' }] }],
+    ['PASS', { stage: 'commit', code: 10 }],
+    ['INCONCLUSIVE', { stage: 'endorse', code: 4 }],
+    ['INCONCLUSIVE', { stage: 'endorse', code: 10, details: [{ mspId: 'Org2MSP', message: 'role' }] }],
+    ['INCONCLUSIVE', { stage: 'endorse', code: 14, message: 'failed to find any endorsing peers for org(s): Org2MSP' }],
+    ['INCONCLUSIVE', { stage: 'commit', code: 11 }],
+  ];
+  for (const [verdict, forced] of cases) {
+    const net = fakeNet(({ down }) => (down.size ? forced : null));
+    assert.strictEqual((await run('org3-down', net)).verdict, verdict, JSON.stringify(forced));
+  }
+});
+
+test('a refused write whose commitment is on the ledger is a FAIL', async () => {
+  const net = fakeNet(peersMustBeUp);
+  const contract = (org, via) => ({ ...net.contract(org, via), evaluateTransaction: async () => Buffer.from('{}') });
+  assert.strictEqual((await run('org3-down', { ...net, contract })).verdict, 'FAIL');
+});
+
+test('org2-only: a failure that is not the policy rejection is INCONCLUSIVE', async () => {
+  for (const forced of [{ stage: 'endorse', code: 14 }, { stage: 'endorse', code: 4 }, { stage: 'commit', code: 11 }]) {
+    const net = fakeNet(({ options }) => (options?.endorsingOrganizations?.length === 1 ? forced : null));
+    assert.strictEqual((await run('org2-only', net)).verdict, 'INCONCLUSIVE', JSON.stringify(forced));
+  }
+});
+
+test('no healthy control, no stop and no PASS; an unknown outcome is not judged by the ledger', async () => {
+  const gone = fakeNet(() => ({ stage: 'endorse', code: 14, message: 'failed to find any endorsing peers for org(s): Org3MSP' }));
+  let stops = 0;
+  assert.strictEqual((await run('org3-down', gone, { stop: async () => stops++ })).verdict, 'INCONCLUSIVE');
+  assert.strictEqual(stops, 0);
+  const net = fakeNet(({ down }) => (down.size ? { stage: 'commit-status' } : null));
+  const contract = (org, via) => ({ ...net.contract(org, via), evaluateTransaction: async () => Buffer.from('{}') });
+  assert.strictEqual((await run('org3-down', { ...net, contract })).verdict, 'INCONCLUSIVE');
 });
 
 test('a ledger check that fails is INCONCLUSIVE and the peer is started again', async () => {

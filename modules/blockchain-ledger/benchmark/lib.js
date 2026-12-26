@@ -72,7 +72,7 @@ const errorText = (e) => [e.message, ...(e.details || []).map((d) => d.message)]
 async function submit(contract, name, options, now) {
   const start = now();
   let stage = 'endorse';
-  const fail = (code, message) => ({ ok: false, stage, code, message, totalMs: now() - start });
+  const fail = (code, message, orgs = []) => ({ ok: false, stage, code, message, orgs, totalMs: now() - start });
   try {
     const transaction = await contract.newProposal(name, options).endorse();
     const endorsed = now();
@@ -87,7 +87,7 @@ async function submit(contract, name, options, now) {
     }
     return { ok: true, endorseMs: endorsed - start, submitCommitMs: end - endorsed, totalMs: end - start };
   } catch (e) {
-    return fail(GRPC[e.code] || e.name, errorText(e));
+    return fail(GRPC[e.code] || e.name, errorText(e), (e.details || []).map((d) => d.mspId));
   }
 }
 
@@ -164,7 +164,17 @@ const CASES = {
   'org1-read': { via: 2, expected: 'VerifyBallot by an Org1 identity is refused by the chaincode' },
 };
 
-// PASS needs a healthy control first and a known outcome; anything unclear is INCONCLUSIVE.
+// The only failures that count as the expected rejection. Any other failure may have an unrelated cause.
+function expectedRejection({ down }, write) {
+  if (write.stage === 'commit') return write.code === 'ENDORSEMENT_POLICY_FAILURE';
+  if (!down || write.stage !== 'endorse') return false;
+  const org = `Org${down}MSP`;
+  // Gateway: no peer of the stopped org, or its endorsement failed; peer: private data not disseminated.
+  return write.orgs.includes(org) || write.message.includes('required to disseminate')
+    || (write.message.includes('failed to find any endorsing peers') && write.message.includes(org));
+}
+
+// PASS needs a healthy control first and the expected rejection; anything unclear is INCONCLUSIVE.
 async function runFault(name, { contract, stop, start, seed, runId, now }) {
   const spec = CASES[name];
   if (!spec) throw new Error(`unknown case ${name}; one of ${Object.keys(CASES).join(', ')}`);
@@ -176,8 +186,13 @@ async function runFault(name, { contract, stop, start, seed, runId, now }) {
   if (!healthy.ok) return report('INCONCLUSIVE', { control: healthy });
 
   if (name === 'org1-read') {
-    const supervisorOk = String(Buffer.from(await contract(3).evaluateTransaction('VerifyBallot', control.pseudoId))) === 'true';
-    if (!supervisorOk) return report('INCONCLUSIVE', { control: 'Org3 supervisor did not get true' });
+    let answer;
+    try {
+      answer = String(Buffer.from(await contract(3).evaluateTransaction('VerifyBallot', control.pseudoId)));
+    } catch (e) {
+      answer = errorText(e);
+    }
+    if (answer !== 'true') return report('INCONCLUSIVE', { control: `Org3 supervisor: ${answer}` });
     try {
       await contract(1).evaluateTransaction('VerifyBallot', control.pseudoId);
       return report('FAIL', { org1: 'the call was answered' });
@@ -201,7 +216,8 @@ async function runFault(name, { contract, stop, start, seed, runId, now }) {
     await counting.evaluateTransaction('GetBallotCommit', probe.commit);
     return report('FAIL', { write, ledger: 'the commitment is on the ledger' });
   } catch (e) {
-    return report(errorText(e).includes('không có commit') ? 'PASS' : 'INCONCLUSIVE', { write, ledger: errorText(e) });
+    const absent = errorText(e).includes('không có commit');
+    return report(absent && expectedRejection(spec, write) ? 'PASS' : 'INCONCLUSIVE', { write, ledger: errorText(e) });
   }
 }
 

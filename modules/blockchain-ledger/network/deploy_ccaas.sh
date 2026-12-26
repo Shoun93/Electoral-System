@@ -84,11 +84,12 @@ for org in $ORGS; do
   fi
 
   if docker container inspect "$name" >/dev/null 2>&1; then
-    if [[ $(docker container inspect -f '{{.Image}} {{.State.Running}} {{range .Config.Env}}{{println .}}{{end}}' "$name") != \
-          "$image_id true "*"CORE_CHAINCODE_ID_NAME=${PKG_ID[$org]}"* ]]; then
-      echo "container $name exists but is stopped, or has another image or package ID; use the next sequence" >&2
+    state="$(docker container inspect -f '{{.Image}} {{range .Config.Env}}{{println .}}{{end}}' "$name")"
+    if [[ $state != "$image_id "*"CORE_CHAINCODE_ID_NAME=${PKG_ID[$org]}"* ]]; then
+      echo "container $name has another image or package ID; remove that container yourself and run again, or use the next sequence after a commit" >&2
       exit 1
     fi
+    docker start "$name" >/dev/null  # container đang chạy thì lệnh này không đổi gì
   else
     docker run -d --name "$name" --network "$DOCKER_NETWORK" \
       -e CHAINCODE_SERVER_ADDRESS="0.0.0.0:$PORT" -e CORE_CHAINCODE_ID_NAME="${PKG_ID[$org]}" "$IMAGE"
@@ -102,7 +103,16 @@ definition=(-o localhost:7050 --ordererTLSHostnameOverride orderer.example.com -
 
 for org in $ORGS; do
   as_org "$org"
-  peer lifecycle chaincode approveformyorg "${definition[@]}" --package-id "${PKG_ID[$org]}"
+  # Chạy lại sau lần dở dang: Fabric từ chối phê duyệt trùng nội dung, coi là đã xong. Lỗi khác thì dừng.
+  if out="$(peer lifecycle chaincode approveformyorg "${definition[@]}" --package-id "${PKG_ID[$org]}" 2>&1)"; then
+    printf '%s\n' "$out"
+  elif [[ $out == *"redefine uncommitted sequence ($SEQUENCE) for namespace $CC with unchanged content"* ]] ||
+    [[ $out == *"redefine the current committed sequence ($SEQUENCE) for namespace $CC"* && $out != *"different parameters"* ]]; then
+    echo "org$org: already approved with the same content"
+  else
+    printf '%s\n' "$out" >&2
+    exit 1
+  fi
 done
 
 endorsers=()
@@ -110,5 +120,8 @@ for org in $ORGS; do
   endorsers+=(--peerAddresses "localhost:$(port_of "$org")" --tlsRootCertFiles "$(peer_tls "$org")")
 done
 as_org 2
-peer lifecycle chaincode commit "${definition[@]}" "${endorsers[@]}"
+committed="$(peer lifecycle chaincode querycommitted --channelID "$CHANNEL" --name "$CC" 2>/dev/null || true)"
+if [[ $committed != *"Sequence: $SEQUENCE,"* ]]; then
+  peer lifecycle chaincode commit "${definition[@]}" "${endorsers[@]}"
+fi
 peer lifecycle chaincode querycommitted --channelID "$CHANNEL" --name "$CC"

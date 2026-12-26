@@ -124,7 +124,7 @@ Chaincode chạy thành server riêng khi có `CHAINCODE_SERVER_ADDRESS` và `CO
 Gói chaincode là `metadata.json` (`type: ccaas`) và `code.tar.gz` chứa `connection.json` ([cc_service.md][ccs],
 [builder][build] có sẵn trong [image peer][img] và khai trong [core.yaml][core]).
 
-Cần: Linux, Docker, GNU tar, Fabric 3.1.5 binary và image, fabric-samples. Lệnh chạy từ đầu:
+Cần: Linux, Docker, GNU tar, `jq` (`addOrg3.sh` dùng), Fabric 3.1.5 binary và image, fabric-samples. Lệnh chạy từ đầu:
 
 ```bash
 export REPO=/path/to/Electoral-System FABRIC_SAMPLES=$HOME/fabric-samples
@@ -132,6 +132,8 @@ export TN=$FABRIC_SAMPLES/test-network
 cd "$HOME"
 curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
 bash install-fabric.sh --fabric-version 3.1.5 docker samples binary
+# fabric-samples không có tag v3.x, nên lấy đúng commit đã đối chiếu
+git -C "$FABRIC_SAMPLES" checkout 5789681b4f4d24e58fa40f19a69f5496892374b6
 cd "$TN"
 ./network.sh up createChannel -c electionchannel -ca
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
@@ -140,7 +142,9 @@ cd "$TN"
 
 - Script cài một gói riêng cho mỗi tổ chức (địa chỉ container khác nhau, nên package ID khác nhau). Không dùng mẫu
   `{{.peername}}` như [deployCCAAS.sh][dep], vì [compose của Org3][org3] khai `peername` là `peer0org1`.
-- Nâng cấp: chạy với sequence kế tiếp. Chạy lại cùng sequence đã commit sẽ dừng lỗi ở bước approve (suy đoán, chưa kiểm).
+- Nâng cấp: chạy với sequence kế tiếp. Chạy lại cùng sequence sau lần dở dang (hoặc sau khi đã commit) thì bước đã làm
+  được bỏ qua: phê duyệt trùng nội dung bị Fabric từ chối với thông báo riêng ([lifecycle.go][lc]), container đang dừng
+  được `docker start`. Container khác image hay package ID thì script dừng. Mới thử với `peer`/`docker` giả.
 - Script không xóa gì của mạng. Container chaincode cũ còn lại; người vận hành tự dọn.
 - Sau khi stop/start peer hoặc khởi động lại máy, kiểm tra container `ballot-ccaas-org*` còn chạy.
 
@@ -185,17 +189,37 @@ node faults.js --case org2-only --out "$HOME/ballot-bench"
   (nearest rank, chỉ giao dịch đã commit) của endorse, submit-to-commit, tổng; kích thước thư mục LevelDB trước/sau
   (`du`, gồm mọi kênh, không phải kích thước logic); warm-up, concurrency, seed, run ID, CPU, image, và cấu hình khối
   đọc từ kênh bằng [`GetChannelConfig`][cscc]. Thư mục `--out` phải ở ngoài Git.
+- **Số mặc định bị chặn bởi thời gian cắt khối, không phải năng lực sổ cái.** test-network đặt `BatchTimeout` 2 giây và
+  `MaxMessageCount` 10 ([configtx.yaml][ctx]). Client gửi vòng kín, nên khi `--concurrency` (mặc định 5) nhỏ hơn
+  `MaxMessageCount`, khối chỉ được cắt khi hết `BatchTimeout`: độ trễ và TPS khi đó phản ánh cấu hình này. Chọn
+  `--concurrency` >= `maxMessageCount` (và `--sets` >= giá trị đó cho Register/Lock), chạy vài mức và ghi rõ mức đã dùng.
+  Cấu hình khối đang áp dụng trên kênh được ghi vào đầu ra (`environment.channel`).
+- Salt của bản ghi thử suy từ seed và run ID (không bí mật): chỉ dùng cho dữ liệu tổng hợp.
 - Lỗi ở bước `submit` hoặc `commit-status` nghĩa là **không biết** giao dịch có commit hay không.
 
 | Case | Mong đợi (PASS) | Ghi chú |
 |---|---|---|
 | `org2-down` | `RecordBallot` không commit khi peer Org2 dừng | gateway là peer Org3 |
 | `org3-down` | `RecordBallot` không commit khi peer Org3 dừng | gateway là peer Org2 |
-| `org2-only` | `RecordBallot` chỉ được Org2 endorse không commit | gateway có thể từ chối sớm, hoặc giao dịch bị đánh dấu không hợp lệ |
+| `org2-only` | `RecordBallot` chỉ được Org2 endorse không commit | PASS chỉ khi mã commit là `ENDORSEMENT_POLICY_FAILURE`; gateway không kiểm chính sách khi client chỉ định tổ chức |
 | `org1-read` | `VerifyBallot` của Org1 bị từ chối, của Org3 trả `true` | Là kiểm tra MSP/role **trong chaincode**; không kiểm `memberOnlyRead` của collection |
 
 Mỗi case ghi `observed` và `verdict`. Trước khi gây lỗi, một lần ghi đối chứng phải thành công; nếu không, hoặc kết quả
-không rõ, verdict là `INCONCLUSIVE`. Không có `--stop-container`, client in lệnh `docker stop/start` và chờ Enter. Nếu ngắt client khi một peer đang dừng, tự chạy `docker start` cho peer đó.
+không rõ, verdict là `INCONCLUSIVE`. Với hai case dừng peer, PASS chỉ khi lỗi gắn với tổ chức đã dừng (không tìm được
+peer, endorsement của tổ chức đó lỗi, hoặc private data không phát tán được); case này không kiểm chính sách endorsement. Không có `--stop-container`, client in lệnh `docker stop/start` và chờ Enter. Nếu ngắt client khi một peer đang dừng, tự chạy `docker start` cho peer đó.
+
+**`org1-read` không chứng minh Org1 không đọc được collection `BallotPrivate`**; bằng chứng cần có là peer Org1 chỉ giữ
+hash. Cách kiểm (NOT RUN): dựng mạng mới khác với mạng đo, thêm `-s couchdb` vào cả `network.sh up` và `addOrg3.sh up`,
+triển khai, ghi vài phiếu, rồi liệt kê database của CouchDB Org1 (cổng 5984) và Org2 (7984, đối chứng). Tên database suy
+từ [couchdbutil.go][couch]:
+
+```bash
+DB='electionchannel_ballot$$p$ballot$private'        # giá trị; bản hash có $$h thay cho $$p
+for port in 5984 7984; do curl -s -u admin "http://localhost:$port/_all_dbs"; echo; curl -s -u admin "http://localhost:$port/${DB//\$/%24}"; echo; done
+```
+
+Mong đợi: cả hai có database `$$h`; Org2 có database `$$p` với `doc_count` > 0; Org1 không có database `$$p` hoặc
+`doc_count` bằng 0. Phép này không kiểm kho private data ngoài state database.
 
 Nguồn (mã và tài liệu trên GitHub, Fabric `v3.1.5`; fabric-samples ở commit `5789681`; chưa đối chiếu bằng mạng thật) là các liên kết trong những mục trên.
 
@@ -208,6 +232,9 @@ Nguồn (mã và tài liệu trên GitHub, Fabric `v3.1.5`; fabric-samples ở c
 [cscc]: https://github.com/hyperledger/fabric/blob/v3.1.5/core/scc/cscc/configure.go
 [dep]: https://github.com/hyperledger/fabric-samples/blob/5789681b4f4d24e58fa40f19a69f5496892374b6/test-network/scripts/deployCCAAS.sh
 [org3]: https://github.com/hyperledger/fabric-samples/blob/5789681b4f4d24e58fa40f19a69f5496892374b6/test-network/addOrg3/compose/compose-org3.yaml
+[lc]: https://github.com/hyperledger/fabric/blob/v3.1.5/core/chaincode/lifecycle/lifecycle.go
+[ctx]: https://github.com/hyperledger/fabric-samples/blob/5789681b4f4d24e58fa40f19a69f5496892374b6/test-network/configtx/configtx.yaml
+[couch]: https://github.com/hyperledger/fabric/blob/v3.1.5/core/ledger/kvledger/txmgmt/statedb/statecouchdb/couchdbutil.go
 [compat]: https://github.com/hyperledger/fabric-gateway/blob/v1.13.0/docs/compatibility.md
 
 ## Chạy trên Docker
