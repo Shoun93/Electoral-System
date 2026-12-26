@@ -48,7 +48,7 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 - T-CI-01 dựa trên lượt CI đó, PM chấp nhận, vì tag không tự khởi chạy workflow.
 - Bó bằng chứng giữ nội bộ, SHA-256 `57b5c719c65808af0676b176b3e4569cb3f7a863bfdc057d93e63b2844ab3552`.
 - Tag không nghiệm thu gói việc nào và không đóng phát hiện nào.
-- `main` đã đi tiếp sau commit được gắn tag: đến `524a47c` là các pull request #81 đến #89, trong đó có thay đổi mã (WP-H, WP-J, WP-K, WP-L; mục 1). Mã của bản ứng viên là mã ở commit được gắn tag, không phải `main`. Bản release notes này mới hơn tag.
+- `main` đã đi tiếp sau commit được gắn tag: đến `524a47c` là các pull request #81 đến #89, trong đó có thay đổi mã (WP-H, WP-J, WP-K, WP-L; mục 1 và 8). Mã của bản ứng viên là mã ở commit được gắn tag, không phải `main`. Bản release notes này mới hơn tag.
 
 **Không có trong bản này:** bỏ phiếu trực tuyến, đăng ký và xác thực cử tri (R01, R02), PBFT/SmartBFT, backend, giao diện web, MLOps đầy đủ. File `KND – Hệ thống Bầu cử Điện tử.html` ở gốc kho là bản thiết kế giao diện cũ, có màn hình bỏ phiếu trực tuyến; nó nằm ngoài phạm vi (Q-09, C-003).
 
@@ -259,7 +259,7 @@ PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md
 - **A:** chấp nhận phần rủi ro còn lại theo mục 2 của gói. **T:** vẫn phải xử lý tiếp, việc đã có trong kế hoạch.
 - Điều kiện: chỉ dữ liệu giả lập. Không triển khai lên kênh Fabric nào. Chỉ có hiệu lực cho RC của Tuyến A.
 - Hết hiệu lực khi một trong ba việc bắt đầu: dùng dữ liệu thật, triển khai Fabric, hoặc Tuyến B.
-- Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-K và WP-L đổi `main.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
+- Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-J, WP-K và WP-L đổi `main.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
 - Triển khai Fabric làm chữ ký hết hiệu lực, nên PM yêu cầu chỉ chạy đo trên Fabric sau khi chốt RC1. Chữ ký có hiệu lực cho ứng viên Tuyến A theo các điều kiện của gói, và hết hiệu lực khi bắt đầu triển khai Fabric, dùng dữ liệu thật hoặc sang Tuyến B; mã đổi thì phải xem lại các mục bị ảnh hưởng.
 - Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 

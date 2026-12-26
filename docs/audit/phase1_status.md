@@ -53,8 +53,8 @@ validation, or completion of later Blockchain, deployment, or MLOps work.
 >
 > - Item 1 (PM-03): the technical screening set for INVALID is `erased`, `wrong_mark`, `multi_mark`; `blank` is reported
 >   separately.
-> - Item 2 (PM-01 / PM-06): NFR-10 is screening recall >= 0.98, coverage >= 0.72, selective risk <= 0.02. Coverage 0.80
->   and 0.34 are still not approved.
+> - Item 2 (PM-01 / PM-06): NFR-10 is screening recall >= 0.98. The two other limits are coverage >= 0.72 and
+>   selective risk <= 0.02. Coverage 0.80 and 0.34 are still not approved.
 > - Item 3 (PM-04): the estimand is the macro-F1 difference between the hybrid model and the handcrafted C4.5 on outer
 >   OOF of Train, bootstrap over groups, 95%, 2000 draws, seed 42. The Clopper-Pearson estimand is left empty. D-18 states
 >   no minimum number of groups and no higher-level clustering.
