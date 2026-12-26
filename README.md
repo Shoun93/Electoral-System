@@ -244,7 +244,7 @@ Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không
 
 ### Kết quả
 
-> Số đo từ lần chạy **trước** khi có khóa phê duyệt và cờ dấu ngoài ô; mã hiện tại chưa được chạy lại. Điều kiện lần chạy đó: 2500 phiếu, seed 42, tập test 500. Tập test đã được dùng nhiều lần để khám phá cấu hình, nên các số dưới đây **không phải bằng chứng nghiệm thu**. Chi tiết: [`docs/audit/baseline_results.md`](docs/audit/baseline_results.md).
+> Số đo trên **dữ liệu của bộ sinh phiên bản 2.0**, không so sánh được với dữ liệu 3.0. Số đo từ lần chạy **trước** khi có khóa phê duyệt và cờ dấu ngoài ô; mã hiện tại chưa được chạy lại. Điều kiện lần chạy đó: 2500 phiếu, seed 42, tập test 500. Tập test đã được dùng nhiều lần để khám phá cấu hình, nên các số dưới đây **không phải bằng chứng nghiệm thu**. Chi tiết: [`docs/audit/baseline_results.md`](docs/audit/baseline_results.md).
 
 | Mô hình | Accuracy | Macro-F1 | Recall "không hợp lệ" | Precision "không hợp lệ" |
 |---|---|---|---|---|
@@ -259,7 +259,7 @@ Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không
 - CNN toàn ảnh không học: val_acc cố định 0.20. Chưa điều tra nguyên nhân. Đối chứng này chưa có giá trị.
 - Ngưỡng chuyển `PENDING_REVIEW` (cấu hình chọn trên OOF Train phẳng; quy trình này đã bị khóa): Invalid Screening Recall 1.000, Coverage 0.856, Referral Rate 0.144, **Selective Risk 0.068 (vượt ngưỡng 0.02)**. Không đạt nghiệm thu.
 
-**Đọc kết quả thận trọng:** trên dữ liệu giả lập, 8 đặc trưng thủ công gần như tách hoàn toàn các lớp, nên C4.5 đơn thuần đã đạt kết quả gần tối đa. Lợi ích của CNN chỉ kiểm chứng được trên ảnh scan thật (nhiễu, bóng, tẩy xóa, chữ ký không đều). Lớp `wrong_mark` là lớp khó nhất; 19 phiếu `wrong_mark` trên tập test rơi vào một lá C4.5 không tách được (xem audit).
+**Đọc kết quả thận trọng** (các số và luật dưới đây đều từ dữ liệu phiên bản 2.0)**:** trên dữ liệu giả lập, 8 đặc trưng thủ công gần như tách hoàn toàn các lớp, nên C4.5 đơn thuần đã đạt kết quả gần tối đa. Lợi ích của CNN chỉ kiểm chứng được trên ảnh scan thật (nhiễu, bóng, tẩy xóa, chữ ký không đều). Lớp `wrong_mark` là lớp khó nhất; 19 phiếu `wrong_mark` trên tập test rơi vào một lá C4.5 không tách được (xem audit).
 
 Luật C4.5 học được (một phần, từ lần chạy trước):
 

@@ -1,5 +1,5 @@
 """
-Sinh N phiếu HỢP LỆ giả lập (nhãn `valid`) bằng pipeline của generate_dataset.py v2.0
+Sinh N phiếu HỢP LỆ giả lập (nhãn `valid`) bằng pipeline của generate_dataset.py v3.0
 (builder _b_valid + oracle kiểm tra nhãn + nhiễu scan), nên ảnh cùng phân phối với bộ gốc:
 đủ 4 mức khó easy/medium/hard/boundary, nhiều kiểu dấu, có cả phiếu "gạch sửa rồi vẫn hợp lệ".
 

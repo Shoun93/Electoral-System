@@ -83,6 +83,7 @@ SPECK_MAX_W = 30.0       # chấm nhỏ dưới ngưỡng này → bỏ qua
 STRIKE_INK = 0.18        # ô bị gạch nếu mực gạch phủ ≥18% diện tích ô
 STRIKE_COUNT = 4         # ≥4 ô bị gạch → erased
 ORDER_VERSION = "3.0"
+STRAY_OTHER_MAX = 0.20   # quy tắc vẽ (không phải ngưỡng oracle): dấu sai ở mức boundary không để quá 20% mực sang ô khác
 
 DIFFS = ["easy", "medium", "hard", "boundary"]
 DIFF_RATIO = [0.20, 0.30, 0.30, 0.20]
@@ -190,6 +191,9 @@ def use_font_dir(font_dir):
         missing = [n for n in _DIR_FONTS.values() if not os.path.isfile(os.path.join(font_dir, n))]
         if missing:
             raise FileNotFoundError(f"Thiếu font trong {font_dir}: {', '.join(missing)}")
+        for name in _DIR_FONTS.values():
+            # truetype() gặp file hỏng sẽ tự tìm font hệ thống cùng tên; FreeTypeFont thì báo OSError.
+            ImageFont.FreeTypeFont(os.path.join(font_dir, name), 10)
     _FONT_DIR = font_dir
     get_font.cache_clear()
 
@@ -453,7 +457,10 @@ _REF_BOX = (BOX_X1, CAND_Y0 - BOX_SIZE // 2, BOX_X2, CAND_Y0 + BOX_SIZE // 2)
 
 def _stroke(diff, rng, shape=None):
     """Một nét của mức diff. Phiếu bầu và dấu ngoài ô cùng gọi hàm này và cùng chịu một điều kiện nhận:
-    đủ mực để làm dấu ngoài ô và nằm gọn trong ô khi đặt giữa. Nếu lọc riêng từng vai, phân phối sẽ lệch."""
+    đủ mực để làm dấu ngoài ô và nằm gọn trong ô khi đặt giữa. Nếu lọc riêng từng vai, phân phối sẽ lệch.
+
+    Hệ quả ở mức hard: nét rất nhạt (dưới STRAY_MIN_W) không còn, và hình "slash" (nét ngắn nhất) gần
+    như không xuất hiện (khoảng 1%), ở cả hai vai."""
     widths, alphas, scale, shapes, _, hand = STROKES[diff]
     cx, cy = _center(_REF_BOX)
     for _ in range(100):
@@ -485,15 +492,18 @@ def _vote(diff, b, i, rng, shape=None):
     raise Ambiguous("phiếu lệch khỏi ô")
 
 
-def _shifted(st, b, hint, i, lo, hi, rng):
-    """Dịch nét theo hướng bất kỳ (cả 360°) tới khi tỉ lệ trong ô b thuộc [lo, hi]."""
-    for _ in range(4):
+def _shifted(st, b, hint, i, lo, hi, rng, others=()):
+    """Dịch nét theo hướng bất kỳ (cả 360°) tới khi tỉ lệ trong ô b thuộc [lo, hi].
+    others: các ô khác, không ô nào được nhận quá STRAY_OTHER_MAX mực (nếu không, dấu đọc như phiếu ô đó)."""
+    for _ in range(40):
         t = rng.uniform(0.0, 2.0 * math.pi)
         try:
-            return _search_edge(lambda d: _place(st, _center(b), hint, i, d * math.cos(t), d * math.sin(t)),
-                                b, lo, hi)
+            m = _search_edge(lambda d: _place(st, _center(b), hint, i, d * math.cos(t), d * math.sin(t)),
+                             b, lo, hi)
         except Ambiguous:
-            pass
+            continue
+        if all(_inside_ratio(m, o) <= STRAY_OTHER_MAX for o in others):
+            return m
     raise Ambiguous("không đạt vị trí biên")
 
 
@@ -502,6 +512,15 @@ def _n_marks(diff, rng):
     if diff == "easy":
         return int(rng.choice([1, 2, 3], p=[.6, .25, .15]))
     return int(rng.integers(2 if diff == "hard" else 1, 4))
+
+
+def _correct(ms, idxs, boxes, rng):
+    """Mức hard, 40% phiếu: gạch sửa một phiếu bầu. valid và wrong_mark dùng chung để nét gạch không lộ nhãn."""
+    if not idxs or rng.random() >= 0.4:
+        return False
+    j = idxs[-1]
+    ms.append(_search_width(lambda w, a: _strike_spec(boxes[j], j, w, alpha=a), boxes[j], .35, .6))
+    return True
 
 
 def _extra_text(boxes, rng):
@@ -519,9 +538,11 @@ def _extra_text(boxes, rng):
                rng.uniform(zone[1] + 12, zone[3] - 10))
         m = _render(_text_spec(text, pos, size, round(float(rng.uniform(-5, 5)), 2),
                                float(rng.choice(STROKES["easy"][1])), bold))
-        if m["weight"] >= STRAY_MIN_W:
+        rows, cols = np.nonzero(m["mask"])
+        if m["weight"] >= STRAY_MIN_W and zone[0] <= cols.min() and cols.max() < zone[2] \
+                and zone[1] <= rows.min() and rows.max() < zone[3]:
             return m
-    raise Ambiguous("chữ ghi thêm quá ít mực")
+    raise Ambiguous("chữ ghi thêm quá ít mực hoặc ra ngoài vùng")
 
 
 # =============================================================================
@@ -535,9 +556,7 @@ def _b_valid(diff, anchor, boxes, rng):
         return [_vote(diff, boxes[i], i, rng) for i in idxs], "valid_medium_shape"
     if diff == "hard":
         ms = [_vote(diff, boxes[i], i, rng) for i in idxs]
-        if rng.random() < 0.4:
-            j = idxs[-1]
-            ms.append(_search_width(lambda w, a, j=j: _strike_spec(boxes[j], j, w, alpha=a), boxes[j], .35, .6))
+        if _correct(ms, idxs, boxes, rng):
             return ms, "valid_hard_faint_corrected"
         return ms, "valid_hard_faint"
     if diff == "boundary":
@@ -553,8 +572,11 @@ def _b_wrong(diff, anchor, boxes, rng):
 
     def sheet(stray, *taken):
         free = [i for i in range(NC) if i not in taken]
-        return [stray] + [_vote(diff, boxes[i], i, rng)
-                          for i in (int(k) for k in rng.choice(free, n_votes, replace=False))]
+        voted = [int(k) for k in rng.choice(free, n_votes, replace=False)]
+        ms = [stray] + [_vote(diff, boxes[i], i, rng) for i in voted]
+        if diff == "hard":
+            _correct(ms, voted, boxes, rng)
+        return ms
 
     def stray(center, hint_box=None):
         return _render(_place(_stroke(diff, rng), center, "stray", hint_box))
@@ -580,10 +602,11 @@ def _b_wrong(diff, anchor, boxes, rng):
             right = max(x for pl in st["rel"] for x, _ in pl)
             m = _render(_place(st, (bj[0] - rng.uniform(3, 6) - right, _center(bj)[1]), "stray"))
             return sheet(m), "wrong_hard_near_other_box"
-        return sheet(stray((rng.uniform(755, 1000), rng.uniform(600, 640)))), "wrong_hard_small_accidental"
+        return sheet(stray((rng.uniform(755, 1000), rng.uniform(600, 640)))), "wrong_hard_far_from_boxes"
     if diff == "boundary":
         t = 0.8 if rng.random() < 0.5 else 0.2
-        m = _shifted(_stroke(diff, rng), b, "stray", anchor, t - 0.02, t + 0.02, rng)
+        m = _shifted(_stroke(diff, rng), b, "stray", anchor, t - 0.02, t + 0.02, rng,
+                     [o for i, o in enumerate(boxes) if i != anchor])
         return sheet(m, anchor), "wrong_boundary_partial_%d" % int(round((1 - t) * 100))
     raise ValueError(diff)
 
@@ -597,7 +620,7 @@ def _b_multi(diff, anchor, boxes, rng):
         return [_vote(diff, boxes[i], i, rng, "double" if k == 1 else None)
                 for k, i in enumerate(idxs)], "multi_medium_mixed"
     if diff == "hard":
-        return [_vote(diff, boxes[i], i, rng) for i in idxs], "multi_hard_faint_one"
+        return [_vote(diff, boxes[i], i, rng) for i in idxs], "multi_hard_faint"
     if diff == "boundary":
         ms = [_vote(diff, boxes[i], i, rng) for i in idxs[:-1]]
         i = idxs[-1]
@@ -633,13 +656,12 @@ def _b_erased(diff, anchor, boxes, rng):
         return ms, "erased_hard_uneven"
     if diff == "boundary":
         free = int(rng.integers(NC)) if rng.random() < 0.5 else None      # ô không bị gạch (nếu có)
+        # Ô này để trống: có dấu tích thì phiếu đọc như "gạch sửa, còn chọn một", là câu hỏi pháp lý, không phải của bộ sinh.
         for i in range(NC):
             if i != free:
                 ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .2, .25))
         old = anchor if anchor != free else _neighbor(anchor)
         ms.append(_vote(diff, boxes[old], old, rng))
-        if free is not None and rng.random() < 0.5:
-            ms.append(_vote(diff, boxes[free], free, rng))
         return ms, "erased_boundary_light"
     raise ValueError(diff)
 
@@ -825,7 +847,8 @@ CSV_COLS = ["file", "label", "split", "loai_loi", "so_o_danh_dau", "o_co_danh_da
             "rotation", "blur_level", "brightness", "noise_level"]
 # Cột KHÔNG được dùng làm đặc trưng cho model (suy từ nhãn hoặc từ quá trình sinh).
 FORBIDDEN_FEATURES = ["label", "loai_loi", "so_o_danh_dau", "o_co_danh_dau", "difficulty", "case_type",
-                      "group_id", "split", "n_votes", "n_struck", "n_strays", "erasure_ratio", "outside_ratio"]
+                      "group_id", "split", "n_votes", "n_struck", "n_strays", "erasure_ratio", "outside_ratio",
+                      "mark_size"]      # None chỉ ở phiếu wrong_mark không có phiếu bầu
 
 
 # =============================================================================
@@ -834,6 +857,13 @@ FORBIDDEN_FEATURES = ["label", "loai_loi", "so_o_danh_dau", "o_co_danh_dau", "di
 def generate(out_root=DEFAULT_OUT, samples_per_class=SAMPLES_PER_CLASS, seed=RANDOM_SEED, font_dir=None):
     """Sinh bộ dữ liệu. Mặc định 5 × 500 = 2500 ảnh. Trả về đường dẫn all.csv."""
     use_font_dir(font_dir)
+    try:
+        return _generate(out_root, samples_per_class, seed)
+    finally:
+        use_font_dir(None)      # không để font của lần này áp sang lời gọi khác trong cùng tiến trình
+
+
+def _generate(out_root, samples_per_class, seed):
     random.seed(seed)
     np.random.seed(seed)
     rng = np.random.default_rng(seed)
@@ -849,6 +879,9 @@ def generate(out_root=DEFAULT_OUT, samples_per_class=SAMPLES_PER_CLASS, seed=RAN
     lab_dir = os.path.join(data_dir, "labels")
     meta_dir = os.path.join(data_dir, "metadata")
     prev_dir = os.path.join(data_dir, "preview")
+    for d in (raw_dir, lab_dir, meta_dir, prev_dir):
+        if os.path.lexists(d) and not os.path.isdir(d):      # file hoặc liên kết hỏng: chưa ghi gì
+            raise FileExistsError(f"Đích không phải thư mục: {d}")
     for d in (raw_dir, lab_dir, meta_dir, prev_dir):
         os.makedirs(d, exist_ok=True)
 

@@ -107,14 +107,25 @@ class TestSameStrokes(unittest.TestCase):
 
     def test_number_of_marks_follows_the_votes(self):
         for diff in gd.DIFFS:
-            a, b = [[sum(r[0] in ("vote", "stray") for r in res["roles"]) + (diff == "hard" and bool(res["struck"]))
+            a, b = [[sum(r[0] in ("vote", "stray") for r in res["roles"])
                      for _, _, res in self.data[label, diff]] for label in ("valid", "wrong_mark")]
             with self.subTest(diff=diff):
                 self.assertLessEqual(_one_split(a, b), 0.60)
 
+    def test_corrective_strike_is_as_frequent_in_both_labels(self):
+        a, b = [[len(res["struck"]) for _, _, res in self.data[label, "hard"]] for label in ("valid", "wrong_mark")]
+        for struck in (a, b):
+            self.assertTrue(0.25 <= np.mean(struck) <= 0.55 and set(struck) == {0, 1}, np.mean(struck))
+        self.assertLessEqual(_one_split(a, b), 0.60)
+
     def test_extra_text_is_not_one_typed_look(self):
-        texts = [s for s in (m["spec"] for marks, _, _ in _samples("wrong_mark", "easy")[1] for m in marks)
-                 if s["render"] == "text"]
+        boxes, samples = _samples("wrong_mark", "easy")
+        texts = [s for s in (m["spec"] for marks, _, _ in samples for m in marks) if s["render"] == "text"]
+        zone = gd.layout_shapes(boxes)[1]
+        for t in texts:   # mực nằm trọn trong vùng ghi thêm
+            rows, cols = np.nonzero(gd._render(t)["mask"])
+            self.assertTrue(zone[0] <= cols.min() and cols.max() < zone[2] and
+                            zone[1] <= rows.min() and rows.max() < zone[3], (t, cols.min(), rows.min(), rows.max()))
         for key in ("size", "angle", "alpha"):
             self.assertGreater(len({t[key] for t in texts}), 2, key)
         self.assertGreater(len({t["pos"][0] for t in texts}), 10)
@@ -148,20 +159,42 @@ class TestShiftsAndErasure(unittest.TestCase):
                     self.assertTrue(any(lo <= ratio <= hi for lo, hi in windows), ratio)
                 self.assertGreater(len({s["shape"] for _, s in shifts}), 3)
 
+    def test_partly_outside_stray_does_not_land_in_another_box(self):
+        boxes, samples = _samples("wrong_mark", "boundary", 200)
+        strays = _strokes(samples, "stray")
+        self.assertEqual(gd.STRAY_OTHER_MAX, 0.20)   # ghim giá trị: nới quy tắc vẽ phải sửa cả kiểm thử
+        for spec in strays:
+            mark = gd._render(spec)
+            for i, box in enumerate(boxes):
+                if i != spec["box"]:
+                    self.assertLessEqual(gd._inside_ratio(mark, box), gd.STRAY_OTHER_MAX)
+        for near, far in ((0.0, 0.5), (0.5, 1.0)):   # hai ca: 80% ngoài ô và 20% ngoài ô
+            case = [s for s in strays if near < gd._inside_ratio(gd._render(s), boxes[s["box"]]) <= far]
+            quadrants = collections.Counter((s["dx"] > 0, s["dy"] > 0) for s in case)
+            self.assertEqual(len(quadrants), 4)
+            self.assertGreaterEqual(min(quadrants.values()), 0.10 * len(case), quadrants)
+            angles = sorted(math.atan2(s["dy"], s["dx"]) for s in case)
+            gaps = np.diff(angles + [angles[0] + 2 * math.pi])
+            self.assertLess(max(gaps), math.pi / 2)   # hướng đứng hiếm (chỉ từ ô đầu, ô cuối)
+
     def test_boundary_mark_count_varies(self):
         for label, counts in (("valid", {1, 2, 3}), ("multi_mark", {4, 5})):
             _, samples = _samples(label, "boundary", 24)
             self.assertEqual({len(res["votes"]) for _, _, res in samples}, counts, label)
 
     def test_erased_boundary_strikes_four_boxes_in_half_of_the_sheets(self):
-        _, samples = _samples("erased", "boundary", 40)
+        _, samples = _samples("erased", "boundary", 80)
         counts = collections.Counter(len(res["struck"]) for _, _, res in samples)
         self.assertEqual(set(counts), {4, 5})
-        self.assertTrue(12 <= counts[4] <= 28, counts)
+        self.assertTrue(25 <= counts[4] <= 55, counts)
         four = [res for _, _, res in samples if len(res["struck"]) == 4]
         self.assertEqual({res["label"] for res in four}, {"erased"})
         self.assertEqual({i for res in four for i in range(gd.NC) if i not in res["struck"]}, set(range(gd.NC)))
-        self.assertEqual({bool(res["votes"]) for res in four}, {True, False})
+        for marks, _, res in samples:   # ô không bị gạch phải để trống
+            if len(res["struck"]) == 4:
+                free = (set(range(gd.NC)) - set(res["struck"])).pop()
+                self.assertNotIn(("vote", free), res["roles"])
+                self.assertEqual(res["votes"], [])
         self.assertEqual(gd.STRIKE_COUNT, 4)
 
     def test_oracle_docstring_says_what_the_erase_hint_is(self):
@@ -207,6 +240,22 @@ class TestRunContract(unittest.TestCase):
                 self.assertEqual(list(_files(out)), [os.path.join("data", sub, "keep.txt")])
                 self.assertEqual(os.listdir(os.path.join(out, "data")), [sub])
 
+    def test_file_or_broken_link_in_place_of_a_sub_folder_is_refused_before_any_write(self):
+        for kind in ("file", "broken link"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as out:
+                data = os.path.join(out, "data")
+                os.makedirs(data)
+                if kind == "file":
+                    open(os.path.join(data, "preview"), "w").close()
+                else:
+                    os.symlink(os.path.join(out, "nowhere"), os.path.join(data, "preview"))
+                with self.assertRaises(FileExistsError):
+                    _quiet(gd.generate, out, 2)
+                self.assertEqual(os.listdir(data), ["preview"])
+
+    def test_mark_size_is_not_a_feature(self):
+        self.assertIn("mark_size", gd.FORBIDDEN_FEATURES)
+
     def test_font_dir_uses_exactly_its_two_files(self):
         dejavu = os.path.dirname(gd.get_font(20).path)
         with tempfile.TemporaryDirectory() as fonts, tempfile.TemporaryDirectory() as out:
@@ -214,13 +263,17 @@ class TestRunContract(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 _quiet(gd.generate, out, 4, font_dir=fonts)
             self.assertEqual(os.listdir(out), [])
+            # File có đúng tên nhưng không nạp được: không được lặng lẽ lấy font hệ thống cùng tên.
+            with open(os.path.join(fonts, "DejaVuSerif-Bold.ttf"), "wb") as stream:
+                stream.write(b"junk")
+            with self.assertRaises(OSError):
+                _quiet(gd.generate, out, 4, font_dir=fonts)
+            self.assertEqual(os.listdir(out), [])
             shutil.copy(os.path.join(dejavu, "DejaVuSerif-Bold.ttf"), fonts)
             argv = ["generate_dataset.py", "--samples-per-class", "2", "--out", out, "--font-dir", fonts]
-            try:
-                with mock.patch.object(sys, "argv", argv):
-                    _quiet(gd._cli)
-            finally:
-                gd.use_font_dir(None)
+            with mock.patch.object(sys, "argv", argv):
+                _quiet(gd._cli)
+            self.assertNotEqual(os.path.dirname(gd.get_font(20).path), fonts)   # generate đã trả lại
             with open(os.path.join(out, "data", "metadata", "rules.json"), encoding="utf-8") as stream:
                 self.assertEqual(sorted(f["file"] for f in json.load(stream)["fonts"].values()),
                                  ["DejaVuSerif-Bold.ttf", "DejaVuSerif.ttf"])
