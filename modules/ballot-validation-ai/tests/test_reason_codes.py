@@ -167,7 +167,8 @@ class TestLegalLabelRegistry(_CFGSandbox):
         CFG["legal_label"] = {"approved": False, "handbook_version": None}
         a = ll.assign_legal_label("valid")
         self.assertEqual(a.legal_label, ll.LEGAL_UNRESOLVED)
-        self.assertFalse(a.approved)
+        self.assertFalse(a.handbook_approved)
+        self.assertFalse(a.label_resolved)
 
     def test_approved_registry_without_mapping_still_unresolved(self):
         # Hạ tầng duyệt KHÔNG tự phát minh ánh xạ pháp lý — vẫn UNRESOLVED cho tới khi
@@ -181,6 +182,117 @@ class TestLegalLabelRegistry(_CFGSandbox):
         a = ll.assign_legal_label("valid")
         with self.assertRaises(ll.LegalLabelNotApprovedError):
             ll.require_resolved_for_decision(a)
+
+
+class TestLabelMapping(_CFGSandbox):
+    """Bảng ánh xạ dưới đây là giá trị thử nghiệm tổng hợp, KHÔNG phải quy tắc pháp lý."""
+
+    FILLED = {"version": "synthetic-1", "approved": True, "map": {"valid": "LEGAL_VALID"}}
+    ABSENT = object()
+
+    def assign(self, block, approved=True):
+        CFG["legal_label"] = {"approved": approved, "handbook_version": "synthetic-1"}
+        if block is not self.ABSENT:
+            CFG["legal_label"]["label_mapping"] = block
+        a = ll.assign_legal_label("valid")
+        self.assertEqual((a.legal_label, a.handbook_approved, a.label_resolved), (ll.LEGAL_UNRESOLVED, approved, False))
+        with self.assertRaises(ll.LegalLabelNotApprovedError):
+            ll.require_resolved_for_decision(a)
+        return a.provenance.removeprefix("morphological_label:")
+
+    def test_provenance_says_why(self):
+        empty = {"version": None, "approved": False, "map": {}}
+        self.assertEqual(self.assign(self.FILLED, approved=False), "policy_not_approved")
+        for block in (self.ABSENT, empty, {**empty, "approved": True}):
+            self.assertEqual(self.assign(block), "mapping_not_specified_by_handbook")
+        self.assertEqual(self.assign({**self.FILLED, "approved": False}), "mapping_not_approved")
+        for block in (self.FILLED, {**self.FILLED, "version": None, "map": {"blank": "LEGAL_UNRESOLVED"}}):
+            self.assertEqual(self.assign(block), "mapping_activation_not_implemented")
+
+    def test_wrong_structure_never_raises(self):
+        bad = [None, [], "x", 1, {}, {**self.FILLED, "extra": 1}]
+        bad += [{k: v for k, v in self.FILLED.items() if k != key} for key in self.FILLED]
+        bad += [{**self.FILLED, key: value} for key, values in (
+            ("version", (1, True, [])), ("approved", (None, 1, "true")),
+            ("map", (None, [], "x", {"other": "LEGAL_VALID"}, {1: "LEGAL_VALID"}, {"valid": "VALID"},
+                     {"valid": None}, {"valid": []}, {"valid": {}}))) for value in values]
+        for block in bad:
+            with self.subTest(block=block):
+                self.assertEqual(self.assign(block), "mapping_malformed")
+
+    def test_decision_needs_handbook_and_resolved_label(self):
+        for label, handbook, ok in (("LEGAL_VALID", True, True), ("LEGAL_INVALID", True, True),
+                                    ("LEGAL_VALID", False, False), ("LEGAL_UNRESOLVED", True, False),
+                                    ("garbage", True, False)):
+            a = ll.LegalLabelAssignment(label, "synthetic-1", handbook, "test")
+            with self.subTest(label=label, handbook=handbook):
+                if ok:
+                    self.assertIs(ll.require_resolved_for_decision(a), a)
+                else:
+                    with self.assertRaises(ll.LegalLabelNotApprovedError):
+                        ll.require_resolved_for_decision(a)
+
+
+class TestThresholdRanges(_CFGSandbox):
+    """Giá trị thử nghiệm tổng hợp trong bộ nhớ, KHÔNG phải đề xuất ngưỡng."""
+
+    R03 = TestBooleanThresholds.R03
+    R10 = TestBooleanThresholds.R10
+    NOT_NUMBERS = (float("nan"), float("inf"), float("-inf"), "0.5", [0.5], {})
+
+    def check(self, result, status):
+        self.assertEqual(result.review_status, status)
+        if status == rc.REVIEW_REQUIRED:
+            self.assertEqual(result.detail["status_reason"], "UNAPPROVED_OR_MISSING_THRESHOLD")
+
+    def test_r03_threshold_outside_its_range_is_missing(self):
+        for key, bad in (("mark_threshold", (*self.NOT_NUMBERS, -0.01, 1.01)),
+                         ("max_candidates", (*self.NOT_NUMBERS, -1, 1.5, 4, 10 ** 400))):
+            for value in bad:
+                for approved in (True, False):
+                    with self.subTest(key=key, value=value, approved=approved):
+                        CFG["reason_codes"]["r03"] = {**self.R03, "approved": approved, key: value}
+                        res = rc.r03_overvote("b1", [0.9, 0.9, 0.1])
+                        self.assertEqual(res.review_status, rc.REVIEW_REQUIRED)
+                        if key == "mark_threshold":
+                            self.assertIsNone(res.detail["marked_count"])
+
+    def test_r03_range_ends_are_usable(self):
+        for key, value, status in (("mark_threshold", 0, rc.FLAGGED), ("mark_threshold", 1, rc.PASS),
+                                   ("max_candidates", 0, rc.FLAGGED), ("max_candidates", 3, rc.PASS)):
+            with self.subTest(key=key, value=value):
+                CFG["reason_codes"]["r03"] = {**self.R03, key: value}
+                self.check(rc.r03_overvote("b1", [0.9, 0.9, 0.1]), status)
+
+    def test_r10_threshold_outside_its_range_is_missing(self):
+        image = np.zeros((64, 64), dtype=np.uint8)
+        ranges = [(v, 255) for v in self.NOT_NUMBERS] + [(0, v) for v in self.NOT_NUMBERS]
+        ranges += [(-1, 255), (0, 256), (200, 100), (0,), (0, 1, 2), (), "ab", 200, {0: 0, 1: 255}]
+        for key, bad in (("min_blur_variance", (*self.NOT_NUMBERS, -0.01)),
+                         ("min_contrast", (*self.NOT_NUMBERS, -0.01, 127.51, 10 ** 400)),
+                         ("brightness_range", ranges)):
+            for value in bad:
+                with self.subTest(key=key, value=value):
+                    CFG["reason_codes"]["r10"] = {**self.R10, key: value}
+                    self.check(rc.r10_image_quality("b1", image), rc.REVIEW_REQUIRED)
+
+    def test_r10_range_ends_are_usable(self):
+        image = np.zeros((64, 64), dtype=np.uint8)
+        base = {**self.R10, "min_blur_variance": 0, "min_contrast": 0}
+        for key, value, status in (("min_contrast", 127.5, rc.FLAGGED), ("brightness_range", [0, 0], rc.PASS),
+                                   ("brightness_range", (255, 255), rc.FLAGGED),
+                                   ("min_blur_variance", 10 ** 400, rc.FLAGGED)):
+            with self.subTest(key=key, value=value):
+                CFG["reason_codes"]["r10"] = {**base, key: value}
+                self.check(rc.r10_image_quality("b1", image), status)
+
+    def test_measurements_that_are_not_finite_are_review_required(self):
+        CFG["reason_codes"].update(r03=dict(self.R03), r10={**self.R10, "min_blur_variance": 0, "min_contrast": 0})
+        results = [rc.r03_overvote("b1", [value, 0.1]) for value in self.NOT_NUMBERS[:3]]
+        results += [rc.r10_image_quality("b1", np.zeros(shape, dtype=np.uint8)) for shape in ((0, 0), (0, 5), (5, 0))]
+        for res in results:
+            self.assertEqual((res.review_status, res.detail["status_reason"]),
+                             (rc.REVIEW_REQUIRED, "NON_FINITE_MEASUREMENT"))
 
 
 if __name__ == "__main__":

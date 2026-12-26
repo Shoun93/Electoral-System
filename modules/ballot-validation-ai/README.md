@@ -106,11 +106,12 @@ phiếu thật.
 - Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
   số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.
 - `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
-- Màn hình của `predict.py` có nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu, không nêu ô nào. Với 0 hoặc 5 ô
-  có dấu thì con số đã cho biết hết. Ô nào có dấu chỉ xem được trong file `--csv` và ảnh `--annotate`. Không chuyển màn hình vào file dùng chung.
-  **Giới hạn (quyết định PM 2026-12-23 22:14):** khi chạy cả thư mục, các dòng này có thể nằm lại trong nhật ký terminal. Chỉ
-  chấp nhận cho đánh giá kỹ thuật trên dữ liệu giả lập. Trước khi chạy trên bất kỳ dữ liệu thật nào, bắt buộc xem xét lại và
-  đổi sang chỉ in tổng số, chi tiết chỉ xuất qua `--csv`; việc này không thay cho xác nhận pháp lý của PD-05.
+- Màn hình của `predict.py` chỉ có số ảnh đã xử lý, số ảnh không đọc được, các trạng thái cố định `PENDING_REVIEW` và
+  `LEGAL_UNRESOLVED`, nhãn đánh giá, chỗ xem chi tiết và tên ngẫu nhiên của ảnh đánh dấu. Không có nhãn, độ tin cậy,
+  lý do, số ô có dấu hay tổng theo nhãn. Chi tiết từng phiếu nằm trong file `--csv` và ảnh `--annotate`.
+  `--synthetic-debug-console` in nhãn, độ tin cậy, lý do và **số** ô có dấu của từng phiếu (không nêu ô nào; với 0 hoặc
+  5 ô thì con số đã cho biết hết); các dòng này có thể nằm lại trong nhật ký terminal. Cờ này chỉ chạy khi
+  `data.origin` đúng là `SYNTHETIC_RESEARCH_ONLY`. Trước khi dùng dữ liệu thật vẫn cần xác nhận pháp lý của PD-05.
 - Chỉ chia sẻ kết quả qua bước xuất. Lệnh tạo thư mục mới, chỉ có `fabric_batch.json` và `export_manifest.json`:
 
 ```bash

@@ -11,6 +11,8 @@ Mọi ngưỡng đều lấy từ config (configs/config.yaml, mục reason_code
 legal_label.py). Thiếu ngưỡng -> REVIEW_REQUIRED/disabled, không phải lỗi (safe fallback).
 """
 import datetime as _dt
+import math
+import numbers
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -61,9 +63,13 @@ def _reason_cfg():
     return CFG.get("reason_codes", {}) or {}
 
 
-def _threshold(value):
-    # bool là lớp con của int nên sẽ lọt vào phép so sánh như 0/1: coi như thiếu ngưỡng.
-    return None if isinstance(value, bool) else value
+def _threshold(value, low=0, high=math.inf):
+    """value nếu là số hữu hạn trong [low, high], ngược lại None (thiếu ngưỡng).
+
+    Các khoảng ở đây là giới hạn của điều CÓ NGHĨA theo định nghĩa đại lượng, không phải đề xuất giá trị ngưỡng."""
+    # bool là lớp con của int nên sẽ lọt vào phép so sánh như 0/1. NaN sai mọi phép so sánh.
+    ok = isinstance(value, numbers.Real) and not isinstance(value, bool) and low <= value <= high and value != math.inf
+    return value if ok else None
 
 
 # --- R10: chất lượng ảnh --------------------------------------------------
@@ -78,6 +84,12 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
     if arr.ndim != 2 or arr.dtype != np.uint8:
         raise ValueError("gray_u8 phải là ảnh xám uint8 2 chiều")
     cfg = _reason_cfg().get("r10", {})
+    if not arr.size:                          # ảnh rỗng: số đo không xác định
+        return DetectionResult(
+            ballot_ref=ballot_ref, reason_code="R10", detection_method="rule",
+            confidence=None, evidence_ref=evidence_ref, review_status=REVIEW_REQUIRED,
+            rule_version=RULE_VERSION, created_at=_now_iso(), detail={"status_reason": "NON_FINITE_MEASUREMENT"},
+            implementation_status=RULE_STATUS["R10"])
     blur_var = float(cv2.Laplacian(arr, cv2.CV_64F).var())
     brightness = float(arr.mean())
     contrast = float(arr.std())
@@ -86,10 +98,12 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
 
     approved = cfg.get("approved") is True
     min_blur = _threshold(cfg.get("min_blur_variance"))
-    brightness_range = _threshold(cfg.get("brightness_range"))  # [lo, hi]
-    if isinstance(brightness_range, (list, tuple)) and any(isinstance(v, bool) for v in brightness_range):
+    brightness_range = cfg.get("brightness_range")  # [lo, hi]
+    if not (isinstance(brightness_range, (list, tuple)) and len(brightness_range) == 2
+            and all(_threshold(v, 0, 255) is not None for v in brightness_range)
+            and brightness_range[0] <= brightness_range[1]):
         brightness_range = None
-    min_contrast = _threshold(cfg.get("min_contrast"))
+    min_contrast = _threshold(cfg.get("min_contrast"), 0, 127.5)     # 127.5: std lớn nhất của ảnh uint8
 
     if not approved or min_blur is None or brightness_range is None or min_contrast is None:
         status = REVIEW_REQUIRED
@@ -114,17 +128,23 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
 # định ô có dấu hay không — khác với ngưỡng pháp lý/legal_label).
 def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
     arr = np.asarray(p_marks, dtype=float)
-    if arr.ndim != 1 or not np.isfinite(arr).all() or ((arr < 0) | (arr > 1)).any():
-        raise ValueError("p_marks phải là mảng 1 chiều xác suất hữu hạn trong [0,1]")
+    finite = np.isfinite(arr)
+    if arr.ndim != 1 or ((arr[finite] < 0) | (arr[finite] > 1)).any():
+        raise ValueError("p_marks phải là mảng 1 chiều xác suất trong [0,1]")
     cfg = _reason_cfg().get("r03", {})
     approved = cfg.get("approved") is True
-    mark_threshold = _threshold(cfg.get("mark_threshold"))
-    max_candidates = _threshold(cfg.get("max_candidates"))
+    mark_threshold = _threshold(cfg.get("mark_threshold"), 0, 1)
+    max_candidates = _threshold(cfg.get("max_candidates"), 0, arr.size)
+    if max_candidates is not None and max_candidates % 1:           # số ứng viên phải là số nguyên
+        max_candidates = None
     marked_count = None
-    if mark_threshold is not None:
+    if mark_threshold is not None and finite.all():
         marked_count = int((arr >= mark_threshold).sum())
 
-    if not approved or max_candidates is None or mark_threshold is None:
+    if not finite.all():
+        status = REVIEW_REQUIRED
+        detail = {"marked_count": None, "status_reason": "NON_FINITE_MEASUREMENT"}
+    elif not approved or max_candidates is None or mark_threshold is None:
         status = REVIEW_REQUIRED
         detail = {"marked_count": marked_count, "status_reason": "UNAPPROVED_OR_MISSING_THRESHOLD"}
     else:
