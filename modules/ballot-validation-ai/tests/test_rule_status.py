@@ -98,7 +98,8 @@ class TestLegalLabelNeverApprovedWhenUnresolved(unittest.TestCase):
         with mock.patch.dict(CFG, {"legal_label": {"approved": True, "handbook_version": "x"}}):
             a = ll.assign_legal_label("valid")
         self.assertEqual(a.legal_label, ll.LEGAL_UNRESOLVED)
-        self.assertIs(a.approved, False)
+        self.assertIs(a.handbook_approved, True)
+        self.assertIs(a.label_resolved, False)
         self.assertEqual(a.handbook_version, "x")
         self.assertEqual(a.provenance, "morphological_label:mapping_not_specified_by_handbook")
         with self.assertRaises(ll.LegalLabelNotApprovedError):
