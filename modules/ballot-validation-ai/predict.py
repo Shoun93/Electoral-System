@@ -13,7 +13,8 @@ Chạy trong modules/ballot-validation-ai/ (cần một run hoàn tất của ma
 Màn hình chỉ có số ảnh đã xử lý, số ảnh không đọc được và các trạng thái cố định, không có gì riêng của phiếu nào.
 Chi tiết từng ảnh nằm trong file --csv. Chỉ khi có --synthetic-debug-console (chỉ dữ liệu giả lập) mới in nhãn kỹ
 thuật + mô tả + lý do của từng ảnh. Chữ in ra và file CSV không có tên file ảnh; ảnh trong thư mục được xử lý theo
-thứ tự ngẫu nhiên (A-AC-02). Muốn biết kết quả của một ảnh thì chạy riêng ảnh đó.
+thứ tự ngẫu nhiên (A-AC-02). Muốn biết kết quả của một ảnh thì chạy riêng ảnh đó, kèm --csv hoặc
+--synthetic-debug-console.
 Chỉ khi có --annotate mới lưu ảnh đã đánh dấu vào <results_dir>/annotated/, với tên ngẫu nhiên. Ảnh này chứa vùng thông tin
 cá nhân của phiếu giả lập nên là dữ liệu mật (LOCAL_SECRET).
 Đích ghi nằm trong git work tree thì bị từ chối. File tạo ra có quyền 0600 và không ghi đè file có sẵn.
@@ -299,7 +300,7 @@ def show(r):
         print(f"  Ảnh đánh dấu : {r['annotated']}")
 
 
-def report(results, debug):
+def report(results, debug, interactive=False):
     """Không có cờ debug thì không in gì riêng của phiếu nào; cũng không in tổng theo nhãn (một ảnh thì tổng là kết quả)."""
     if debug:
         for r in results:
@@ -307,16 +308,19 @@ def report(results, debug):
         return
     print(f"\n  Số ảnh đã xử lý      : {len(results)}")
     print(f"  Số ảnh không đọc được: {sum('reason' not in r for r in results)}")
+    if any("reason" not in r for r in results):            # một câu cố định, không nêu tên file hay giá trị
+        print("  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ")
     for r in results:
         if r.get("annotated"):                            # tên ngẫu nhiên, không nói gì về phiếu
             print(f"  Ảnh đánh dấu         : {r['annotated']}")
     print(f"  Nghiệp vụ            : {BUSINESS_STATUS}  |  pháp lý: {LEGAL_UNRESOLVED}")
     print(f"  Phạm vi              : {privacy.EVALUATION_LABEL}")
-    print("  Chi tiết             : file --csv, hoặc chạy lại với --synthetic-debug-console")
+    source = "" if interactive else "file --csv, hoặc "       # chế độ nhập không ghi CSV
+    print(f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console")
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
     ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree; file đã tồn tại thì bị từ chối")
@@ -324,6 +328,8 @@ def main():
     ap.add_argument("--synthetic-debug-console", action="store_true",
                     help="in chi tiết từng phiếu ra màn hình; chỉ cho dữ liệu giả lập")
     a = ap.parse_args()
+    if a.csv is not None and a.input is None:
+        sys.exit("--csv cần đường dẫn ảnh hoặc thư mục: chế độ nhập không ghi CSV")
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
         privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
         if a.annotate:
@@ -347,7 +353,7 @@ def main():
             if not os.path.isfile(p):
                 print("Không tìm thấy file.")
                 continue
-            report([predict_one(p, c45, cnn, th, layouts, a.annotate)], a.synthetic_debug_console)
+            report([predict_one(p, c45, cnn, th, layouts, a.annotate)], a.synthetic_debug_console, interactive=True)
         return
 
     if os.path.isdir(a.input):

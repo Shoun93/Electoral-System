@@ -220,6 +220,10 @@ class TestLabelMapping(_CFGSandbox):
             with self.subTest(block=block):
                 self.assertEqual(self.assign(block), "mapping_malformed")
 
+    def test_handbook_approval_must_be_true_itself(self):
+        with self.assertRaises(ll.LegalLabelNotApprovedError):
+            ll.require_resolved_for_decision(ll.LegalLabelAssignment("LEGAL_VALID", "synthetic-1", "false", "test"))
+
     def test_decision_needs_handbook_and_resolved_label(self):
         for label, handbook, ok in (("LEGAL_VALID", True, True), ("LEGAL_INVALID", True, True),
                                     ("LEGAL_VALID", False, False), ("LEGAL_UNRESOLVED", True, False),
@@ -285,6 +289,17 @@ class TestThresholdRanges(_CFGSandbox):
             with self.subTest(key=key, value=value):
                 CFG["reason_codes"]["r10"] = {**base, key: value}
                 self.check(rc.r10_image_quality("b1", image), status)
+
+    def test_no_boxes_is_not_measurable(self):
+        CFG["reason_codes"]["r03"] = {**self.R03, "max_candidates": 0}
+        res = rc.r03_overvote("b1", [])
+        self.assertEqual((res.review_status, res.detail["status_reason"]),
+                         (rc.REVIEW_REQUIRED, "NON_FINITE_MEASUREMENT"))
+
+    def test_empty_config_block_is_missing_threshold(self):
+        CFG["reason_codes"].update(r03=None, r10=None)
+        self.check(rc.r03_overvote("b1", [0.9]), rc.REVIEW_REQUIRED)
+        self.check(rc.r10_image_quality("b1", np.zeros((8, 8), dtype=np.uint8)), rc.REVIEW_REQUIRED)
 
     def test_measurements_that_are_not_finite_are_review_required(self):
         CFG["reason_codes"].update(r03=dict(self.R03), r10={**self.R10, "min_blur_variance": 0, "min_contrast": 0})

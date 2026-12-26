@@ -532,20 +532,22 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
-    def quiet(self, processed, unreadable=0, names=0):
+    def quiet(self, processed, unreadable=0, names=0, interactive=False):
         """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
-        return (f"\n  Số ảnh đã xử lý      : {processed}\n  Số ảnh không đọc được: {unreadable}\n"
+        hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
+        source = "" if interactive else "file --csv, hoặc "
+        return (f"\n  Số ảnh đã xử lý      : {processed}\n  Số ảnh không đọc được: {unreadable}\n" + hint
                 + "  Ảnh đánh dấu         : ANH\n" * names
                 + "  Nghiệp vụ            : PENDING_REVIEW  |  pháp lý: LEGAL_UNRESOLVED\n"
                 + f"  Phạm vi              : {privacy.EVALUATION_LABEL}\n"
-                + "  Chi tiết             : file --csv, hoặc chạy lại với --synthetic-debug-console\n")
+                + f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console\n")
 
     def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
         image = os.path.join(self.raw, "0.png")
         prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
         cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
                  ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
-                 ("interactive", [], (image, image), prompt + self.quiet(1) * 2))
+                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
         for label in range(5):
             for n in (0, 1, 3, 5):
                 for name, argv, typed, expected in cases:
@@ -558,6 +560,21 @@ class TestPredictPrivacy(PredictCase):
             f.write("x")
         self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
         self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+
+    def test_csv_without_an_input_is_refused_before_loading(self):
+        with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:
+            self.run_cli("--csv", self.csv)
+        self.assertIn("--csv", caught.exception.code)
+        self.load_models.assert_not_called()
+        self.assertFalse(os.path.exists(self.csv))
+
+    def test_abbreviated_options_are_refused(self):
+        for option in ("--synth", "--s", "--annot"):
+            err = io.StringIO()
+            with self.subTest(option), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                self.run_cli(os.path.join(self.raw, "0.png"), option)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(option, err.getvalue())
 
     def test_debug_console_needs_the_synthetic_origin(self):
         for origin in (None, "REAL_ELECTION", "synthetic_research_only", "SYNTHETIC_RESEARCH_ONLY "):

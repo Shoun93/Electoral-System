@@ -104,7 +104,8 @@ trường ngoài danh sách; nhãn của nó nằm trong `manifest.json` và `ex
 phiếu thật.
 
 - Không file kết quả nào có tên file ảnh. Mỗi file theo từng phiếu có thứ tự ngẫu nhiên riêng, nên không ghép được theo
-  số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó.
+  số dòng. Muốn biết kết quả của một ảnh thì chạy `predict.py` cho riêng ảnh đó, kèm `--csv` hoặc
+  `--synthetic-debug-console`.
 - `predict.py` chỉ lưu ảnh đánh dấu khi có `--annotate`, với tên ngẫu nhiên. Ảnh này là dữ liệu mật.
 - Màn hình của `predict.py` chỉ có số ảnh đã xử lý, số ảnh không đọc được, các trạng thái cố định `PENDING_REVIEW` và
   `LEGAL_UNRESOLVED`, nhãn đánh giá, chỗ xem chi tiết và tên ngẫu nhiên của ảnh đánh dấu. Không có nhãn, độ tin cậy,

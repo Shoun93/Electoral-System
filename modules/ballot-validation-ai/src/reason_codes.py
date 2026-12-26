@@ -83,7 +83,7 @@ def r10_image_quality(ballot_ref, gray_u8, evidence_ref=""):
     arr = np.asarray(gray_u8)
     if arr.ndim != 2 or arr.dtype != np.uint8:
         raise ValueError("gray_u8 phải là ảnh xám uint8 2 chiều")
-    cfg = _reason_cfg().get("r10", {})
+    cfg = _reason_cfg().get("r10") or {}
     if not arr.size:                          # ảnh rỗng: số đo không xác định
         return DetectionResult(
             ballot_ref=ballot_ref, reason_code="R10", detection_method="rule",
@@ -131,7 +131,7 @@ def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
     finite = np.isfinite(arr)
     if arr.ndim != 1 or ((arr[finite] < 0) | (arr[finite] > 1)).any():
         raise ValueError("p_marks phải là mảng 1 chiều xác suất trong [0,1]")
-    cfg = _reason_cfg().get("r03", {})
+    cfg = _reason_cfg().get("r03") or {}
     approved = cfg.get("approved") is True
     mark_threshold = _threshold(cfg.get("mark_threshold"), 0, 1)
     max_candidates = _threshold(cfg.get("max_candidates"), 0, arr.size)
@@ -141,7 +141,7 @@ def r03_overvote(ballot_ref, p_marks, evidence_ref=""):
     if mark_threshold is not None and finite.all():
         marked_count = int((arr >= mark_threshold).sum())
 
-    if not finite.all():
+    if not arr.size or not finite.all():          # không có ô nào: không đo được
         status = REVIEW_REQUIRED
         detail = {"marked_count": None, "status_reason": "NON_FINITE_MEASUREMENT"}
     elif not approved or max_candidates is None or mark_threshold is None:

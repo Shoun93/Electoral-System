@@ -80,7 +80,7 @@ def require_resolved_for_decision(assignment: LegalLabelAssignment):
     """Cổng chặn: KHÔNG được dùng legal_label UNRESOLVED/chưa phê duyệt để điều khiển quyết
     định cuối cùng (vd tự động công nhận/loại phiếu). Gọi hàm này trước bất kỳ hành động
     chung cuộc nào dựa trên legal_label; nếu raise, hành động phải rơi về REVIEW_REQUIRED."""
-    if not (assignment.handbook_approved and assignment.label_resolved):
+    if not (assignment.handbook_approved is True and assignment.label_resolved):
         raise LegalLabelNotApprovedError(
             "legal_label chưa được phê duyệt/còn UNRESOLVED; không được dùng để quyết định cuối cùng"
         )
