@@ -150,7 +150,7 @@ cd /path/to/electoral-system                  # thay bằng đường dẫn repo
 FABRIC_SAMPLES="$HOME/fabric-samples" modules/blockchain-ledger/network/deploy.sh
 ```
 
-`deploy.sh` dùng quy trình `peer lifecycle` (`package --lang golang`). Quy trình CCaaS chưa có script trong repo.
+`deploy.sh` dùng quy trình `peer lifecycle` (`package --lang golang`). Quy trình CCaaS có `network/deploy_ccaas.sh` (NOT RUN; [hướng dẫn](modules/blockchain-ledger/README.md)).
 
 Không commit thư mục `organizations/`, khóa hay MSP.
 
@@ -300,7 +300,7 @@ Tóm tắt thiết kế:
 | Cây Merkle Python (`src/merkle.py`) | ✅ cùng vector với Go |
 | Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
-| Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). Quy trình CCaaS dùng `network.sh deployCCAAS` |
+| Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` (NOT RUN) |
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT (SmartBFT) | ❌ Chưa làm |
@@ -326,7 +326,7 @@ FABRIC_SAMPLES=$HOME/fabric-samples modules/blockchain-ledger/network/deploy.sh
 
 `deploy.sh` giả định cấu trúc `organizations/` của fabric-samples v3.1.5. Không commit thư mục `organizations/`, khóa hay MSP.
 
-Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Quy trình này chưa có trong repo.
+Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Bản đó không có trong repo; `network/deploy_ccaas.sh` được viết mới và NOT RUN.
 
 ## 3. Chạy bằng Docker
 

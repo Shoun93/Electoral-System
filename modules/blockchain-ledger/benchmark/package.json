@@ -1,0 +1,13 @@
+{
+  "name": "ballot-benchmark",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NOT RUN: benchmark and fault cases for the ballot chaincode; never run against a Fabric network",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.7",
+    "@hyperledger/fabric-gateway": "1.13.0",
+    "@hyperledger/fabric-protos": "0.3.8"
+  }
+}
