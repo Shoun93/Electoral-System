@@ -1,6 +1,7 @@
 """WP-K: phép chọn theo chính sách D-18 (PM, 2026-12-26). Số liệu giả, cờ chỉ mở trong bộ nhớ, không huấn luyện."""
 import csv
 import io
+import json
 import os
 import sys
 import tempfile
@@ -74,19 +75,11 @@ class TestPolicy(unittest.TestCase):
                 self.assertTrue(decision.feasible(better) and decision.feasible(worse))
                 self.assertGreater(decision.rank(better), decision.rank(worse))
 
-    def test_without_feasibility_screening_recall_still_comes_before_coverage(self):
-        with policy():
-            low, high = counts(pending=500, caught=99), counts(pending=400, caught=99)
-            caught = counts(pending=600, caught=100)
-            self.assertFalse(any(map(decision.feasible, (low, high, caught))))
-            self.assertGreater(decision.rank(caught), decision.rank(high))
-            self.assertGreater(decision.rank(high), decision.rank(low))
-
     def test_both_orders_use_screening_recall_not_automatic_recall(self):
         with policy():
-            for pending, feasible in ((100, True), (500, False)):
-                better = referred(pending, invalid_referred=50, missed=1, wrong=2)     # screening 0.99, automatic 0.49
-                worse = referred(pending, invalid_referred=0, missed=2, wrong=1)       # screening 0.98, automatic 0.98
+            for pending, feasible, missed in ((100, True, 1), (500, False, 3)):        # không đạt: recall dưới 0.98
+                better = referred(pending, invalid_referred=50, missed=missed, wrong=1)      # automatic 0.49 / 0.47
+                worse = referred(pending, invalid_referred=0, missed=missed + 1, wrong=0)    # automatic 0.98 / 0.96
                 self.assertEqual((better["coverage"], better["selective_risk"]),
                                  (worse["coverage"], worse["selective_risk"]))
                 self.assertEqual((decision.feasible(better), decision.feasible(worse)), (feasible, feasible))
@@ -120,6 +113,69 @@ class TestPolicy(unittest.TestCase):
         with policy():
             self.assertTrue(decision.feasible(counts(n=1750, pending=490, wrong=0, caught=98)))     # 0.72, 0.98
             self.assertTrue(decision.feasible(counts(n=1750, pending=400, wrong=27, caught=100)))   # risk 0.02
+
+
+class TestInfeasibleOrder(unittest.TestCase):
+    """D-18b (B2). `counts(pending, wrong, caught)`: n=1000, 100 INVALID; wrong gồm cả INVALID bị lọt."""
+
+    def better(self, first, second, misses=None):
+        with policy():
+            self.assertFalse(decision.feasible(first) or decision.feasible(second))
+            found = [sum(decision._violations(r)) for r in (first, second)]
+            self.assertEqual(found, misses or [found[0]] * 2)
+            self.assertGreater(decision.rank(first), decision.rank(second))
+
+    def test_fewer_missed_limits_first(self):
+        self.better(counts(pending=500, caught=95), counts(pending=500, wrong=20, caught=97), [2, 3])
+
+    def test_referring_everything_is_last_among_equal_misses(self):
+        everything = counts(pending=1000)                                              # trượt coverage, risk
+        self.better(counts(pending=500, wrong=5, caught=95), everything, [2, 2])       # trượt recall, coverage
+        self.better(counts(pending=999, wrong=1, caught=99), everything, [2, 2])       # đúng một phiếu tự động
+
+    def test_below_target_screening_recall_comes_before_coverage(self):
+        self.better(counts(pending=600, wrong=4, caught=97), counts(pending=400, wrong=4, caught=96))
+
+    def test_screening_recall_counts_only_up_to_its_target(self):
+        self.better(counts(pending=400, wrong=2, caught=98), counts(pending=500, wrong=0, caught=100))
+
+    def test_risk_at_or_below_the_limit_is_equal_and_coverage_decides(self):
+        self.better(counts(n=2000, pending=995, wrong=20), counts(pending=500, wrong=0))          # 0.0199 và 0
+
+    def test_above_the_limit_lower_risk_comes_before_coverage(self):
+        self.better(counts(pending=200, wrong=17), counts(pending=100, wrong=27), [1, 1])         # 0.021 và 0.03
+        self.better(counts(n=2000, pending=1000, wrong=21), counts(pending=400, wrong=18))      # như trên, trượt cả coverage
+
+    def test_values_that_round_to_the_limit_are_compared_unrounded(self):
+        high, low = counts(n=6000, invalid=4999, caught=4899, pending=3000), \
+            counts(n=4000, invalid=2999, caught=2939, pending=1500)
+        self.assertEqual((high["invalid_interception_rate"], low["invalid_interception_rate"]), (0.98, 0.98))
+        self.better(high, low)                                                   # 0.979996 trên 0.979993
+        first, second = counts(n=3000, pending=1603, wrong=28), counts(n=2000, pending=653, wrong=27)
+        self.assertEqual((first["selective_risk"], second["selective_risk"]), (0.02, 0.02))
+        self.better(first, second)                                               # 0.0200429 dưới 0.0200445
+
+    def test_a_report_without_recall_is_worst(self):
+        y = np.zeros(1000, int)
+        no_invalid = decision.screening_report(y, y, np.arange(1000) < 400, invalid_labels=[2, 3, 4])
+        self.better(counts(pending=500, caught=95), no_invalid, [2, 2])
+
+
+class TestLimitsLine(unittest.TestCase):
+    SCOPE = "giới hạn kỹ thuật cho dữ liệu giả lập, không phải nghiệm thu"
+
+    def test_met_missed_and_null_risk(self):
+        cases = [(counts(pending=100), []),
+                 (counts(pending=400), ["coverage"]),
+                 (counts(pending=400, wrong=40, caught=90), ["screening_recall", "coverage", "selective_risk"]),
+                 (counts(pending=1000), ["coverage", "selective_risk"])]
+        with policy():
+            for report, missed in cases:
+                with self.subTest(missed=missed):
+                    found = decision.limits_status(report)
+                    self.assertEqual((found["met"], found["missed"]), (not missed, missed))
+                    head = "KHÔNG ĐẠT: " + ", ".join(missed) if missed else "ĐẠT"
+                    self.assertEqual(found["text"], f"{head} ({self.SCOPE})")
 
 
 class TestReports(unittest.TestCase):
@@ -182,6 +238,38 @@ class TestPipelineReports(NestedCase):
         self.assertEqual(metrics["mark_cnn_box_train_oof"]["n_boxes"], 5 * len(self.tr))
         self.assertEqual(metrics["mark_cnn_box_observed_test"]["n_boxes"], 5 * len(self.te))
         self.assertIn("mark_cnn_box_accuracy_observed_test", metrics)
+
+
+class TestLimitsInThePipeline(NestedCase):
+    def test_three_places_in_metrics_and_console_but_not_observed_test(self):
+        def tagged(report):          # run giả cho hai dòng cùng chữ: đánh dấu báo cáo gộp để biết dòng in lấy từ đâu
+            found = decision.limits_status(report)
+            tag = " [gộp]" if "selective_risk_cp_upper_note" in report else ""
+            return dict(found, text=found["text"] + tag)
+
+        with mock.patch.object(main, "limits_status", tagged):
+            self.run_main()
+        (nested,) = self.nested
+        metrics = self.read_json("metrics.json")
+        with mock.patch.dict(decision.CFG["decision"], self.cfg["decision"]):
+            final = metrics["final_selection_used_for_selection_not_an_estimate"]
+            folds = metrics["nested_outer_folds"]
+            outer = metrics["nested_outer_estimate"]
+            self.assertEqual(final["limits"], decision.limits_status(final["report"]))
+            self.assertEqual([f["limits"] for f in folds],
+                             [decision.limits_status(f["inner_oof"]) for f in nested["folds"]])
+            self.assertEqual(outer["limits"], tagged(outer["report"]))
+        for fold in folds:
+            self.assertEqual(fold["limits"]["met"], fold["target_met_oof"])
+        text = json.dumps(metrics, ensure_ascii=False)
+        self.assertEqual(text.count('"limits"'), 2 + len(folds))              # không có ở Observed Test
+        missing = sum(not f["limits"]["met"] for f in folds)
+        self.assertIn(f"[D-18] lựa chọn cuối ({decision.SELECTION_ONLY}): {final['limits']['text']}\n", self.printed)
+        self.assertIn(f"[D-18] ước lượng gộp fold ngoài: {outer['limits']['text']}\n", self.printed)
+        self.assertNotIn("[gộp]", final["limits"]["text"])
+        self.assertIn(f"[D-18] số fold ngoài chọn cấu hình trượt giới hạn: {missing}/{len(folds)}", self.printed)
+        self.assertEqual(self.printed.count("[D-18]"), 3)
+        self.assertTrue(os.path.exists(os.path.join(self.run_dir, "thresholds.json")))
 
 
 class TestEstimandDefaults(unittest.TestCase):
