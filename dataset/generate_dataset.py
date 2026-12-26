@@ -1140,5 +1140,6 @@ def _cli():
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
-        stream.reconfigure(encoding="utf-8", errors=stream.errors)
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     _cli()

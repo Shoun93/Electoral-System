@@ -24,7 +24,31 @@ def run(*args):
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
+# Luồng không có (pythonw, descriptor đóng) hoặc không có reconfigure (IDLE). Gán trong tiến trình con: chạy được trên Windows.
+SCRIPT = """
+import runpy, sys
+sys.argv = [{path!r}, "--help"]
+sys.path.insert(0, {folder!r})
+runpy.run_path({path!r}, run_name="__main__")
+"""
+
+
 class TestConsoleEncoding(unittest.TestCase):
+    def test_scripts_start_without_a_console_stream(self):
+        scripts = {"predict.py": 0, os.path.join(DATASET, "generate_dataset.py"): 0,
+                   os.path.join(DATASET, "generate_valid.py"): 0, os.path.join("src", "privacy.py"): 1, "main.py": 1}
+        for script, expected in scripts.items():
+            path = os.path.join(MODULE, script)
+            code = CLOSED_MAIN if script == "main.py" else SCRIPT.format(path=path, folder=os.path.dirname(path))
+            for stream, value in (("stdout", "None"), ("stderr", "None"), ("stdout", "io.StringIO()")):
+                with self.subTest(os.path.basename(script), stream=stream, value=value):
+                    got, _, err = run("-c", f"import io, sys\nsys.{stream} = {value}\n{code}")
+                    self.assertEqual(got, expected, err)
+                    self.assertNotIn("AttributeError", err)
+                    if script == "main.py" and stream == "stdout":
+                        self.assertIn("PolicyNotApprovedError", err)
+
+
     def test_help_of_the_scripts(self):
         for script, text in (("predict.py", "file ảnh hoặc thư mục"),
                              (os.path.join(DATASET, "generate_dataset.py"), "ảnh thẻ cử tri"),

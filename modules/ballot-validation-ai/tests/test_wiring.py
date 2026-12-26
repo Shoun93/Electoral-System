@@ -484,6 +484,22 @@ class TestPredictOutputs(PredictCase):
             predict._create_private(self.csv, b"x")
         unlink.assert_called_once_with(self.csv)
 
+    def test_t_ls_07_close_error_after_a_good_write_is_reported(self):
+        stream = mock.Mock()                                         # đĩa đầy chỉ lộ ra khi đóng file
+        stream.close.side_effect = OSError("close")
+        with mock.patch.object(predict, "open", return_value=stream, create=True), \
+                mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(OSError, "close"):
+            predict._create_private(self.csv, b"x")
+        unlink.assert_called_once_with(self.csv)
+
+    def test_t_ls_07_name_created_after_the_check_is_not_overwritten(self):
+        with open(self.csv, "wb") as f:
+            f.write(b"old")
+        with mock.patch.object(os.path, "lexists", return_value=False), self.assertRaises(FileExistsError):
+            predict._create_private(self.csv, b"new")
+        with open(self.csv, "rb") as f:
+            self.assertEqual(f.read(), b"old")
+
     @needs_symlinks
     def test_t_ls_07_dangling_symlink_refused_even_if_open_follows_it(self):
         link, outside = os.path.join(self.dir, "link.csv"), os.path.join(self.dir, "outside")
