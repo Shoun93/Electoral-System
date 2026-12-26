@@ -258,7 +258,10 @@ class TestRunContract(unittest.TestCase):
         self.assertIn("mark_size", gd.FORBIDDEN_FEATURES)
 
     def test_font_dir_uses_exactly_its_two_files(self):
-        dejavu = os.path.dirname(gd.get_font(20).path)
+        font = gd.get_font(20).path
+        if os.name == "nt" and not os.path.basename(font).startswith("DejaVu"):
+            self.skipTest("máy Windows không có font DejaVu")
+        dejavu = os.path.dirname(font)
         with tempfile.TemporaryDirectory() as fonts, tempfile.TemporaryDirectory() as out:
             shutil.copy(os.path.join(dejavu, "DejaVuSerif.ttf"), fonts)
             with self.assertRaises(FileNotFoundError):

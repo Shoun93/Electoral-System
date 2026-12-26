@@ -415,7 +415,9 @@ class TestExport(FakeRunCase):
                 refused()
 
     def test_run_without_batch_file_is_not_exported(self):
-        os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        os.chmod(path, 0o600)                       # artifact đã khóa: Windows không xóa được file chỉ đọc
+        os.unlink(path)
         self.assert_not_exported()
 
     def test_batch_with_a_file_map_is_not_exported(self):

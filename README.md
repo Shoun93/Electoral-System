@@ -67,7 +67,7 @@ Làm theo đúng thứ tự. Mỗi bước có lệnh kiểm tra để xác nh�
 | Docker | Chạy Fabric test-network, build image | Không chạy được trên Google Colab |
 | GPU (tùy chọn) | Huấn luyện CNN nhanh hơn | Trên CPU, CNN toàn ảnh mất khoảng 20 phút |
 
-**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; unit test có job CI `windows-tests`, chưa có kết quả.
+**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; kết quả unit test xem ở job CI `windows-tests`. Lỗi đã biết trên Windows: [release notes](docs/release/RELEASE_NOTES.md) mục 10.
 
 ### Bước 1 — Lấy mã
 
@@ -115,7 +115,7 @@ cd modules/ballot-validation-ai
 python -m unittest discover -s tests -v
 ```
 
-Kiểm tra: dòng cuối là `OK`. Trên Windows, đặt `PYTHONUTF8=1` trước khi chạy; kết quả trên Windows chưa được kiểm chứng.
+Kiểm tra: dòng cuối là `OK`. Trên Windows, đặt `PYTHONUTF8=1` trước khi chạy; trên Windows dòng cuối có thể kèm số test bị bỏ qua.
 
 ### Bước 5 — Pipeline AI (đang khóa)
 
