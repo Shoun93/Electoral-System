@@ -1,5 +1,5 @@
 """WP-J: StrayNet chạy trên cùng DEVICE với các mạng khác. Không phép thử nào huấn luyện: Adam là hàm giả và không
-có bước cập nhật trọng số. Ba phép thử CUDA nằm ở cuda_straynet.py.
+có bước cập nhật trọng số. Ba phép thử CUDA nằm ở cuda_gate.py.
 """
 import inspect
 import io
