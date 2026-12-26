@@ -1,6 +1,6 @@
 # Release notes, Phase 1, Deliverable A (BẢN NHÁP)
 
-- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-26 cho `main` `2c17b3a` (sau pull request #72 đến #81). Các gói WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78) và WP-G (#79) đã merge; **PM chưa nghiệm thu**. PM đã ký rủi ro (WP-07, mục 9; #80). Bản ứng viên RC1 đã được gắn tag, **not release-ready** (mục 1). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
+- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-27 cho `main` `524a47c` (sau pull request #72 đến #89). Các gói WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78), WP-G (#79), WP-I (#82), WP-H (#83), WP-J (#84), WP-K (#85) và WP-L (#87) đã merge; **PM chưa nghiệm thu**. PM đã ký rủi ro (WP-07, mục 9; #80). Bản ứng viên RC1 đã được gắn tag, **not release-ready** (mục 1). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
 - **Không sẵn sàng phát hành.** PM quyết định ngày 2026-12-24 08:30: không công bố hoặc phát hành Phase 1 như một bản sẵn sàng phát hành khi các cổng P0/P1 và pháp lý/bảo mật bắt buộc còn mở. Một bản chụp phục vụ nghiên cứu chỉ có thể được xem xét nếu ghi rõ là chưa sẵn sàng phát hành. Nguồn: Sổ quyết định, cập nhật thứ mười bảy.
 - **Nhãn của mọi kết quả:** "đánh giá kỹ thuật trên dữ liệu giả lập".
 - [LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.
@@ -48,11 +48,13 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 - T-CI-01 dựa trên lượt CI đó, PM chấp nhận, vì tag không tự khởi chạy workflow.
 - Bó bằng chứng giữ nội bộ, SHA-256 `57b5c719c65808af0676b176b3e4569cb3f7a863bfdc057d93e63b2844ab3552`.
 - Tag không nghiệm thu gói việc nào và không đóng phát hiện nào.
-- `main` đã đi tiếp sau commit được gắn tag (#81, chỉ đổi `README.md`). Bản release notes này mới hơn tag.
+- `main` đã đi tiếp sau commit được gắn tag: đến `524a47c` là các pull request #81 đến #89, trong đó có thay đổi mã (WP-H, WP-J, WP-K, WP-L; mục 1). Mã của bản ứng viên là mã ở commit được gắn tag, không phải `main`. Bản release notes này mới hơn tag.
 
 **Không có trong bản này:** bỏ phiếu trực tuyến, đăng ký và xác thực cử tri (R01, R02), PBFT/SmartBFT, backend, giao diện web, MLOps đầy đủ. File `KND – Hệ thống Bầu cử Điện tử.html` ở gốc kho là bản thiết kế giao diện cũ, có màn hình bỏ phiếu trực tuyến; nó nằm ngoài phạm vi (Q-09, C-003).
 
-**`modules/election-server` đã bị xóa khỏi `main` (#57).** Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bất kỳ cuộc bầu cử nào.
+**`modules/election-server` đã bị xóa khỏi `main` (#57).** Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bất kỳ cuộc bầu cử nào. Pull request #86 và #88 đã đưa module này trở lại `main`; #89 xóa lại ngày 2026-12-27 theo quyết định của PM (BD-01), nên câu trên lại đúng.
+
+**Review trên `main`:** theo chủ kho, từ ngày 2026-12-27 việc merge vào `main` cần một review duyệt (BD-02). Đây là cài đặt trên GitHub, không kiểm được từ nội dung kho.
 
 **Deliverable B: NOT STARTED** (B-Defer). C-001 và C-002 còn mở: chưa có ứng dụng demo Flask và chưa có tài liệu BA gốc của phần này. Ngày 2026-12-24 PM xác nhận: Deliverable B nằm ngoài phạm vi nghiệm thu Phase 1 hiện tại cho đến khi tài liệu BA gốc được cung cấp và PM cho phép mở lại. Đây là hoãn, không phải đóng. Nguồn: Sổ quyết định, PD-01.
 
@@ -79,7 +81,7 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | Gia cố: ảnh (#65), kho và file xuất (#66), quyết định và fold (#67), lưu trữ (#68), chaincode (#69), bộ sinh valid và ngữ cảnh build (#70) | Có | Có | Unit, mô hình giả hoặc stub giả | Không |
 | WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78) | Xem #72 đến #78 | Xem #72 đến #78 | Unit, stub hoặc mô hình giả, dữ liệu giả lập (bảng ở mục 1). PM chưa nghiệm thu | Không |
 
-Các gói I03, DOC-1, A04, A05, WP-06A, B02, các gói từ #53 đến #70, WP-B đến WP-F, WP-H, WP-K và WP-L chưa được PM nghiệm thu. PM chấp nhận việc merge #49 đến #51 (2026-12-24 10:34); việc đó không đóng phát hiện nào.
+Các gói I03, DOC-1, A04, A05, WP-06A, B02, các gói từ #53 đến #70, WP-B đến WP-F, WP-H, WP-J, WP-K và WP-L chưa được PM nghiệm thu. PM chấp nhận việc merge #49 đến #51 (2026-12-24 10:34); việc đó không đóng phát hiện nào.
 
 ## 2. Tiêu chí nghiệm thu và chỉ mục bằng chứng
 

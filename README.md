@@ -67,6 +67,8 @@ Làm theo đúng thứ tự. Mỗi bước có lệnh kiểm tra để xác nh�
 | Docker | Chạy Fabric test-network, build image | Không chạy được trên Google Colab |
 | GPU (tùy chọn) | Huấn luyện CNN nhanh hơn | Trên CPU, CNN toàn ảnh mất khoảng 20 phút |
 
+**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): **NOT RUN**.
+
 ### Bước 1 — Lấy mã
 
 ```bash
@@ -104,7 +106,7 @@ python dataset/generate_dataset.py --out modules/ballot-validation-ai
 
 Sinh 2500 ảnh (500 mỗi nhãn), seed 42, ghi vào `modules/ballot-validation-ai/data/`. Để thử nhanh, thêm `--samples-per-class 40` (200 ảnh). Bộ sinh không ghi đè: nếu một thư mục con của `data/` đã có nội dung thì nó từ chối, hãy chuyển dữ liệu cũ đi hoặc dùng `--out` khác. Muốn ảnh giống từng điểm ảnh phải cùng font, seed, Pillow và numpy (ghi trong `data/metadata/rules.json`); `--font-dir DIR` buộc dùng đúng `DejaVuSerif.ttf` và `DejaVuSerif-Bold.ttf` trong `DIR`.
 
-Kiểm tra: dòng cuối in `VALIDATION: PASS`.
+Kiểm tra: dòng áp chót in `VALIDATION: PASS`, dòng cuối bắt đầu bằng `Xong:`.
 
 ### Bước 4 — Chạy đơn vị kiểm thử
 
@@ -339,9 +341,12 @@ Tóm tắt thiết kế:
 cd modules/ballot-validation-ai && python main.py && cd -     # hiện dừng ở khóa phê duyệt (bước 5)
 
 # Mạng 2 tổ chức rồi thêm Org3
-curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh
-bash install-fabric.sh docker samples binary
-cd fabric-samples/test-network
+cd "$HOME"
+curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
+bash install-fabric.sh --fabric-version 3.1.5 docker samples binary
+# fabric-samples không có tag v3.x, nên lấy đúng commit đã đối chiếu
+git -C "$HOME/fabric-samples" checkout 5789681b4f4d24e58fa40f19a69f5496892374b6
+cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
 
