@@ -205,8 +205,9 @@ node faults.js --case org2-only --out "$HOME/ballot-bench"
 | `org1-read` | `VerifyBallot` của Org1 bị từ chối, của Org3 trả `true` | Là kiểm tra MSP/role **trong chaincode**; không kiểm `memberOnlyRead` của collection |
 
 Mỗi case ghi `observed` và `verdict`. Trước khi gây lỗi, một lần ghi đối chứng phải thành công; nếu không, hoặc kết quả
-không rõ, verdict là `INCONCLUSIVE`. Với hai case dừng peer, PASS chỉ khi lỗi gắn với tổ chức đã dừng (không tìm được
-peer, endorsement của tổ chức đó lỗi, hoặc private data không phát tán được); case này không kiểm chính sách endorsement. Không có `--stop-container`, client in lệnh `docker stop/start` và chờ Enter. Nếu ngắt client khi một peer đang dừng, tự chạy `docker start` cho peer đó.
+không rõ, verdict là `INCONCLUSIVE`. Với hai case dừng peer, PASS chỉ khi giao dịch bị đánh dấu `ENDORSEMENT_POLICY_FAILURE` ở bước commit, hoặc endorsement lỗi
+gắn với tổ chức đã dừng (không tìm được peer, endorsement của tổ chức đó lỗi, hoặc private data không phát tán được).
+PASS ở hai case này không phải phép kiểm riêng cho chính sách endorsement. Không có `--stop-container`, client in lệnh `docker stop/start` và chờ Enter. Nếu ngắt client khi một peer đang dừng, tự chạy `docker start` cho peer đó.
 
 **`org1-read` không chứng minh Org1 không đọc được collection `BallotPrivate`**; bằng chứng cần có là peer Org1 chỉ giữ
 hash. Cách kiểm (NOT RUN): dựng mạng mới khác với mạng đo, thêm `-s couchdb` vào cả `network.sh up` và `addOrg3.sh up`,

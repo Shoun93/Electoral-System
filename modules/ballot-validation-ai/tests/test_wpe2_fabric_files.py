@@ -158,6 +158,16 @@ class TestDeployScriptWithFakes(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("another image or package ID", result.stderr)
 
+    def test_committed_definition_with_different_parameters_stops_the_script(self):
+        with open(os.path.join(self.root, "bin/peer"), "w") as f:
+            f.write(FAKE_PEER.replace(
+                "uncommitted sequence ($seq) for namespace ballot with unchanged content",
+                "the current committed sequence ($seq) for namespace ballot with different parameters"
+            ).replace("[[ -e $f ]]", "true"))
+        result = self.deploy()
+        self.assertEqual((result.returncode, self.count("chaincode commit ")), (1, 0))
+        self.assertIn("with different parameters", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
