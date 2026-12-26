@@ -57,6 +57,13 @@ func TestProposeAndApprove(t *testing.T) {
 		if err != nil || done.Status != ProposalApproved || done.Approver != approver || !reflect.DeepEqual(e, tc.want) {
 			t.Fatalf("%s Approve: %+v, %+v, %v", tc.kind, done, e, err)
 		}
+		// ReleasedRefs của đề xuất không được tin: Approve tính lại.
+		forged := p
+		forged.ReleasedRefs = []string{r3}
+		fp, fe, err := Approve(forged, p.PayloadHash, approver, st, rules)
+		if err != nil || !reflect.DeepEqual(fe, tc.want) || !reflect.DeepEqual(fp.ReleasedRefs, tc.want.ReleasedRefs) {
+			t.Fatalf("%s ReleasedRefs giả: %+v, %v", tc.kind, fe, err)
+		}
 		// Một đề xuất chỉ được quyết định một lần.
 		no, err := Reject(p)
 		if err != nil || no.Status != ProposalRejected || no.Approver != (Actor{}) {
@@ -206,6 +213,7 @@ func TestTwoPeople(t *testing.T) {
 		{"thiếu mã băm người đề xuất", func(a, _ *Actor, _ *State, _ *Rules) { a.IdentityHash = "" }},
 		{"thiếu mã băm người duyệt", func(_, b *Actor, _ *State, _ *Rules) { b.IdentityHash = "" }},
 		{"người duyệt là người ghi tập", func(_, b *Actor, s *State, _ *Rules) { b.IdentityHash = s.Set.RecorderHash }},
+		{"tập không có recorderHash", func(_, _ *Actor, s *State, _ *Rules) { s.Set.RecorderHash = "" }},
 		{"CA chưa bảo đảm personId", func(_, _ *Actor, _ *State, u *Rules) { u.CAUniquePersonID = false }},
 	} {
 		req, st := fixture(Close)
@@ -256,7 +264,9 @@ func TestErrorsDoNotRepeatInput(t *testing.T) {
 			_, _, err3 := Approve(Proposal{Request: req, Status: ProposalProposed, Proposer: proposer}, mark, approver, st, rules)
 			_, _, err4 := Approve(Proposal{Request: req, Status: mark, Proposer: bad}, mark, bad, st, rules)
 			_, err5 := Reject(Proposal{Request: req, Status: mark})
-			for _, err := range []error{err1, err2, err3, err4, err5} {
+			// Mã băm đúng để tới được lỗi personId.
+			_, err6 := Propose(req, Actor{h("a"), mark}, st, rules)
+			for _, err := range []error{err1, err2, err3, err4, err5, err6} {
 				if err != nil && strings.Contains(err.Error(), mark) {
 					t.Errorf("lỗi lặp lại dữ liệu: %v", err)
 				}

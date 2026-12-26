@@ -15,7 +15,7 @@ Gói `modules/blockchain-ledger/chaincode/ballot/b03prep` chỉ dùng thư việ
 ## 2. Chưa nối vào đâu, và phần người nối phải làm
 
 - Không có hàm chaincode, khóa, sự kiện hay quyền mới. Gói không kiểm MSP và role.
-- Người gọi phải đọc mọi khóa mà điều kiện phụ thuộc, kể cả khóa không tồn tại; khóa không đưa vào được hiểu là không có. Người gọi phải ghi đề xuất một lần, dựng bản ghi tập (kể cả Merkle root của tập mới), ghi và xóa `refowner`.
+- Người gọi phải đọc mọi khóa mà điều kiện phụ thuộc, kể cả khóa không tồn tại; khóa không đưa vào được hiểu là không có. Người gọi phải ghi đề xuất một lần, dựng bản ghi tập (kể cả Merkle root của tập mới), ghi và xóa `refowner`. Đề xuất đưa vào `Approve` phải được đọc từ sổ cái theo ID của nó, không bao giờ lấy từ client, vì `payloadHash` không gồm người đề xuất.
 - `StrayBatches` cần MỌI bản ghi lô liên quan. Chaincode hiện không liệt kê được lô của một tập. Muốn sửa trên sổ cái cần một danh sách lô của tập: một khóa public mới do `CommitBatch` ghi, hoặc đọc theo dải khóa (quy tắc hiện hành cấm). Cả hai cần PM duyệt (D-14). Hàm không kiểm `count`, `root` hay ref chưa vào lô nào.
 - CLOSE theo bảng điều kiện chỉ đòi mọi ref có `refbatch`, chưa gọi `StrayBatches`.
 - Bản ghi tập chưa lưu `personId` của người ghi tập, nên người phê duyệt chỉ được so với người ghi tập bằng mã băm định danh. Ghi tập bằng một chứng thư rồi phê duyệt bằng chứng thư khác của cùng người thì gói không phát hiện.
@@ -31,7 +31,7 @@ Gói `modules/blockchain-ledger/chaincode/ballot/b03prep` chỉ dùng thư việ
 | D-13.4 | Vai trò được ghi neo mô hình (`model_registrar`) ứng với MSP và thuộc tính chứng thư nào? | Không xử lý |
 | D-14 | Có chấp nhận khóa public mới (hay đọc theo dải) để sửa Q3.22 trên sổ cái không? | Chỉ có hàm kiểm |
 
-Giới hạn số ref của một tập (`Rules.MaxSetRefs`) cũng không có mặc định.
+Giới hạn số ref của một tập (`Rules.MaxSetRefs`) cũng không có mặc định. Dạng ID đề xuất không còn mở: biên bản quyết định đã chốt `prop_` + 32 hex chữ thường ngẫu nhiên (câu 3.16).
 
 ## 4. Lời gọi thất bại mà sổ cái không ghi (B-025, PD-13 = b)
 

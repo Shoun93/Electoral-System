@@ -84,7 +84,7 @@ type Proposal struct {
 	Status       string   `json:"status"`
 }
 
-// Rules: giá trị còn mở, không có mặc định; giá trị zero của mỗi trường đều dẫn tới từ chối.
+// Rules: giá trị còn mở, không có mặc định; giá trị zero của một trường làm thao tác cần trường đó bị từ chối.
 type Rules struct {
 	ReasonCodes []string // danh sách mã lý do do PM duyệt (D-13.2)
 	// CAUniquePersonID: CA cấp và bảo đảm personId duy nhất cho mỗi người (D-13.1). False thì không phê duyệt.
@@ -226,6 +226,7 @@ func Propose(req Request, proposer Actor, st State, rules Rules) (Proposal, erro
 }
 
 // Approve kiểm lại mọi điều kiện trên trạng thái HIỆN TẠI. hash là giá trị người phê duyệt đã xem.
+// p PHẢI là bản ghi đọc từ ledger theo ID, không bao giờ lấy từ client: payloadHash không gồm người đề xuất.
 func Approve(p Proposal, hash string, approver Actor, st State, rules Rules) (Proposal, Effect, error) {
 	fail := func(err error) (Proposal, Effect, error) { return Proposal{}, Effect{}, err }
 	if p.Status != ProposalProposed {
@@ -247,8 +248,8 @@ func Approve(p Proposal, hash string, approver Actor, st State, rules Rules) (Pr
 		return fail(err)
 	}
 	// Bản ghi tập chưa có personId của người ghi tập, nên chỉ so được mã băm định danh.
-	if st.Set != nil && approver.IdentityHash == st.Set.RecorderHash {
-		return fail(errors.New("người phê duyệt phải khác người ghi tập"))
+	if st.Set != nil && (st.Set.RecorderHash == "" || approver.IdentityHash == st.Set.RecorderHash) {
+		return fail(errors.New("người phê duyệt phải khác người ghi tập, và tập phải có recorderHash"))
 	}
 	now, err := payloadHash(p.Request, st.Set)
 	if err != nil {
