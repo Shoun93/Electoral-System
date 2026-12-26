@@ -43,6 +43,7 @@ import json
 import math
 import os
 import random
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -1138,4 +1139,6 @@ def _cli():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        stream.reconfigure(encoding="utf-8", errors=stream.errors)
     _cli()

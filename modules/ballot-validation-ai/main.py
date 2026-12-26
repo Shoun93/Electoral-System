@@ -420,4 +420,6 @@ def _run(run_id, run_dir, results_dir):
           f"Nhãn kết quả: {privacy.EVALUATION_LABEL}.")
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        stream.reconfigure(encoding="utf-8", errors=stream.errors)
     main()

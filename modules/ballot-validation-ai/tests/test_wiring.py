@@ -421,8 +421,7 @@ class TestPredictOutputs(PredictCase):
         with open(first, "wb") as f:
             f.write(b"old")
         taken = ["aa"]
-        # Lỗi đã biết W-2: trên Windows, mở mode "x" đi xuyên qua symlink trỏ vào chỗ chưa có file.
-        if SYMLINKS and os.name != "nt":
+        if SYMLINKS:
             os.symlink(outside, os.path.join(self.annotated, "bb.png"))
             taken.append("bb")
         for name in taken:                                           # tên ngẫu nhiên trùng file có sẵn
@@ -460,11 +459,44 @@ class TestPredictOutputs(PredictCase):
             with open(path) as f:
                 self.assertEqual(f.read(), "giữ nguyên")
 
-    @unittest.skipIf(os.name == "nt", "lỗi đã biết W-1: predict._create_private xóa file dở khi còn mở, Windows từ chối")
     def test_t_ls_07_failed_write_leaves_no_partial_file(self):
-        with self.assertRaises(TypeError):
+        opened, closed, real_open, real_unlink = [], [], open, os.unlink
+
+        def spy_open(*args, **kwargs):
+            opened.append(real_open(*args, **kwargs))
+            return opened[-1]
+
+        def spy_unlink(path):
+            closed.append(opened[-1].closed)                         # Windows không xóa được file còn mở
+            real_unlink(path)
+
+        with mock.patch.object(predict, "open", spy_open, create=True), mock.patch.object(os, "unlink", spy_unlink), \
+                self.assertRaises(TypeError):
             predict._create_private(self.csv, None)                  # lỗi khi ghi, sau khi file đã được tạo
+        self.assertEqual(closed, [True])
         self.assertFalse(os.path.exists(self.csv))
+
+    def test_t_ls_07_write_error_is_not_replaced_by_close_error(self):
+        stream = mock.Mock()
+        stream.write.side_effect, stream.close.side_effect = ValueError("write"), OSError("close")
+        with mock.patch.object(predict, "open", return_value=stream, create=True), \
+                mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(ValueError, "write"):
+            predict._create_private(self.csv, b"x")
+        unlink.assert_called_once_with(self.csv)
+
+    @needs_symlinks
+    def test_t_ls_07_dangling_symlink_refused_even_if_open_follows_it(self):
+        link, outside = os.path.join(self.dir, "link.csv"), os.path.join(self.dir, "outside")
+        os.symlink(outside, link)
+        real_open = open
+
+        def follow(path, *args, **kwargs):                           # như mode "x" trên Windows
+            return real_open(os.path.realpath(path), *args, **kwargs)
+
+        with mock.patch.object(predict, "open", follow, create=True), self.assertRaises(FileExistsError):
+            predict._create_private(link, b"x")
+        self.assertFalse(os.path.exists(outside))
+        self.assertTrue(os.path.islink(link))
 
     def test_failed_png_encoding_stops_and_leaves_no_file(self):
         with mock.patch.object(predict.cv2, "imencode", return_value=(False, np.empty(0, np.uint8))), \

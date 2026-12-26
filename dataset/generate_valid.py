@@ -102,6 +102,8 @@ def generate_valid(out_root=gd.DEFAULT_OUT, n=N_DEFAULT, seed=VALID_SEED):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        stream.reconfigure(encoding="utf-8", errors=stream.errors)
     p = argparse.ArgumentParser(description="Sinh phiếu hợp lệ giả lập (nhãn valid).")
     p.add_argument("--n", type=int, default=N_DEFAULT)
     p.add_argument("--seed", type=int, default=VALID_SEED)

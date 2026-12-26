@@ -67,7 +67,7 @@ Làm theo đúng thứ tự. Mỗi bước có lệnh kiểm tra để xác nh�
 | Docker | Chạy Fabric test-network, build image | Không chạy được trên Google Colab |
 | GPU (tùy chọn) | Huấn luyện CNN nhanh hơn | Trên CPU, CNN toàn ảnh mất khoảng 20 phút |
 
-**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; kết quả unit test xem ở job CI `windows-tests`. Lỗi đã biết trên Windows: [release notes](docs/release/RELEASE_NOTES.md) mục 10. Nếu chạy trực tiếp trên Windows, đặt `PYTHONUTF8=1` trước mọi lệnh Python, kể cả bước 3.
+**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; kết quả unit test xem ở job CI `windows-tests`. Giới hạn trên Windows: [release notes](docs/release/RELEASE_NOTES.md) mục 10. Khi chạy trực tiếp trên Windows, unit test và `tools/evidence/run_msr.py` cần `PYTHONUTF8=1`; `main.py`, `predict.py` và hai bộ sinh dữ liệu tự đặt output là UTF-8.
 
 ### Bước 1 — Lấy mã
 
