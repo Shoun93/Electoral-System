@@ -13,6 +13,8 @@ from feature_c45 import hybrid_features
 
 
 SELECTION_ONLY = "used for selection, not an estimate"
+# D-18 (2A): NFR-10 so với screening recall (máy phát hiện HOẶC chuyển duyệt). Automatic recall chỉ để báo, không có mục tiêu.
+NFR10_METRIC = "invalid_interception_rate"
 
 
 class PolicyNotApprovedError(RuntimeError):
@@ -101,6 +103,7 @@ def screening_report(y, pred, pending, invalid_labels=None, valid_label=VALID_ID
         "n": int(len(y)),
         "n_auto": n_auto,
         "n_pending": int(pending.sum()),
+        "n_wrong_auto": int(wrong_auto.sum()),
         "selective_risk_denominator": n_auto,
         "invalid_metrics_status": "BLOCKED_POLICY_NOT_APPROVED",
     }
@@ -130,6 +133,7 @@ def screening_report(y, pred, pending, invalid_labels=None, valid_label=VALID_ID
                 "invalid_referral_rate": round(float(referred_invalid.sum()) / n_invalid, 4),
                 "invalid_interception_rate": round(float(intercepted_invalid.sum()) / n_invalid, 4),
                 "invalid_denominator": n_invalid,
+                "n_intercepted": int(intercepted_invalid.sum()),
                 "pending_counted_as_automatic_detection": False,
             })
     return result
@@ -168,36 +172,37 @@ def _require_oof_authorized():
         raise PolicyNotApprovedError("The nested_oof_selection_implemented flag is not opened; training and OOF are blocked")
 
 
+def _violations(report):
+    """(NFR-10, coverage, selective risk) có trượt mục tiêu không. So trên tỉ số chưa làm tròn, tính lại từ số đếm:
+    số trong báo cáo làm tròn 4 chữ số, nên 0.97996 đọc thành 0.98 và 0.02004 thành 0.02. Thiếu số đếm là trượt."""
+    def ratio(count, total):
+        return report[count] / report[total] if report.get(count) is not None and report.get(total) else None
+
+    d = CFG["decision"]
+    recall = ratio("n_intercepted", "invalid_denominator")
+    coverage, risk = ratio("n_auto", "n"), ratio("n_wrong_auto", "selective_risk_denominator")
+    return (recall is None or recall < d["nfr10_target"],
+            coverage is None or coverage < d["coverage_min"],
+            risk is None or risk > d["selective_risk_max"])
+
+
 def feasible(report):
     """Acceptance decision is unavailable until PM policy is approved."""
-    if not _approved_acceptance_policy():
-        return False
-    d = CFG["decision"]
-    recall = report.get("automatic_invalid_recall")
-    return (
-        recall is not None
-        and recall >= d["nfr10_target"]
-        and report.get("coverage") is not None
-        and report["coverage"] >= d["coverage_min"]
-        and report.get("selective_risk") is not None
-        and report["selective_risk"] <= d["selective_risk_max"]
-    )
+    return _approved_acceptance_policy() and not any(_violations(report))
 
 
 def rank(report):
-    """Do not rank configurations while policy or OOF authorization is unresolved."""
+    """Do not rank configurations while policy or OOF authorization is unresolved.
+
+    Feasible (D-18, 3A): highest coverage, then lower selective risk, then higher screening recall.
+    Not feasible: fewer violations, screening recall, coverage (the PM has not decided on this case).
+    """
     _require_oof_authorized()
     if feasible(report):
-        return (2, report["automatic_invalid_recall"], -report["selective_risk"], report["coverage"])
-    d = CFG["decision"]
-    recall = report.get("automatic_invalid_recall")
-    violations = (
-        recall is None or recall < d["nfr10_target"],
-        report.get("coverage") is None or report["coverage"] < d["coverage_min"],
-        report.get("selective_risk") is None or report["selective_risk"] > d["selective_risk_max"],
-    )
-    return (0, -sum(violations), recall if recall is not None else -1.0,
-            report.get("coverage") if report.get("coverage") is not None else -1.0)
+        return (2, report["coverage"], -report["selective_risk"], report[NFR10_METRIC])
+    recall, coverage = report.get(NFR10_METRIC), report.get("coverage")
+    return (0, -sum(_violations(report)), recall if recall is not None else -1.0,
+            coverage if coverage is not None else -1.0)
 
 
 def select_tau(y, pred, conf_cnn, conf_c45, leaf_n=None, leaf_min_n=0, step=None, extra=None):

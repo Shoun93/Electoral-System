@@ -48,12 +48,32 @@ lượt đã dùng để chọn, không phải ước lượng (`oof_predictions
 - Invalid Referral Rate: phần INVALID được chuyển PENDING_REVIEW.
 - Invalid Interception Rate: gồm tự động phát hiện và chuyển xác minh; không được
   gọi là automatic recall.
-- Danh sách nhãn INVALID phải được cấu hình sau khi PM phê duyệt. Không suy diễn
-  blank là INVALID hoặc PENDING_REVIEW.
-- Coverage 0.80 và 0.34 chưa được phê duyệt. Vai trò nghiệm thu của mục tiêu NFR-10
-  0.98 cần PM xác nhận. Selective Risk tối đa 0.02 là mục tiêu đã ghi nhận.
+- INVALID ở đây là **tập sàng lọc kỹ thuật** để tính chỉ số, không phải phân loại pháp lý: `business_status` vẫn
+  `PENDING_REVIEW`, `legal_label` vẫn `LEGAL_UNRESOLVED`. Không suy diễn blank là INVALID hoặc PENDING_REVIEW.
+
+Chính sách kỹ thuật D-18, **PM quyết định ngày 2026-12-26 cho dữ liệu giả lập; không phải kết luận pháp lý, không phải
+nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_risk_max: 0.02`**; `invalid_labels`, `nfr10_target`, `coverage_min` là null và các cờ đóng (người có thẩm quyền điền trên nhánh chạy).
+
+| Mục | Giá trị |
+|---|---|
+| Tập INVALID (`invalid_labels`) | `erased`, `wrong_mark`, `multi_mark` (chỉ số 2, 3, 4). `blank` báo riêng |
+| NFR-10 (`nfr10_target`) | Invalid Interception Rate (screening recall) ≥ 0.98. Automatic Invalid Recall luôn báo bên cạnh, không có mục tiêu |
+| `coverage_min` | 0.72 (PM chọn; không có nguồn nào khác) |
+| `selective_risk_max` | 0.02, trên giá trị điểm |
+| Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
+| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này). Khi không cấu hình nào trượt ít hơn hai giới hạn, thứ tự này có thể chọn "chuyển duyệt mọi phiếu" (coverage 0), nên PM phải quyết định trước một lượt chạy |
+| Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
+| CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
+
+- Coverage 0.80 và 0.34 vẫn **không** được phê duyệt.
+- Ba ràng buộc được so trên tỉ số chưa làm tròn (tính lại từ số đếm trong báo cáo); số ghi ra vẫn làm tròn 4 chữ số.
+- Lệnh mặc định `python src/ablation.py <run>/ablation_outer_oof.npz <thư_mục>` cho đúng estimand trên. Báo cáo còn có
+  accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.
+- `metrics.json` có thêm: `blank_outer_oof`, `blank_final_selection_oof` (dùng để chọn), `blank_observed_test`,
+  `invalid_to_valid_outer_oof` (cận Clopper–Pearson giả định các dòng độc lập), `mark_cnn_box_train_oof`,
+  `mark_cnn_box_observed_test`.
 - Mọi mẫu số bằng 0 phải được báo cáo là undefined, không thay bằng 1 hoặc 0.
-- CI theo group chưa được chốt đầy đủ; không tự tạo khoảng tin cậy khi chưa có
+- Ngoài estimand ở bảng trên, CI theo group chưa được chốt; không tự tạo khoảng tin cậy khi chưa có
   phê duyệt phương pháp.
 
 ## 3. Unit tests
@@ -72,9 +92,10 @@ và khi đẩy vào `main`.
 
 Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy khi đồng thời:
 
-1. PM phê duyệt định nghĩa INVALID, bao gồm cách xử lý BLANK.
-2. PM phê duyệt rõ các ngưỡng nghiệm thu; không tự dùng Coverage 0.80/0.34.
-3. PM cấp phê duyệt riêng cho OOF.
+1. Chính sách D-18 (mục 2) được người có thẩm quyền điền vào `configs/config.yaml` và mở cờ
+   `acceptance_policy_approved`. Chính sách đã được PM quyết định; file cấu hình mới có `selective_risk_max: 0.02`, ba mục còn lại là null.
+2. Không dùng Coverage 0.80/0.34.
+3. PM cấp văn bản cho phép huấn luyện và OOF (chưa cấp).
 4. Nested group-aware OOF selection được triển khai và kiểm tra, và người có thẩm quyền mở cờ
    `nested_oof_selection_implemented`. `main.py` đã gọi `nested_group_oof` rồi `select_final`; mới kiểm bằng hàm giả và
    mảng tổng hợp, **chưa chạy trên dữ liệu của dự án**. Ba cờ đều `false`, nên `main()` dừng ngay đầu,
@@ -89,9 +110,9 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 
 ### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
 
-1. PM quyết định: tập nhãn INVALID (gồm BLANK), mục tiêu NFR10, Coverage tối thiểu, giới hạn rủi ro, estimand của
-   `ablation.py`, quy tắc 5 lớp cho CNN dấu; và cấp văn bản cho phép huấn luyện/OOF. Người có thẩm quyền điền chính sách
-   và mở ba cờ trong `configs/config.yaml`.
+1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
+   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0; quyết định của PM về thứ tự khi không cấu hình nào đạt (mục 2). Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
+   `configs/config.yaml` trên nhánh chạy.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
    (MarkCNN, StrayNet); 5 fold ngoài, mỗi fold huấn luyện lại hai CNN trên phần Train của fold; `select_final`; sau đó
