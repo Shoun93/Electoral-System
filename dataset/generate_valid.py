@@ -107,4 +107,4 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=VALID_SEED)
     p.add_argument("--out", default=gd.DEFAULT_OUT)
     a = p.parse_args()
-    generate_valid(a.out, a.n, a.seed)
+    generate_valid(a.out, a.n, a.seed)
