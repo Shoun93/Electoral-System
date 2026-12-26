@@ -124,7 +124,7 @@ class TestVerdictSeparation(TempDirCase):
                     mock.patch.object(predict, "load_models", lambda: (FakeC45(label), (None, None), TH)), \
                     mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
                     mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([0.0])), \
-                    mock.patch.object(sys, "argv", ["predict.py", self.img, "--csv", path]), \
+                    mock.patch.object(sys, "argv", ["predict.py", self.img, "--csv", path, "--synthetic-debug-console"]), \
                     contextlib.redirect_stdout(out):
                 predict.main()
                 with open(path, encoding="utf-8") as f:
@@ -154,7 +154,7 @@ class TestVerdictSeparation(TempDirCase):
         with mock.patch.object(predict, "load_models", lambda: (FakeC45("valid"), (None, None), TH)), \
                 mock.patch.object(predict, "predict_marks_ensemble", lambda *a: np.full((1, 5), 0.01)), \
                 mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([0.0])), \
-                mock.patch.object(sys, "argv", ["predict.py"]), \
+                mock.patch.object(sys, "argv", ["predict.py", "--synthetic-debug-console"]), \
                 mock.patch("builtins.input", side_effect=["missing.png", self.img, ""]), \
                 contextlib.redirect_stdout(out):
             predict.main()

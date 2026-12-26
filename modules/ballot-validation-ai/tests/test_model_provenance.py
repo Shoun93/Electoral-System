@@ -591,5 +591,14 @@ class TestHybridFeatures(unittest.TestCase):
                          feature_c45.FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"])
 
 
+class TestStrayWeightsOnCpu(unittest.TestCase):
+    def test_stray_weights_are_loaded_on_the_cpu(self):
+        state = predict.StrayNet().state_dict()
+        with mock.patch.object(predict, "DEVICE", "cuda"), \
+                mock.patch.object(torch, "load", return_value=[state]) as load:
+            predict._load_ensemble(predict.StrayNet, b"", "stray_cnn.pt")
+        self.assertEqual(load.call_args.kwargs["map_location"], "cpu")
+
+
 if __name__ == "__main__":
     unittest.main()
