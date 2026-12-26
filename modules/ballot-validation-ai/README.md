@@ -16,7 +16,10 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/feature_c45.py, src/c45.py: đặc trưng cấu trúc và bộ phân loại C4.5.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
 - src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
-- src/decision.py: confidence, PENDING_REVIEW và các chỉ số selective.
+- src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
+  (`nested_group_oof`, đang khóa).
+- src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
+  input.npz thư_mục_ngoài_git`); không huấn luyện, không đọc ảnh, không ghi đè.
 - src/evaluate.py: báo cáo phân lớp, cận trên Clopper–Pearson, Invalid → Valid Auto.
 - src/manifest.py: thư mục run bất biến, manifest, sổ đăng ký Test.
 - src/cache.py: cache xác suất CNN theo checksum dữ liệu, cấu hình, checkpoint,
@@ -45,7 +48,8 @@ Từ thư mục module:
     python -m unittest discover -s tests -v
 
 Bộ test kiểm tra logic split, group leakage, metric, policy gate, cache, manifest và nối dây
-main.py → predict.py (huấn luyện/OOF là hàm giả).
+main.py → predict.py (huấn luyện/OOF là hàm giả). Riêng `test_wpd1_ballotcnn.py` tối ưu module `BallotCNN`
+trên 5 ảnh tổng hợp, không gọi hàm có cổng và không ghi checkpoint.
 Workflow GitHub Actions cài `requirements.lock` cùng torch bản CPU và chạy lệnh này trên pull request
 và khi đẩy vào `main`.
 
@@ -56,9 +60,11 @@ Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy 
 1. PM phê duyệt định nghĩa INVALID, bao gồm cách xử lý BLANK.
 2. PM phê duyệt rõ các ngưỡng nghiệm thu; không tự dùng Coverage 0.80/0.34.
 3. PM cấp phê duyệt riêng cho OOF.
-4. Nested group-aware OOF selection được triển khai và kiểm tra. Flat OOF grid
-   search bị vô hiệu vì dùng cùng OOF predictions để chọn và báo cáo sẽ gây
-   selection optimism.
+4. Nested group-aware OOF selection được triển khai và kiểm tra. Hàm `nested_group_oof` đã có và được kiểm
+   bằng stub, chưa chạy trên dữ liệu của dự án và **chưa được nối vào `main.py`**: `main.py` vẫn gọi
+   `grid_search`: kể cả khi mở cả ba cờ và điền đủ chính sách nghiệm thu, theo mã nó huấn luyện các mô hình rồi mới dừng ở bước đó
+   (thiếu chính sách thì dừng trước khi huấn luyện). Flat OOF grid search bị vô hiệu vì dùng cùng OOF
+   predictions để chọn và báo cáo sẽ gây selection optimism.
 
 Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, inference hay
 đánh giá trên Observed Test. Module không tự động sinh hoặc thay đổi dataset.
