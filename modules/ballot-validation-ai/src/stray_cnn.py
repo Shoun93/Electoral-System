@@ -10,6 +10,7 @@ import torch.nn as nn
 
 from config import CFG
 from decision import _require_oof_authorized, _validate_group_folds
+from train_cnn import DEVICE
 
 POOL = 4
 
@@ -37,10 +38,10 @@ class StrayNet(nn.Module):
 
 def _fit(X, y, seed, epochs, lr=1e-3, bs=32):
     torch.manual_seed(seed)
-    m = StrayNet()
+    m = StrayNet().to(DEVICE)              # trọng số sinh trên CPU rồi mới chuyển: giống nhau trên mọi thiết bị
     opt = torch.optim.Adam(m.parameters(), lr=lr)
     pos = float((y == 0).sum()) / max(float((y == 1).sum()), 1.0)
-    lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos))
+    lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos).to(DEVICE))
     Xt, yt = torch.from_numpy(X)[:, None], torch.from_numpy(y.astype(np.float32))
     m.train()
     for _ in range(epochs):
@@ -48,16 +49,17 @@ def _fit(X, y, seed, epochs, lr=1e-3, bs=32):
         for i in range(0, len(Xt), bs):
             idx = perm[i:i + bs]
             opt.zero_grad()
-            lossf(m(Xt[idx]), yt[idx]).backward()
+            lossf(m(Xt[idx].to(DEVICE)), yt[idx].to(DEVICE)).backward()   # chỉ batch lên GPU, không cả tập
             opt.step()
     return m.eval()
 
 
 @torch.no_grad()
 def predict(m, X, bs=64):
+    device = next(m.parameters()).device      # theo mô hình: predict.py nạp StrayNet trên CPU
     out = []
     for i in range(0, len(X), bs):
-        out.append(torch.sigmoid(m(torch.from_numpy(X[i:i + bs])[:, None])).numpy())
+        out.append(torch.sigmoid(m(torch.from_numpy(X[i:i + bs])[:, None].to(device))).cpu().numpy())
     return np.concatenate(out)
 
 

@@ -107,7 +107,15 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
   và 5 fold ngoài × 5 fold trong. StrayNet 30: chia như MarkCNN. Chưa tính các lần `fit` C4.5.
 - Cache chỉ giữ hai ensemble cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
   MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
-- StrayNet huấn luyện trên **CPU**, kể cả khi có GPU: `stray_cnn._fit` không chuyển mô hình sang GPU.
+- StrayNet huấn luyện trên GPU khi máy có CUDA, cùng `DEVICE` với các mạng khác; chỉ từng batch được đưa lên GPU.
+  `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, ba phép thử CUDA phải đạt và không bị
+  bỏ qua (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì; ở đây **NOT RUN** vì không có GPU):
+  `python -m unittest tests.test_wpj_straynet_device -v`
+  Chúng so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3 tương đối và 1e-5 tuyệt đối) và so hai lần
+  chạy GPU ở chế độ tất định. Dung sai là đề xuất, chưa đo trên GPU.
+- CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
+  cuối, và cache tạo trên thiết bị khác là một lượt chạy khác. Khóa cache **không** chứa thiết bị: khi đổi thiết bị, hãy
+  xóa thư mục cache trước khi chạy.
 - Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
   `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
   Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối). Trên loại CPU này: **khoảng nửa giờ đến 1,5 giờ,
