@@ -1,6 +1,6 @@
 # Release notes, Phase 1, Deliverable A (BẢN NHÁP)
 
-- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-26 cho `main` `f804931` (đến pull request #71) cộng bảy gói xếp chồng WP-B (pull request #72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77) và WP-F (#78) (head `9183552` khi đo). **Bảy gói này đã cài đặt, chờ PM nghiệm thu.** Chưa có bản ứng viên phát hành (RC). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
+- **Trạng thái:** bản nháp của WP I03, cập nhật ngày 2026-12-26 cho `main` `46e5014` (sau pull request #72 đến #79). Các gói WP-B (#72), WP-C (#73), WP-D1 (#74), WP-D2 (#75), WP-E1 (#76), WP-E2 (#77), WP-F (#78) và WP-G (#79) đã merge; **PM chưa nghiệm thu**. PM đã ký rủi ro (WP-07, mục 9). Chưa có bản ứng viên phát hành (RC). Tài liệu này không phải nghiệm thu Phase 1 và không cho phép triển khai.
 - **Không sẵn sàng phát hành.** PM quyết định ngày 2026-12-24 08:30: không công bố hoặc phát hành Phase 1 như một bản sẵn sàng phát hành khi các cổng P0/P1 và pháp lý/bảo mật bắt buộc còn mở. Một bản chụp phục vụ nghiên cứu chỉ có thể được xem xét nếu ghi rõ là chưa sẵn sàng phát hành. Nguồn: Sổ quyết định, cập nhật thứ mười bảy.
 - **Nhãn của mọi kết quả:** "đánh giá kỹ thuật trên dữ liệu giả lập".
 - [LEGAL CONFIRMATION REQUIRED] — Cấm sử dụng ảnh/dữ liệu bầu cử thật trước khi có kết luận pháp lý; toàn bộ kiểm thử hiện tại chỉ chạy trên dữ liệu giả lập.
@@ -117,7 +117,7 @@ PD-23 = B′, không phải C: không WP nào bị loại theo A02-X, nên khôn
 | T-DOC-01, T-DOC-02 | Kiểm tài liệu này trên RC |
 | T-CI-01 | Cần nhãn RC (I04) |
 
-Danh sách 130 test của I02 không gồm các test mới của A04, A05, WP-06A, B02 và các gói sau đó; chúng chạy trong cùng lượt nhưng ngoài bảng. Trên bản sao sạch của `9183552` (2026-12-26): 526 test Python OK, I02 121 PASS, 9 NOT RUN, 0 FAIL (mô hình giả, dữ liệu giả lập). [Chỉ mục I02](../evidence/I02_evidence_index.md) đã cam kết vẫn là bản của `62f9999`.
+Danh sách 130 test của I02 không gồm các test mới của A04, A05, WP-06A, B02 và các gói sau đó; chúng chạy trong cùng lượt nhưng ngoài bảng. Trên bản sao sạch của `9183552` (2026-12-26): 526 test Python OK, I02 121 PASS, 9 NOT RUN, 0 FAIL (mô hình giả, dữ liệu giả lập). Trên `46e5014` (cùng cây mã với `1ca5ea4`): 526 test Python, 121 PASS, 0 FAIL, 9 NOT RUN, lượt CI `51902397851`. [Chỉ mục I02](../evidence/I02_evidence_index.md) đã cam kết vẫn là bản của `62f9999`.
 
 **Khoảng trống bằng chứng.** Mã hiện tại chưa chạy trên Fabric thật, với pipeline thật, mô hình thật, Windows hay macOS. Các lần chạy được nhắc trong tài liệu cũ là HISTORICAL/UNVERIFIED. Kiểm tra vai trò và việc ghi private data mới có bằng chứng với stub giả. **Chính sách endorsement, tranh chấp MVCC và việc giới hạn peer nào giữ private data chưa có bằng chứng nào** (B-015). CI chạy test Go và bộ I02 với `go.mod` và `requirements.lock` của kho; lượt chạy tại chỗ dùng bản `go.mod` thay thế. Image Docker, GPU, huấn luyện, OOF, dữ liệu 3.0 đủ bộ, script CCaaS và client đo đều **NOT RUN**; CI không chạy test Node. Một số test kiểm ít hơn định nghĩa; cột *Limit* của Chỉ mục I02 ghi các giới hạn đã biết. Giới hạn về hex chữ hoa của T-MRK-01 không còn từ #52.
 
@@ -234,26 +234,34 @@ Nguồn: README sổ cái; Sổ quyết định, PD-31 và cập nhật thứ m�
 
 Nguồn: `modules/ballot-validation-ai/src/reason_codes.py`, `configs/config.yaml`, `docs/audit/phase1_status.md`.
 
-## 9. Phát hiện P0 và P1 còn mở: chờ PM duyệt rủi ro
+## 9. Phát hiện P0 và P1 còn mở: rủi ro PM đã ký (WP-07)
 
-Chưa phát hiện nào được đóng chính thức. **Cột cuối để trống có chủ đích: chưa có văn bản chấp nhận rủi ro nào do PM ký cho từng phát hiện (PD-23).** Người soạn không điền thay PM. Cột "Biện pháp" chỉ mô tả hiện trạng, không phải đề nghị đóng.
+Chưa phát hiện nào được đóng chính thức. Cột "Biện pháp" chỉ mô tả hiện trạng, không phải đề nghị đóng.
+
+PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md`, SHA-256 `e3cc07aa19eccdd2a7906b1491f7213afd5543ad79a4aa40e373e6f54b3a5708`). Số mục ở cột cuối là số mục trong gói.
+
+- **A:** chấp nhận phần rủi ro còn lại theo mục 2 của gói. **T:** vẫn phải xử lý tiếp, việc đã có trong kế hoạch.
+- Điều kiện: chỉ dữ liệu giả lập. Không triển khai lên kênh Fabric nào. Chỉ có hiệu lực cho RC của Tuyến A.
+- Hết hiệu lực khi một trong ba việc bắt đầu: dùng dữ liệu thật, triển khai Fabric, hoặc Tuyến B.
+- Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan.
+- Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 
 **Theo quy tắc phát hành của gói kế hoạch (M02, mục 6), bản này chưa thể được ghi là sẵn sàng phát hành:** B-002 (P0) và A-003, A-004, A-005 còn mở; Q-04 và Q-06 mới chỉ tắt, chưa được chứng minh ở mức triển khai. Chấp nhận rủi ro ở cột cuối không tự gỡ quy tắc này. L-001 có chặn phát hành hay không: [CẦN PM XÁC NHẬN].
 
 | Phát hiện | Mức | Nội dung ngắn | Biện pháp hiện có | Chấp nhận rủi ro của PM |
 |---|---|---|---|---|
-| A-001 | P1 | Suy kết luận hợp lệ từ nhãn kỹ thuật | Phần MSR đã sửa ở A03, nghiệm thu mức unit; phần dự phòng (A-AC-03b) đã cài đặt ở WP-B, PM chưa nghiệm thu | [CẦN PM XÁC NHẬN] |
-| A-002 | P1 | Thiếu khóa mà vẫn chạy | Đã sửa ở A01 | [CẦN PM XÁC NHẬN] |
-| A-003, A-004, A-005 | P1 | Tên file, thứ tự và dữ liệu thô cho nối kết quả với ảnh | Đã sửa ở A02, mức mô hình giả. A-AC-02 còn INCOMPLETE | [CẦN PM XÁC NHẬN] |
-| A-006 | P1 | Ảnh phiếu chứa danh tính cạnh lựa chọn | Chỉ dùng dữ liệu giả lập (PD-05). Chưa có xác nhận pháp lý | [CẦN PM XÁC NHẬN] |
-| A-009 | P1 | Nạp file mô hình không an toàn | Giảm nhẹ: mô hình C4.5 lưu dạng JSON và được kiểm cấu trúc khi đọc. `predict.py` đọc mỗi file mô hình và `thresholds.json` đúng một lần, so SHA-256 của chính các byte đó với manifest cùng lượt chạy rồi mới dùng; `thresholds.json` phải khai `threshold_source` là `OOF_TRAIN_ONLY`; file `.pt` nạp với `weights_only=True`. **Còn lại:** ai sửa được cả `manifest.json` thì vẫn qua được; `latest_run.txt` không được bảo vệ, nên có thể bị trỏ sang lượt chạy khác; checkpoint trong `results/cache` được dùng lại nếu khóa cache khớp, và người sửa được cả hai file cache thì qua được bước này (SHA-256 nội dung cache chỉ phát hiện file hỏng). File `.joblib` (pickle) cũ còn trong lịch sử ở `ffe6f73` (mục 3). Mức kiểm chứng: mô hình giả | [CẦN PM XÁC NHẬN] |
-| B-001 | P1 | Một phiếu có nhiều cam kết | B01, chỉ khi hash ảnh khai báo giống nhau | [CẦN PM XÁC NHẬN] |
-| B-002 | P0 | Đếm trùng một phiếu ở nhiều lô | B01: mỗi cam kết chỉ thuộc một tập (mức unit, stub giả). Đóng lô đang tắt nên chưa có lô nào để đếm. Cùng một phiếu khai hash ảnh khác nhau thì vẫn có thể có hai cam kết (xem B-001) | [CẦN PM XÁC NHẬN] |
-| B-003, B-005 | P1 | Quan hệ tập và lô; nối thêm vào tập đang mở | B02 (mức unit, stub giả): tập đăng ký một lần, không nối thêm; lô là đoạn liền nhau, rời nhau của tập đã khóa. Đóng lô đang tắt; giới hạn Q3.22 (mục 6) | [CẦN PM XÁC NHẬN] |
-| B-006, B-007, B-026 | P1 | Một người thay thế tập, xác nhận tập rỗng, đóng lô không gắn với bản đã duyệt | Đã tắt ở chaincode (B03-FC). Không bảo đảm ở mức triển khai, mục 5 | [CẦN PM XÁC NHẬN] |
-| B-009 | P1 | Không có nhật ký kiểm toán có kiểm soát | Không mở hàm đọc nhật ký nào (B04-FC); chức năng chưa có | [CẦN PM XÁC NHẬN] |
-| B-015 | P1 | Kiểm soát truy cập chưa có bằng chứng trên Fabric | Không có | [CẦN PM XÁC NHẬN] |
-| L-001 | P1 | Salt nằm trong private data của Org2 và Org3 | PD-03 = C, chỉ cho dữ liệu nghiên cứu và giả lập; PM xác nhận lại ngày 2026-12-24 và giữ L-001 là rủi ro riêng tư còn lại. Ngày 2026-12-26 PM quyết định: coi là đáp ứng Q-11 chỉ cho dữ liệu giả lập; chữ ký chấp nhận rủi ro L-001 chưa có. Xem lại trước dữ liệu thật `[Legal confirmation needed]` | [CẦN PM XÁC NHẬN] |
+| A-001 | P1 | Suy kết luận hợp lệ từ nhãn kỹ thuật | Phần MSR đã sửa ở A03, nghiệm thu mức unit; phần dự phòng (A-AC-03b) đã cài đặt ở WP-B, PM chưa nghiệm thu | A, chỉ dữ liệu giả lập (mục 10). PM ký 2026-12-26 `[Legal confirmation needed]` |
+| A-002 | P1 | Thiếu khóa mà vẫn chạy | Đã sửa ở A01 | A (mục 11). PM ký 2026-12-26 |
+| A-003, A-004, A-005 | P1 | Tên file, thứ tự và dữ liệu thô cho nối kết quả với ảnh | Đã sửa ở A02, mức mô hình giả. A-AC-02 còn INCOMPLETE | A-003: A (mục 12); A-004: A (mục 13); A-005: A, T (mục 14). PM ký 2026-12-26 |
+| A-006 | P1 | Ảnh phiếu chứa danh tính cạnh lựa chọn | Chỉ dùng dữ liệu giả lập (PD-05). Chưa có xác nhận pháp lý | A, chỉ dữ liệu giả lập, không bao giờ cho dữ liệu thật (mục 15). PM ký 2026-12-26 `[Legal confirmation needed]` |
+| A-009 | P1 | Nạp file mô hình không an toàn | Giảm nhẹ: mô hình C4.5 lưu dạng JSON và được kiểm cấu trúc khi đọc. `predict.py` đọc mỗi file mô hình và `thresholds.json` đúng một lần, so SHA-256 của chính các byte đó với manifest cùng lượt chạy rồi mới dùng; `thresholds.json` phải khai `threshold_source` là `OOF_TRAIN_ONLY`; file `.pt` nạp với `weights_only=True`. **Còn lại:** ai sửa được cả `manifest.json` thì vẫn qua được; `latest_run.txt` không được bảo vệ, nên có thể bị trỏ sang lượt chạy khác; checkpoint trong `results/cache` được dùng lại nếu khóa cache khớp, và người sửa được cả hai file cache thì qua được bước này (SHA-256 nội dung cache chỉ phát hiện file hỏng). File `.joblib` (pickle) cũ còn trong lịch sử ở `ffe6f73` (mục 3). Mức kiểm chứng: mô hình giả | A, T (mục 16). PM ký 2026-12-26 |
+| B-001 | P1 | Một phiếu có nhiều cam kết | B01, chỉ khi hash ảnh khai báo giống nhau | A (mục 2). PM ký 2026-12-26 |
+| B-002 | P0 | Đếm trùng một phiếu ở nhiều lô | B01: mỗi cam kết chỉ thuộc một tập (mức unit, stub giả). Đóng lô đang tắt nên chưa có lô nào để đếm. Cùng một phiếu khai hash ảnh khác nhau thì vẫn có thể có hai cam kết (xem B-001) | A, T (mục 1). PM ký 2026-12-26 |
+| B-003, B-005 | P1 | Quan hệ tập và lô; nối thêm vào tập đang mở | B02 (mức unit, stub giả): tập đăng ký một lần, không nối thêm; lô là đoạn liền nhau, rời nhau của tập đã khóa. Đóng lô đang tắt; giới hạn Q3.22 (mục 6) | B-003: A, T (mục 3); B-005: A, T (mục 4). PM ký 2026-12-26 |
+| B-006, B-007, B-026 | P1 | Một người thay thế tập, xác nhận tập rỗng, đóng lô không gắn với bản đã duyệt | Đã tắt ở chaincode (B03-FC). Không bảo đảm ở mức triển khai, mục 5 | B-006: A, T (mục 5); B-007: A, T (mục 6); B-026: A, T (mục 7). PM ký 2026-12-26 |
+| B-009 | P1 | Không có nhật ký kiểm toán có kiểm soát | Không mở hàm đọc nhật ký nào (B04-FC); chức năng chưa có | A, T (mục 8). PM ký 2026-12-26 |
+| B-015 | P1 | Kiểm soát truy cập chưa có bằng chứng trên Fabric | Không có | A (mục 9). PM ký 2026-12-26 |
+| L-001 | P1 | Salt nằm trong private data của Org2 và Org3 | PD-03 = C, chỉ cho dữ liệu nghiên cứu và giả lập; PM xác nhận lại ngày 2026-12-24 và giữ L-001 là rủi ro riêng tư còn lại. Ngày 2026-12-26 PM quyết định: coi là đáp ứng Q-11 chỉ cho dữ liệu giả lập; PM đã ký chấp nhận rủi ro L-001 ngày 2026-12-26 (WP-07 mục 17). Xem lại trước dữ liệu thật `[Legal confirmation needed]` | A (mục 17). PM ký 2026-12-26 |
 | C-001, C-002 | P0 | Deliverable B và tài liệu BA gốc | NOT STARTED | Ngoài Deliverable A |
 
 Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (kho lưu nội bộ); Sổ quyết định.
@@ -304,7 +312,7 @@ Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là kh
 
 ## 12. Việc còn lại trước khi phát hành
 
-1. PM điền cột cuối của mục 9. `[CẦN PM XÁC NHẬN]`
+1. Đã xong: PM ký 17 mục rủi ro ngày 2026-12-26 (WP-07, mục 9).
 2. PM quyết định cách xử lý các phát hiện đang chặn phát hành (mục 9). `[CẦN PM XÁC NHẬN]`
 3. PD-32 và LB-OPEN. `[Legal confirmation needed]`
 4. Lệnh bắt đầu I04: tạo RC, chạy CI và chạy lại I02 trên RC, kiểm T-DOC-01, T-DOC-02, T-SEC-08, tạo lại checksum.
@@ -314,6 +322,6 @@ Kiểm tra: `sha256sum --quiet -c docs/release/SHA256SUMS`. Không in gì là kh
 8. Đóng các điểm mở của chuỗi cung ứng (mục 10).
 9. Máy chạy Fabric: hiện không có, nên các test Fabric vẫn NOT RUN (PM, 2026-12-24).
 
-**WP-07 chưa được ký.** Các mục của WP-07 đụng tới file mà WP-B đến WP-F đã đổi phải được xem lại trước khi ký.
+**WP-07 đã được ký.** WP-B đến WP-G đã merge, PM chưa nghiệm thu. Còn lại cho RC: WP-08 (kiểm toàn bộ trên đúng commit) và lệnh bằng văn bản của PM để gắn tag.
 
-**Thứ tự:** PM ký danh sách rủi ro (WP-07), rồi mới đến I04: tạo bản ứng viên phát hành ghi rõ "not release-ready"; chỉ gắn tag khi PM có văn bản cho đúng commit đó.
+**Thứ tự:** sau khi PM ký danh sách rủi ro (WP-07) mới đến I04: tạo bản ứng viên phát hành ghi rõ "not release-ready"; chỉ gắn tag khi PM có văn bản cho đúng commit đó.
