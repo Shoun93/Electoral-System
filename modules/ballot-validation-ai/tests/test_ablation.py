@@ -148,6 +148,21 @@ class TestOutput(unittest.TestCase):
                 self.assertEqual(os.listdir(out), [])
                 ablation.write(make(), out)
 
+    def test_cleanup_keeps_the_file_of_another_writer(self):
+        real = ablation.sec._atomic_write_restricted
+        # another writer creates report.md after the exists-check; our write then fails
+        for error, other in ((OSError, b"other"), (KeyboardInterrupt, b"other"), (FileExistsError, None)):
+            def failing(path, data):
+                if not path.endswith("report.md"):
+                    return real(path, data)
+                real(path, data if other is None else other)       # None: the other writer wrote the same bytes
+                raise error
+            with self.subTest(error.__name__), tempfile.TemporaryDirectory() as tmp:
+                out = os.path.join(tmp, "out")
+                with mock.patch.object(ablation.sec, "_atomic_write_restricted", failing), self.assertRaises(error):
+                    ablation.write(make(), out)
+                self.assertEqual(os.listdir(out), ["report.md"])
+
     def test_pickled_arrays_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = os.path.join(tmp, "input.npz")

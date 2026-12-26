@@ -238,14 +238,17 @@ def write(report, out_dir):
     written = []
     try:
         for path, text in zip(paths, files.values()):
-            written.append(path)
-            sec._atomic_write_restricted(path, text.encode("utf-8"))
+            written.append((path, text.encode("utf-8")))
+            sec._atomic_write_restricted(*written[-1])
     except BaseException as error:           # một nửa cặp file sẽ chặn lần chạy lại
         if isinstance(error, FileExistsError):
             written.pop()                    # file của người khác, không xóa
-        for path in written:
+        for path, data in written:            # chỉ xóa file chứa đúng và đủ các byte lần gọi này ghi
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
+                with open(path, "rb") as f:
+                    ours = f.read() == data
+                if ours:
+                    os.unlink(path)
         raise
 
 
