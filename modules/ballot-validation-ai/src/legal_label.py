@@ -26,8 +26,12 @@ class LegalLabelNotApprovedError(RuntimeError):
 class LegalLabelAssignment:
     legal_label: str
     handbook_version: str | None
-    approved: bool
+    handbook_approved: bool  # trạng thái của registry, không nói gì về nhãn
     provenance: str  # vd: "morphological_label:valid", "rule:R09", "manual_review"
+
+    @property
+    def label_resolved(self):
+        return self.legal_label in (LEGAL_VALID, LEGAL_INVALID)
 
 
 def _registry():
@@ -44,27 +48,39 @@ def handbook_version():
     return _registry().get("handbook_version")
 
 
+def _mapping_state():
+    """Vì sao bảng legal_label.label_mapping chưa dùng được. Thiếu khối = bảng rỗng chưa phê duyệt."""
+    block = _registry().get("label_mapping", {"version": None, "approved": False, "map": {}})
+    if not (isinstance(block, dict) and set(block) == {"version", "approved", "map"}
+            and (block["version"] is None or isinstance(block["version"], str))
+            and isinstance(block["approved"], bool) and isinstance(block["map"], dict)
+            and all(k in CFG["labels"] and isinstance(v, str) and v in VALID_LABELS
+                    for k, v in block["map"].items())):
+        return "mapping_malformed"
+    if not block["map"]:
+        return "mapping_not_specified_by_handbook"
+    if not block["approved"]:
+        return "mapping_not_approved"
+    # Kích hoạt một bảng ánh xạ là quyết định pháp lý, thuộc gói việc khác.
+    return "mapping_activation_not_implemented"
+
+
 def assign_legal_label(morphological_label, provenance="morphological_label"):
     """Gán legal_label cho một phiếu.
 
-    An toàn theo mặc định: nếu chưa phê duyệt handbook, LUÔN trả LEGAL_UNRESOLVED, bất kể
-    morphological_label là gì — không suy luận pháp lý từ nhãn hình thái khi chưa có căn cứ.
+    LUÔN trả LEGAL_UNRESOLVED, bất kể morphological_label và cấu hình là gì: không suy luận pháp lý từ
+    nhãn hình thái, và nội dung ánh xạ (BA v15 §14 item 4) chưa được kích hoạt. provenance ghi lý do.
     """
-    if not registry_approved():
-        return LegalLabelAssignment(LEGAL_UNRESOLVED, handbook_version(), False,
-                                     provenance + ":policy_not_approved")
-    # Hạ tầng đã sẵn sàng để ánh xạ, nhưng NỘI DUNG ánh xạ (label hình thái nào -> legal_label
-    # nào) là quyết định pháp lý, chưa được PM cung cấp trong phạm vi Phase 1 (BA v15 §14 item 4).
-    # Vì vậy vẫn trả UNRESOLVED có chú thích rõ, không tự suy diễn ánh xạ.
-    return LegalLabelAssignment(LEGAL_UNRESOLVED, handbook_version(), False,
-                                 provenance + ":mapping_not_specified_by_handbook")
+    approved = registry_approved()
+    reason = _mapping_state() if approved else "policy_not_approved"
+    return LegalLabelAssignment(LEGAL_UNRESOLVED, handbook_version(), approved, f"{provenance}:{reason}")
 
 
 def require_resolved_for_decision(assignment: LegalLabelAssignment):
     """Cổng chặn: KHÔNG được dùng legal_label UNRESOLVED/chưa phê duyệt để điều khiển quyết
     định cuối cùng (vd tự động công nhận/loại phiếu). Gọi hàm này trước bất kỳ hành động
     chung cuộc nào dựa trên legal_label; nếu raise, hành động phải rơi về REVIEW_REQUIRED."""
-    if not assignment.approved or assignment.legal_label == LEGAL_UNRESOLVED:
+    if not (assignment.handbook_approved is True and assignment.label_resolved):
         raise LegalLabelNotApprovedError(
             "legal_label chưa được phê duyệt/còn UNRESOLVED; không được dùng để quyết định cuối cùng"
         )

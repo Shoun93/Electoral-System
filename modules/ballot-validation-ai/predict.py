@@ -10,8 +10,11 @@ Chạy trong modules/ballot-validation-ai/ (cần một run hoàn tất của ma
     python predict.py thu_muc/ --csv ../../../electoral-local/ket_qua.csv
     python predict.py anh.png --annotate                                  # thêm ảnh đánh dấu
 
-Với mỗi ảnh: in nhãn kỹ thuật + mô tả + lý do bằng tiếng Việt. Chữ in ra và file CSV không có tên file ảnh; ảnh trong
-thư mục được xử lý theo thứ tự ngẫu nhiên (A-AC-02). Muốn biết kết quả của một ảnh thì chạy riêng ảnh đó.
+Màn hình chỉ có số ảnh đã xử lý, số ảnh không đọc được và các trạng thái cố định, không có gì riêng của phiếu nào.
+Chi tiết từng ảnh nằm trong file --csv. Chỉ khi có --synthetic-debug-console (chỉ dữ liệu giả lập) mới in nhãn kỹ
+thuật + mô tả + lý do của từng ảnh. Chữ in ra và file CSV không có tên file ảnh; ảnh trong thư mục được xử lý theo
+thứ tự ngẫu nhiên (A-AC-02). Muốn biết kết quả của một ảnh thì chạy riêng ảnh đó, kèm --csv hoặc
+--synthetic-debug-console.
 Chỉ khi có --annotate mới lưu ảnh đã đánh dấu vào <results_dir>/annotated/, với tên ngẫu nhiên. Ảnh này chứa vùng thông tin
 cá nhân của phiếu giả lập nên là dữ liệu mật (LOCAL_SECRET).
 Đích ghi nằm trong git work tree thì bị từ chối. File tạo ra có quyền 0600 và không ghi đè file có sẵn.
@@ -43,7 +46,7 @@ from stray_cnn import StrayNet, maxpool_input, predict_ensemble
 import manifest as mf
 import privacy
 import secrets_store as sec
-from legal_label import assign_legal_label
+from legal_label import LEGAL_UNRESOLVED, assign_legal_label
 from decision import confidences, is_pending, review_by_mark_count
 
 IMG_W, IMG_H = 1200, 850
@@ -146,10 +149,11 @@ def _read_verified(run_dir, names):
 
 def _load_ensemble(cls, data, path):
     models = []
-    for state in torch.load(io.BytesIO(data), map_location=DEVICE, weights_only=True):
+    device = DEVICE if cls is MarkCNN else "cpu"
+    for state in torch.load(io.BytesIO(data), map_location=device, weights_only=True):
         model = cls()
         model.load_state_dict(state)
-        models.append(model.to(DEVICE if cls is MarkCNN else "cpu").eval())
+        models.append(model.to(device).eval())
     if not models:
         sys.exit(f"{path} không chứa mô hình nào")
     return models
@@ -230,7 +234,10 @@ def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
     cv2.putText(vis, f"NHAN KY THUAT: {label}" + (" - CAN XAC MINH" if conflict else ""), (20, IMG_H - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.1, (160, 80, 0), 3)
     sec.ensure_private_dir(os.path.dirname(out_path))
-    _create_private(out_path, cv2.imencode(".png", vis)[1].tobytes())
+    ok, png = cv2.imencode(".png", vis)
+    if not ok:
+        sys.exit("Không mã hóa được ảnh đánh dấu; không ghi file")
+    _create_private(out_path, png.tobytes())
 
 
 def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
@@ -293,13 +300,36 @@ def show(r):
         print(f"  Ảnh đánh dấu : {r['annotated']}")
 
 
+def report(results, debug, interactive=False):
+    """Không có cờ debug thì không in gì riêng của phiếu nào; cũng không in tổng theo nhãn (một ảnh thì tổng là kết quả)."""
+    if debug:
+        for r in results:
+            show(r)
+        return
+    print(f"\n  Số ảnh đã xử lý      : {len(results)}")
+    print(f"  Số ảnh không đọc được: {sum('reason' not in r for r in results)}")
+    if any("reason" not in r for r in results):            # một câu cố định, không nêu tên file hay giá trị
+        print("  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ")
+    for r in results:
+        if r.get("annotated"):                            # tên ngẫu nhiên, không nói gì về phiếu
+            print(f"  Ảnh đánh dấu         : {r['annotated']}")
+    print(f"  Nghiệp vụ            : {BUSINESS_STATUS}  |  pháp lý: {LEGAL_UNRESOLVED}")
+    print(f"  Phạm vi              : {privacy.EVALUATION_LABEL}")
+    source = "" if interactive else "file --csv, hoặc "       # chế độ nhập không ghi CSV
+    print(f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console")
+
+
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
     ap.add_argument("--layout", help="boxes.json (khóa theo tên file) nếu có")
     ap.add_argument("--csv", help="ghi kết quả ra CSV ngoài git work tree; file đã tồn tại thì bị từ chối")
     ap.add_argument("--annotate", action="store_true", help="lưu ảnh đã đánh dấu vào <results_dir>/annotated/")
+    ap.add_argument("--synthetic-debug-console", action="store_true",
+                    help="in chi tiết từng phiếu ra màn hình; chỉ cho dữ liệu giả lập")
     a = ap.parse_args()
+    if a.csv is not None and a.input is None:
+        sys.exit("--csv cần đường dẫn ảnh hoặc thư mục: chế độ nhập không ghi CSV")
     try:                                                 # trước khi nạp mô hình và trước mọi thao tác ghi
         privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
         if a.annotate:
@@ -314,13 +344,16 @@ def main():
     if a.input is None:                                  # chế độ nhập tay
         print("Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.")
         while True:
-            p = input("\nẢnh > ").strip().strip('"').strip("'")
+            try:
+                p = input("\nẢnh > ").strip().strip('"').strip("'")
+            except (EOFError, KeyboardInterrupt):
+                break
             if not p:
                 break
             if not os.path.isfile(p):
                 print("Không tìm thấy file.")
                 continue
-            show(predict_one(p, c45, cnn, th, layouts, a.annotate))
+            report([predict_one(p, c45, cnn, th, layouts, a.annotate)], a.synthetic_debug_console, interactive=True)
         return
 
     if os.path.isdir(a.input):
@@ -331,8 +364,7 @@ def main():
         sys.exit(f"Không có ảnh {', '.join(EXTS)} trong {a.input}")
     # Xáo lần nữa: thời điểm đọc của file nguồn vẫn lộ thứ tự xử lý.
     results = privacy.shuffled(predict_one(p, c45, cnn, th, layouts, a.annotate) for p in paths)
-    for r in results:
-        show(r)
+    report(results, a.synthetic_debug_console)
     if csv_path:
         ok = [r for r in results if "reason" in r]
         text = io.StringIO(newline="")
