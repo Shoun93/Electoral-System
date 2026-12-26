@@ -25,6 +25,7 @@ import privacy
 import secrets_store as sec
 from hashchain import HashChain
 from manifest import file_sha256
+from platform_support import SYMLINKS, needs_symlinks
 
 REQUEST = {"reason_code": "SYNTHETIC_AUDIT_VERIFICATION", "case_ref": "CASE-" + "0a" * 16,
            "verifiers": ["OP-0000000a", "OP-0000000b"]}
@@ -220,7 +221,7 @@ class TestReadAndWrite(StoreCase):
         for change in ("data_path", "record_path"):
             with self.subTest(change), self.assertRaises(sec.SecretPathError):
                 self.store(**{change: os.path.join(repo, "x")})
-        for name in ("keys", "run-2"):                                # thư mục con là symlink vào repo
+        for name in ("keys", "run-2") if SYMLINKS else ():            # thư mục con là symlink vào repo
             secrets = os.path.join(self.dir, "secrets-" + name)
             os.mkdir(secrets, 0o700)
             os.symlink(repo, os.path.join(secrets, name))
@@ -250,7 +251,8 @@ class TestReadAndWrite(StoreCase):
         os.makedirs(os.path.join(self.dir, "restored"), 0o700)
         restored = os.path.join(self.dir, "restored", "store.enc")
         shutil.copy(backup, restored)
-        self.assertEqual(stat.S_IMODE(os.stat(restored).st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(os.stat(restored).st_mode), 0o600)
         self.assertTrue(self.verify(data_path=restored)["ok"])
 
 
@@ -532,6 +534,7 @@ class TestLog(StoreCase):
         self.store().open_ballot(self.commits[1], **REQUEST)
         self.assertEqual(len(self.log()), 2)
 
+    @needs_symlinks
     def test_log_inside_a_git_work_tree_is_refused(self):
         repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(repo, ".git"))

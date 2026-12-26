@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 DATASET = os.path.join(REPO, "dataset")
 sys.path.insert(0, DATASET)
 import generate_valid as gv  # noqa: E402
+from platform_support import SYMLINKS
 
 gd = gv.gd
 TEMPLATE_SHA256 = "124fe958d1dea0faea0fddbac9cf713abe417ce07c6a9908abd60add33ca3363"  # hàm ở baseline f804931
@@ -241,7 +242,7 @@ class TestRunContract(unittest.TestCase):
                 self.assertEqual(os.listdir(os.path.join(out, "data")), [sub])
 
     def test_file_or_broken_link_in_place_of_a_sub_folder_is_refused_before_any_write(self):
-        for kind in ("file", "broken link"):
+        for kind in ("file", "broken link") if SYMLINKS else ("file",):
             with self.subTest(kind), tempfile.TemporaryDirectory() as out:
                 data = os.path.join(out, "data")
                 os.makedirs(data)
@@ -257,7 +258,10 @@ class TestRunContract(unittest.TestCase):
         self.assertIn("mark_size", gd.FORBIDDEN_FEATURES)
 
     def test_font_dir_uses_exactly_its_two_files(self):
-        dejavu = os.path.dirname(gd.get_font(20).path)
+        font = gd.get_font(20).path
+        if os.name == "nt" and not os.path.basename(font).startswith("DejaVu"):
+            self.skipTest("máy Windows không có font DejaVu")
+        dejavu = os.path.dirname(font)
         with tempfile.TemporaryDirectory() as fonts, tempfile.TemporaryDirectory() as out:
             shutil.copy(os.path.join(dejavu, "DejaVuSerif.ttf"), fonts)
             with self.assertRaises(FileNotFoundError):

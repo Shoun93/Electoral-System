@@ -22,6 +22,7 @@ import opening_store as opstore                                # noqa: E402
 import secrets_store as sec                                    # noqa: E402
 from commitment import commit_hash                              # noqa: E402
 from preprocess import check_group_disjoint, split_train_val  # noqa: E402
+from platform_support import SYMLINKS, relative
 
 
 class TestC45(unittest.TestCase):
@@ -234,9 +235,10 @@ class TestSecretsStore(unittest.TestCase):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
         os.makedirs(os.path.join(repo, "sub"))
-        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
-        inside = {"trực tiếp": repo, "symlink": link, "..": os.path.join(self.dir, "x", "..", "repo"),
-                  "tương đối": os.path.relpath(repo)}
+        inside = {"trực tiếp": repo, "..": os.path.join(self.dir, "x", "..", "repo"), **relative(repo)}
+        if SYMLINKS:
+            os.symlink(os.path.join(repo, "sub"), link)      # .git không nhìn thấy được qua link
+            inside["symlink"] = link
         for name, path in inside.items():
             with self.subTest(name), self.assertRaises(sec.SecretPathError):
                 self.write(path)

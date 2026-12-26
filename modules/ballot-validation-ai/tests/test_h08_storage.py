@@ -318,7 +318,7 @@ class TestPipelineFiles(PipelineCase):
         with self.pipeline():
             main.main()
             run_id = os.listdir(os.path.join(self.results, "runs"))[0]
-        found = sorted(os.path.relpath(p, self.dir).replace(run_id, "RUN")
+        found = sorted(os.path.relpath(p, self.dir).replace(os.sep, "/").replace(run_id, "RUN")
                        for top in (self.results, self.secrets) for p in tree(top)[1])
         run = ["detections.jsonl", "fabric_batch.json", "hashchain.json", "log.txt", "manifest.json", "metrics.json",
                "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "oof_predictions.csv",

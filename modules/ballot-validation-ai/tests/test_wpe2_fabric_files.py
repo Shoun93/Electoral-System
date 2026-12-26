@@ -92,6 +92,7 @@ esac
 '''
 
 
+@unittest.skipIf(os.name == "nt", "script cần bash POSIX")
 class TestDeployScriptWithFakes(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()

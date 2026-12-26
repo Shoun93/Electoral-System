@@ -26,7 +26,7 @@ Dữ liệu giả lập dùng chung: [`dataset/generate_dataset.py`](dataset/gen
 ```
 Electoral-System/
 ├── README.md
-├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02 (chưa chạy test Node benchmark/)
+├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02, test Node, unit test trên Windows
 ├── Dockerfile                          # container cho pipeline Python (build từ gốc repo; chưa build kiểm chứng)
 ├── .dockerignore
 ├── KND – Hệ thống Bầu cử Điện tử.html  # bản thiết kế giao diện cũ ngoài phạm vi (xem docs/release/RELEASE_NOTES.md)
@@ -67,7 +67,7 @@ Làm theo đúng thứ tự. Mỗi bước có lệnh kiểm tra để xác nh�
 | Docker | Chạy Fabric test-network, build image | Không chạy được trên Google Colab |
 | GPU (tùy chọn) | Huấn luyện CNN nhanh hơn | Trên CPU, CNN toàn ảnh mất khoảng 20 phút |
 
-**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): **NOT RUN**.
+**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; kết quả unit test xem ở job CI `windows-tests`. Lỗi đã biết trên Windows: [release notes](docs/release/RELEASE_NOTES.md) mục 10. Nếu chạy trực tiếp trên Windows, đặt `PYTHONUTF8=1` trước mọi lệnh Python, kể cả bước 3.
 
 ### Bước 1 — Lấy mã
 
@@ -115,7 +115,7 @@ cd modules/ballot-validation-ai
 python -m unittest discover -s tests -v
 ```
 
-Kiểm tra: dòng cuối là `OK`.
+Kiểm tra: dòng cuối là `OK`. Trên Windows, đặt `PYTHONUTF8=1` trước khi chạy; trên Windows dòng cuối có thể kèm số test bị bỏ qua.
 
 ### Bước 5 — Pipeline AI (đang khóa)
 
@@ -331,7 +331,7 @@ Tóm tắt thiết kế:
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT, SmartBFT | ❌ Chưa làm |
-| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI không chạy test Node của `benchmark/` |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI chỉ chạy test Node với gateway giả |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)

@@ -1,0 +1,5 @@
+# Mọi bản checkout dùng LF, kể cả Windows với core.autocrlf=true: SHA256SUMS, bash và gofmt phụ thuộc vào đó.
+* text=auto eol=lf
+# Hai file này được commit với CRLF. Giữ nguyên byte: chuẩn hóa sẽ đổi file đã theo dõi (WP-O không sửa dataset/).
+dataset/generate_valid.py -text
+docs/audit/known_failures_wrong_mark.csv -text
