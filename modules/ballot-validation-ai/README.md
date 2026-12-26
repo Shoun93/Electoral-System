@@ -52,7 +52,7 @@ lượt đã dùng để chọn, không phải ước lượng (`oof_predictions
   `PENDING_REVIEW`, `legal_label` vẫn `LEGAL_UNRESOLVED`. Không suy diễn blank là INVALID hoặc PENDING_REVIEW.
 
 Chính sách kỹ thuật D-18, **PM quyết định ngày 2026-12-26 cho dữ liệu giả lập; không phải kết luận pháp lý, không phải
-nghiệm thu mô hình**. Chính sách **chưa được điền vào `configs/config.yaml`** (người có thẩm quyền điền trên nhánh chạy).
+nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_risk_max: 0.02`**; `invalid_labels`, `nfr10_target`, `coverage_min` là null và các cờ đóng (người có thẩm quyền điền trên nhánh chạy).
 
 | Mục | Giá trị |
 |---|---|
@@ -61,7 +61,7 @@ nghiệm thu mô hình**. Chính sách **chưa được điền vào `configs/co
 | `coverage_min` | 0.72 (PM chọn; không có nguồn nào khác) |
 | `selective_risk_max` | 0.02, trên giá trị điểm |
 | Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
-| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này) |
+| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này). Khi không cấu hình nào trượt ít hơn hai giới hạn, thứ tự này có thể chọn "chuyển duyệt mọi phiếu" (coverage 0), nên PM phải quyết định trước một lượt chạy |
 | Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
 | CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
 
@@ -93,7 +93,7 @@ và khi đẩy vào `main`.
 Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy khi đồng thời:
 
 1. Chính sách D-18 (mục 2) được người có thẩm quyền điền vào `configs/config.yaml` và mở cờ
-   `acceptance_policy_approved`. Chính sách đã được PM quyết định; file cấu hình vẫn để trống.
+   `acceptance_policy_approved`. Chính sách đã được PM quyết định; file cấu hình mới có `selective_risk_max: 0.02`, ba mục còn lại là null.
 2. Không dùng Coverage 0.80/0.34.
 3. PM cấp văn bản cho phép huấn luyện và OOF (chưa cấp).
 4. Nested group-aware OOF selection được triển khai và kiểm tra, và người có thẩm quyền mở cờ
@@ -111,7 +111,7 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 ### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
 
 1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
-   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0. Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
+   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0; quyết định của PM về thứ tự khi không cấu hình nào đạt (mục 2). Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
    `configs/config.yaml` trên nhánh chạy.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối

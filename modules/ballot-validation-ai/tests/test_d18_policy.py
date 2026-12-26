@@ -1,4 +1,5 @@
 """WP-K: phép chọn theo chính sách D-18 (PM, 2026-12-26). Số liệu giả, cờ chỉ mở trong bộ nhớ, không huấn luyện."""
+import csv
 import io
 import os
 import sys
@@ -38,6 +39,20 @@ def counts(n=1000, pending=0, wrong=0, invalid=100, caught=100):
     return decision.screening_report(y, pred, flags, invalid_labels=[2, 3, 4])
 
 
+def referred(pending, invalid_referred, missed, wrong):
+    """1000 phiếu, 100 INVALID. Có phiếu INVALID nằm trong phần chờ duyệt, nên automatic recall khác screening recall.
+    missed: INVALID tự nhận là valid; wrong: phiếu thường tự động sai."""
+    y = np.zeros(1000, int)
+    y[:100] = 2
+    pred = y.copy()
+    pred[:missed] = 0
+    pred[100:100 + wrong] = 1
+    flags = np.zeros(1000, bool)
+    flags[100 - invalid_referred:100] = True
+    flags[1000 - (pending - invalid_referred):] = True
+    return decision.screening_report(y, pred, flags, invalid_labels=[2, 3, 4])
+
+
 class TestPolicy(unittest.TestCase):
     def test_ceiling_is_feasible_on_screening_recall_only(self):
         y = np.arange(50) % 5
@@ -66,6 +81,29 @@ class TestPolicy(unittest.TestCase):
             self.assertFalse(any(map(decision.feasible, (low, high, caught))))
             self.assertGreater(decision.rank(caught), decision.rank(high))
             self.assertGreater(decision.rank(high), decision.rank(low))
+
+    def test_both_orders_use_screening_recall_not_automatic_recall(self):
+        with policy():
+            for pending, feasible in ((100, True), (500, False)):
+                better = referred(pending, invalid_referred=50, missed=1, wrong=2)     # screening 0.99, automatic 0.49
+                worse = referred(pending, invalid_referred=0, missed=2, wrong=1)       # screening 0.98, automatic 0.98
+                self.assertEqual((better["coverage"], better["selective_risk"]),
+                                 (worse["coverage"], worse["selective_risk"]))
+                self.assertEqual((decision.feasible(better), decision.feasible(worse)), (feasible, feasible))
+                self.assertGreater(decision.rank(better), decision.rank(worse))
+
+    def test_referring_everything_misses_coverage_and_risk(self):
+        with policy():
+            everything = counts(pending=1000)
+            self.assertIsNone(everything["selective_risk"])
+            self.assertEqual(decision.rank(everything)[:2], (0, -2))
+
+    def test_nothing_is_feasible_without_the_approval(self):
+        report = counts(pending=100)
+        with policy():
+            self.assertTrue(decision.feasible(report))
+            with mock.patch.dict(decision.CFG["decision"], acceptance_policy_approved=False):
+                self.assertFalse(decision.feasible(report))
 
     def test_a_rounded_value_that_misses_its_target_does_not_pass(self):
         cases = {"selective_risk": (counts(n=1347, wrong=27), 0.02),
@@ -133,6 +171,10 @@ class TestPipelineReports(NestedCase):
         self.assertEqual(metrics["blank_outer_oof"]["n"], int((y[self.tr] == 1).sum()))
         self.assertEqual(metrics["blank_final_selection_oof"]["use"], decision.SELECTION_ONLY)
         self.assertEqual(metrics["blank_observed_test"]["n"], int((y[self.te] == 1).sum()))
+        self.assertIs(blank.call_args_list[2].args[2], invalid.call_args_list[2].args[2])     # đúng cờ chờ của Test
+        with open(os.path.join(self.run_dir, "predictions.csv"), encoding="utf-8", newline="") as f:
+            waiting = sum(r["true"] == "blank" and r["status"] == "PENDING_REVIEW" for r in csv.DictReader(f))
+        self.assertEqual(metrics["blank_observed_test"]["n_pending"], waiting)
         self.assertIn("independent rows", metrics["invalid_to_valid_outer_oof"]["note"])
         self.assertIn("N_invalid", metrics["invalid_to_valid_outer_oof"])
         for call, rows in zip(marks.call_args_list, (self.tr, self.te)):
