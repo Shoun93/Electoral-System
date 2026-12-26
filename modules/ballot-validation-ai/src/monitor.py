@@ -29,8 +29,17 @@ def psi(expected, actual, n_bins=10):
 
 
 def monitor(train_csv, prod_csv):
-    tr = pd.read_csv(train_csv).drop(columns=["label"], errors="ignore")
-    pr = pd.read_csv(prod_csv).drop(columns=["label"], errors="ignore")
+    tr, pr = (pd.read_csv(p).drop(columns=["label"], errors="ignore") for p in (train_csv, prod_csv))
+    if tr.empty or pr.empty:
+        raise ValueError("monitor cần dữ liệu: mỗi file ít nhất một dòng và một cột đặc trưng")
+    # Thông báo lỗi chỉ nêu tên cột, không nêu giá trị.
+    differ = sorted(set(tr.columns) ^ set(pr.columns))
+    if differ:
+        raise ValueError(f"Hai file khác cột đặc trưng: {', '.join(differ)}")
+    for df in (tr, pr):
+        for c in df.columns:
+            if df[c].dtype.kind not in "iuf" or not np.isfinite(df[c]).all():
+                raise ValueError(f"Cột {c} có giá trị không phải số hữu hạn")
     alerts = {c: round(psi(tr[c].values, pr[c].values), 3) for c in tr.columns}
     alerts = {c: v for c, v in alerts.items() if v > PSI_THRESHOLD}
     print(f"DRIFT: {alerts} → cân nhắc huấn luyện lại" if alerts else "Không có drift đáng kể")
