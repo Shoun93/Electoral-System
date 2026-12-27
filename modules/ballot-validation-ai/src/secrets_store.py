@@ -103,15 +103,29 @@ def key_fingerprint(key_bytes):
     return hashlib.sha256(key_bytes).hexdigest()[:16]
 
 
+def _stamp(path):
+    """Dấu nhận biết file đích: None nếu chưa có; không đọc được thì một giá trị không bằng bất cứ gì."""
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return object()
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 def _replace(src, dst):
-    """os.replace, thử lại khi Windows từ chối tạm thời; hết lượt thì lỗi cuối được ném nguyên vẹn."""
+    """os.replace, thử lại khi Windows từ chối tạm thời; hết lượt hoặc thấy đích đã đổi thì ném nguyên lỗi đó."""
+    before = _stamp(dst)
     for delay in _REPLACE_RETRY_DELAYS:
         try:
             return os.replace(src, dst)
         except PermissionError as error:
             if getattr(error, "winerror", None) not in (5, 32):     # POSIX không có winerror: không thử lại
                 raise
-        time.sleep(delay)
+            time.sleep(delay)
+            if _stamp(dst) != before:
+                raise
     os.replace(src, dst)
 
 
@@ -121,7 +135,8 @@ def _atomic_write_restricted(out_path, data_bytes, overwrite=False):
     overwrite=False: đích đã tồn tại thì FileExistsError, không ghi đè. Thư mục cha phải riêng tư (0700).
     Lỗi trước khi đặt vào đích thì file cũ còn nguyên; fsync thư mục lỗi thì file mới vẫn nằm ở đích.
     Windows: os.link cần hệ file có hard link (NTFS), và không fsync thư mục.
-    Riêng khi overwrite=True, os.replace bị Windows từ chối (WinError 5 hoặc 32) được thử lại trong khoảng 1 giây."""
+    Riêng khi overwrite=True, os.replace bị Windows từ chối (WinError 5 hoặc 32) được thử lại trong khoảng 1 giây,
+    và thôi thử khi thấy đích đã đổi; phép kiểm này chỉ thu hẹp, không đóng khe hở giữa hai người ghi (không thay khóa)."""
     parent = os.path.dirname(os.path.abspath(out_path))
     ensure_private_dir(parent)
     tmp_path = f"{out_path}.tmp.{_py_secrets.token_hex(6)}"

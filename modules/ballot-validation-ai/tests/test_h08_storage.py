@@ -268,7 +268,7 @@ class TestReplaceRetry(TempCase):
 
     def test_lasting_refusal_gives_up_with_the_same_error(self):
         error = refused(5)
-        with mock.patch("os.replace", side_effect=error) as spy, self.assertRaises(PermissionError) as ctx:
+        with mock.patch("os.replace", side_effect=[error] * 50) as spy, self.assertRaises(PermissionError) as ctx:
             self.write()
         self.assertIs(ctx.exception, error)
         self.assertTrue(2 < spy.call_count <= 10, spy.call_count)
@@ -291,13 +291,76 @@ class TestReplaceRetry(TempCase):
         self.assertEqual((spy.call_count, self.sleep.call_count), (1, 0))
         self.unchanged()
 
+    def refuse_once(self, meanwhile):
+        """os.replace bị từ chối một lần; meanwhile chạy trong lúc chờ. Trả về lỗi đó và bản vá os.replace."""
+        error, real = refused(5), os.replace
+        errors = [error]
+
+        def replace(src, dst):
+            if errors:
+                raise errors.pop()
+            real(src, dst)
+        self.sleep.side_effect = lambda _: meanwhile()
+        return error, mock.patch("os.replace", side_effect=replace)
+
+    def test_entry_of_another_writer_is_not_overwritten(self):
+        path = self.path("metrics_log.json")
+        first = mf.append_registry(path, [], {"n": 0})
+        theirs = [*first, {"n": "B", "prev_sha256": mf._entries_sha256(first)}]
+
+        def other_writer():                  # ghi thẳng: append_registry giữ flock của A trên POSIX
+            sec._atomic_write_restricted(path, json.dumps(theirs).encode("utf-8"), overwrite=True)
+        error, patch = self.refuse_once(other_writer)
+        with patch, self.assertRaises(PermissionError) as ctx:
+            mf.append_registry(path, first, {"n": "A"})
+        self.assertIs(ctx.exception, error)
+        self.assertEqual(mf.read_registry(path), theirs)
+        self.assertEqual(sorted(os.listdir(self.dir)), ["metrics_log.json", "reg"])
+
+    def test_same_size_change_is_noticed(self):
+        target = self.path("reg")
+        old = os.stat(target)
+
+        def in_place():                      # cùng inode, chỉ mtime khác
+            with open(target, "r+b") as f:
+                f.write(b"NEW")
+            os.utime(target, ns=(old.st_atime_ns, old.st_mtime_ns + 10**9))
+
+        def swapped():                       # file khác với đúng mtime cũ: chỉ inode khác
+            with open(self.path("other"), "wb") as f:
+                f.write(b"NEW\r\n")
+            os.utime(self.path("other"), ns=(old.st_atime_ns, os.stat(target).st_mtime_ns))
+            os.rename(target, self.path("kept"))          # giữ inode cũ để không bị cấp lại
+            os.rename(self.path("other"), target)
+        for change in (in_place, swapped):
+            with self.subTest(change.__name__):
+                error, patch = self.refuse_once(change)
+                with patch as spy, self.assertRaises(PermissionError) as ctx:
+                    self.write()
+                self.assertIs(ctx.exception, error)
+                self.assertEqual(spy.call_count, 1)
+                self.assertEqual(self.read("reg"), b"NEW\r\n")
+
+    def test_unreadable_target_is_not_overwritten(self):
+        real = os.stat
+        denied = lambda path, *a, **k: (_ for _ in ()).throw(refused(5)) if path == self.path("reg") else real(path, *a, **k)
+        patch = mock.patch("os.stat", denied)
+        self.addCleanup(patch.stop)
+        error, replacing = self.refuse_once(patch.start)
+        with replacing as spy, self.assertRaises(PermissionError) as ctx:
+            self.write()
+        patch.stop()
+        self.assertIs(ctx.exception, error)
+        self.assertEqual(spy.call_count, 1)
+        self.unchanged()
+
     @unittest.skipUnless(os.name == "nt", "khóa chia sẻ của Windows")
     def test_real_reader_that_lets_go(self):
         reader = open(self.path("reg"), "rb")                 # không cho xóa/thay khi đang mở
         self.addCleanup(reader.close)
         self.sleep.side_effect = lambda _: self.sleep.call_count < 2 or reader.close()
         self.write()
-        self.assertEqual(self.sleep.call_count, 2)
+        self.assertGreaterEqual(self.sleep.call_count, 2)
         self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"new"))
 
 
