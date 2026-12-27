@@ -68,7 +68,7 @@ Mốc so sánh `model0` (StrayNet, Validation của BD-03, n=250): recall 0.880,
   quét thật. Chưa đo ảnh bị che, co giãn hay méo xiên.
 - Không tìm trên phần in và vùng chữ cử tri (x đến 540, y 233 đến 643). Bộ sinh không vẽ kiểu nào vào vùng chữ, nên
   recall không nói gì về dấu ở đó.
-- Xóa phần in làm mất trung bình mực của dấu ngoài ô: 52% (between_boxes), 32% (partial_20), 29% (partial_80), 26%
+- Xóa phần in làm mất trung bình mực của dấu ngoài ô: 52% (between_boxes), 32% (partial_20), 29% (partial_80), 25%
   (partial_outside). Số do người rà soát độc lập đo trên seed phát triển.
 - Bước chặn sai font có tác dụng cho cả lượt chạy, không kiểm chắc từng ảnh. Khoảng Wilson coi các phiếu là độc lập.
 - Seed 63001 đến 63008 đã dùng. Không dùng lại để chọn bất cứ điều gì.
