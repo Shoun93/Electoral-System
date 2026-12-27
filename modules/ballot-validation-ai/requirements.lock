@@ -10,9 +10,9 @@
 # source archive and builds it with build tools that are downloaded without hashes.
 #
 # Install:  pip install --require-hashes --no-deps -r requirements.lock
-# torch is not in this file. It is installed separately, at an exact version, from the PyTorch CPU index:
-#   pip install --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
-# OPEN POINT: that torch install has no hash, because the index could not be reached to read it.
+# torch is not in this file. It has its own lock file, with hashes, and comes from the PyTorch CPU index:
+#   pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock \
+#       --index-url https://download.pytorch.org/whl/cpu
 --only-binary :all:
 
 cffi==2.1.1 \
