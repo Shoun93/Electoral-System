@@ -18,6 +18,7 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/feature_c45.py, src/c45.py: đặc trưng cấu trúc và bộ phân loại C4.5.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
 - src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
+  Ensemble lấy trung vị trên (cờ khi ít nhất một nửa số mô hình vượt ngưỡng); [thiết kế](../../docs/design/stray_flag_fix.md).
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
   (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật).
 - src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
