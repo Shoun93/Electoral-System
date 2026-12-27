@@ -88,12 +88,12 @@ python3 -m venv ~/uvenv && ~/uvenv/bin/pip install uv
 source ~/es311/bin/activate
 cd modules/ballot-validation-ai
 python -m pip install --require-hashes --no-deps -r requirements.lock
-python -m pip install --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+python -m pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu
 python -m pip check
 cd ../..                                        # về gốc repo
 ```
 
-Máy Linux hoặc WSL2 có GPU NVIDIA: thay dòng cài torch bản CPU bằng dòng dưới (cài kèm các phụ thuộc của torch, không kiểm hash), rồi kiểm tra torch thấy GPU và chạy cổng CUDA. **Cổng phải đạt trước mọi lượt chạy được phê duyệt.** Các lệnh này **NOT RUN** khi soạn (máy không có GPU).
+Máy Linux hoặc WSL2 có GPU NVIDIA: thay dòng cài torch bản CPU bằng dòng dưới (cài kèm các phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**), rồi kiểm tra torch thấy GPU và chạy cổng CUDA. **Cổng phải đạt trước mọi lượt chạy được phê duyệt.** Các lệnh này **NOT RUN** khi soạn (máy không có GPU).
 
 ```bash
 python -m pip install torch==2.16.0
@@ -101,7 +101,7 @@ python -c "import torch; print(torch.cuda.is_available())"    # phải in True
 (cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
 ```
 
-Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`, torch bản CPU từ chỉ mục của PyTorch (hash của torch chưa được ghim). Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. **Chưa chạy**: dòng torch và `pip check` (máy soạn không tới được chỉ mục PyTorch), và toàn bộ trên WSL2. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
+Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`; torch bản CPU theo `requirements-torch.lock` (có hash), lấy từ chỉ mục của PyTorch. Hash của torch chỉ có cho Python 3.11 trên Linux x86-64 và Windows x86-64. Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. Ngày 2026-12-27 `pip download --require-hashes` trên hai wheel torch đã tải về: hash đúng thì đạt, hash sai thì bị từ chối. **Chưa chạy**: dòng cài torch ở trên và `pip check`, và toàn bộ trên WSL2. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
 
@@ -220,6 +220,7 @@ modules/ballot-validation-ai/
 ├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đã mở, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
 ├── requirements.txt        # cận dưới thư viện Python (không khóa phiên bản)
 ├── requirements.lock       # khóa phiên bản + SHA-256 cho CI và Dockerfile (chưa gồm torch)
+├── requirements-torch.lock # khóa torch bản CPU + SHA-256 (Python 3.11, Linux và Windows x86-64)
 ├── src/
 │   ├── config.py           # đọc config (đường dẫn tính theo vị trí file)
 │   ├── preprocess.py       # nhị phân hóa, crop ô, tạo data/processed/dataset.npz
@@ -389,7 +390,7 @@ Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f
 
 ## 3. Chạy bằng Docker
 
-Container này chỉ chạy pipeline Python, **chỉ trên CPU** (torch bản CPU). Image không có `git`, nên run trong container không ghi commit và in một dòng cảnh báo. Chạy từ thư mục gốc repo, sau khi đã sinh dữ liệu (bước 3) và tạo khóa ([README module AI](modules/ballot-validation-ai/README.md), mục 5). **NOT RUN**: image và các lệnh này chưa được kiểm chứng.
+Container này chỉ chạy pipeline Python, **chỉ trên CPU** (torch bản CPU). Image không có `git`, nên run trong container không ghi commit và in một dòng cảnh báo. Chạy từ thư mục gốc repo, sau khi đã sinh dữ liệu (bước 3) và tạo khóa ([README module AI](modules/ballot-validation-ai/README.md), mục 5). **NOT RUN**: image và các lệnh này chưa được kiểm chứng. Image chỉ dành cho x86-64: `requirements-torch.lock` không có hash aarch64, nên trên máy arm64 bước cài torch dự kiến sẽ bị từ chối.
 
 ```bash
 docker build -t ballot-ai .
@@ -415,14 +416,14 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
 - Chưa có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có, NOT RUN).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
-- **Chuỗi cung ứng còn mở:** `torch==2.16.0+cpu` chưa có hash SHA-256 trong `requirements.lock`/CI/`Dockerfile`; ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) chưa ghim digest; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ); các Docker image chưa được build kiểm chứng. Chi tiết và lệnh lấy hash/digest: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
+- **Chuỗi cung ứng còn mở:** hash của `torch==2.16.0+cpu` và digest của ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) đã ghim ngày 2026-12-27. Còn lại: `docker build` **NOT RUN**; kiểm lỗ hổng của module Go **NOT RUN**; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ). Image ghim digest không tự nhận bản vá bảo mật của base image, phải thay digest có chủ ý. Chi tiết và cách thay: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
 
 ## Tài liệu
 
 - `docs/release/RELEASE_NOTES.md`: bản nháp release notes, trạng thái nghiệm thu và rủi ro WP-07.
 - `docs/audit/phase1_status.md`: trạng thái safeguard Phase 1 và các quyết định PM còn treo.
 - `docs/audit/ballotcnn_stall_2026-12-26.md`: chẩn đoán hiện tượng `BallotCNN` dừng học.
-- `docs/audit/supply_chain_pins_pending.md`: các hash/digest chuỗi cung ứng còn thiếu.
+- `docs/audit/supply_chain_pins_pending.md`: hash torch và digest base image đã ghim, cách thay, và phần còn NOT RUN.
 - `docs/design/ledger_b03_b04_prep.md`: thiết kế các hàm chuẩn bị B03/B04/Q3.22 (`b03prep`).
 - `docs/stride.md`: phân tích STRIDE tầng sổ cái.
 - `modules/blockchain-ledger/README.md`: chi tiết blockchain.
