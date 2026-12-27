@@ -19,7 +19,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 
 Dữ liệu giả lập dùng chung: [`dataset/generate_dataset.py`](dataset/generate_dataset.py). Toàn bộ thông tin cá nhân trên thẻ là **giả lập**. The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template.
 
-`modules/election-server` đã bị xóa (#57). Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bầu cử.
+`modules/election-server` đã bị xóa (#57), trở lại (#86, #88), bị xóa (#89), lại trở lại (#94) và được gói W3 xóa lần nữa theo quyết định BD-01. Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bầu cử.
 
 ## Cấu trúc thư mục
 

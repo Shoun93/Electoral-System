@@ -64,7 +64,7 @@ Mục này thay cho các câu bên dưới nói pipeline đang khóa, ba cờ `f
 
 **Không có trong bản này:** bỏ phiếu trực tuyến, đăng ký và xác thực cử tri (R01, R02), PBFT/SmartBFT, backend, giao diện web, MLOps đầy đủ. File `KND – Hệ thống Bầu cử Điện tử.html` ở gốc kho là bản thiết kế giao diện cũ, có màn hình bỏ phiếu trực tuyến; nó nằm ngoài phạm vi (Q-09, C-003).
 
-**`modules/election-server` đã bị xóa khỏi `main` (#57).** Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bất kỳ cuộc bầu cử nào. Pull request #86 và #88 đã đưa module này trở lại `main`; #89 xóa lại ngày 2026-12-27 theo quyết định của PM (BD-01), nên câu trên lại đúng.
+**`modules/election-server` đã bị xóa khỏi `main` (#57).** Bản còn trong lịch sử Git không được triển khai, trình diễn hay dùng cho bất kỳ cuộc bầu cử nào. Pull request #86 và #88 đã đưa module này trở lại `main`; #89 xóa lại ngày 2026-12-27 theo quyết định của PM (BD-01). Pull request #94 lại đưa module trở lại; gói W3 xóa lần nữa theo BD-01.
 
 **Review trên `main`:** theo chủ kho, từ ngày 2026-12-27 việc merge vào `main` cần một review duyệt (BD-02). Đây là cài đặt trên GitHub, không kiểm được từ nội dung kho.
 
