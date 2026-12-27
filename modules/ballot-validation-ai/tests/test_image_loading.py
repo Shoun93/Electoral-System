@@ -23,6 +23,7 @@ import main                                                                  # n
 import preprocess                                                            # noqa: E402
 import stray_cnn                                                             # noqa: E402
 from test_wiring import PipelineCase                                         # noqa: E402
+from platform_support import SYMLINKS
 
 BOX = [10, 10, 40, 40]
 SECRET = "bi_mat_42"
@@ -55,14 +56,18 @@ class Folders(unittest.TestCase):
         self.outside = write(os.path.join(self.dir, "x.png"), self.png)
         write(os.path.join(self.raw, "ok.png"), self.png)
         write(os.path.join(self.raw, "a", "sub.png"), self.png)
-        os.symlink(self.outside, os.path.join(self.raw, "out_link.png"))
-        os.symlink(os.path.join(self.raw, "ok.png"), os.path.join(self.raw, "in_link.png"))
-        self.bad = ("../x.png", self.outside, os.path.join(self.raw, "ok.png"), "out_link.png", "a/../../x.png")
+        self.bad = ("../x.png", self.outside, os.path.join(self.raw, "ok.png"), "a/../../x.png")
+        self.links_inside = ()
+        if SYMLINKS:
+            os.symlink(self.outside, os.path.join(self.raw, "out_link.png"))
+            os.symlink(os.path.join(self.raw, "ok.png"), os.path.join(self.raw, "in_link.png"))
+            self.bad += ("out_link.png",)
+            self.links_inside = ("in_link.png",)
 
     def manifest(self, name):
         data = dict(preprocess.CFG["data"], raw_dir=self.raw, labels_csv=os.path.join(self.dir, "all.csv"),
                     boxes_json=os.path.join(self.dir, "boxes.json"), processed_npz=os.path.join(self.dir, "d.npz"))
-        with open(data["boxes_json"], "w") as f:
+        with open(data["boxes_json"], "w", encoding="utf-8") as f:
             json.dump({name: {"boxes": [BOX] * 5, "left_band": BOX, "extra_zone": BOX}}, f)
         with open(data["labels_csv"], "w", encoding="utf-8") as f:
             f.write(f"file,label,split,group_id,o_co_danh_dau\n{name},blank,train,g0,\n")
@@ -120,7 +125,7 @@ class TestPathGuard(Folders):
         self.assertNotIn(self.dir, str(caught.exception))
 
     def test_names_inside_the_folder_work(self):
-        for name in ("ok.png", "a/sub.png", "in_link.png", "a/../ok.png"):
+        for name in ("ok.png", "a/sub.png", "a/../ok.png", *self.links_inside):
             with self.subTest(name), self.manifest(name):
                 self.assertIsNotNone(preprocess.read_gray(preprocess.image_path(self.raw, name)))
                 self.assertEqual(len(preprocess.dataset_key()), 64)
@@ -134,7 +139,7 @@ class TestPipelineGuard(PipelineCase):
         data = self.load_dataset.return_value
         data["files"] = data["files"].astype("U64")
         data["files"][30] = "../x.png"                                   # phiếu đầu của Observed Test
-        with open(os.path.join(self.dir, "all.csv"), "w") as f:
+        with open(os.path.join(self.dir, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{n},{i % 2}\n" for i, n in enumerate(data["files"])))
         # Lượt đọc cho detections, và lượt băm ảnh (bỏ lượt trước để tới được nó).
         for label, extra in (("detections", {}), ("image_sha256", {"_detection_line": lambda *a: {}})):
@@ -211,7 +216,7 @@ class TestReadGray(Folders):
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import preprocess\n"
                 "print([preprocess.read_gray(p) is None for p in sys.argv[2:]])")
         run = subprocess.run([sys.executable, "-c", code, os.path.join(MODULE, "src"), *paths],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, timeout=120, encoding="utf-8")
         self.assertEqual(run.stdout, f"{[True] * len(paths)}\n", run.stderr)
         for word in (SECRET, self.dir, "Traceback", "Warning"):
             self.assertNotIn(word, run.stderr)
@@ -283,7 +288,7 @@ class TestUnusableManifestRows(Folders):
                  "index out of range": (good, "9")}
         for label, (layout, marked) in cases.items():
             with self.subTest(label), self.rows(name, marked):
-                with open(os.path.join(self.dir, "boxes.json"), "w") as f:
+                with open(os.path.join(self.dir, "boxes.json"), "w", encoding="utf-8") as f:
                     json.dump({"ok.png": good, **({name: layout} if layout else {})}, f)
                 self.assert_row_error(preprocess.build_processed)
 

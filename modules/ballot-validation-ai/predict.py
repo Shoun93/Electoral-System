@@ -21,6 +21,7 @@ cá nhân của phiếu giả lập nên là dữ liệu mật (LOCAL_SECRET).
 Giả định: thẻ cử tri cùng bố cục với bộ sinh dữ liệu (ô ở vị trí mẫu).
 """
 import argparse
+import contextlib
 import csv
 import hashlib
 import io
@@ -168,6 +169,10 @@ def load_thresholds(data, path):
                 or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
                 or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45", "tau_stray")) or th["leaf_min_n"] < 0:
             raise ValueError
+        limits = content.get("limits")
+        if not (isinstance(limits, dict) and limits.get("met") is True):
+            print("CẢNH BÁO: ngưỡng của run này không đạt giới hạn D-18 trên Train, hoặc run không ghi trạng thái đó "
+                  "(giới hạn kỹ thuật cho dữ liệu giả lập, không phải nghiệm thu hay kết luận pháp lý).", file=sys.stderr)
         return th
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
         sys.exit(f"Không đọc được ngưỡng PENDING_REVIEW từ {path} ({type(e).__name__}). Chạy main.py trước.")
@@ -209,13 +214,19 @@ def csv_target(path):
 
 def _create_private(path, data):
     """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi lỗi thì xóa file dở."""
-    with open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
-        try:
-            f.write(data)
-            f.flush()
-        except BaseException:
-            os.unlink(path)
-            raise
+    # Trên Windows mode "x" đi xuyên qua symlink trỏ vào chỗ chưa có file, nên kiểm tên trước; ở đó vẫn còn một
+    # khoảng nhỏ giữa lúc kiểm và lúc mở. Trên POSIX mode "x" đóng khoảng đó.
+    if os.path.lexists(path):
+        raise FileExistsError(f"Đích đã tồn tại, không ghi đè: {path}")
+    f = open(path, "xb", opener=lambda p, flags: os.open(p, flags, 0o600))
+    try:
+        f.write(data)
+        f.close()
+    except BaseException:
+        with contextlib.suppress(OSError):          # lỗi ghi mới là lỗi cần báo
+            f.close()                               # Windows không xóa được file còn mở
+        os.unlink(path)
+        raise
 
 
 def annotate(img_gray, layout, p_marks, label, out_path, conflict=False):
@@ -250,7 +261,8 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     if error:
         return {"error": error, "technical_label": None, "status": "PENDING_REVIEW",
                 "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(None).legal_label}
-    if img.shape != (IMG_H, IMG_W):
+    resized = img.shape != (IMG_H, IMG_W)
+    if resized:
         img = cv2.resize(img, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA)
     layout = default_layout() if own is None else own
     binary = binarize_fullres(img)
@@ -271,14 +283,18 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     # Quy tắc 1–3 ô chỉ được chuyển phiếu sang chờ duyệt, không kết luận gì. [Legal confirmation needed]
     conflict = bool(review_by_mark_count([k], p_marks)[0])
     pend = pend or conflict
+    reason = (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
+              "[Legal confirmation needed]"
+              if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7])))
+    if resized:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
+        pend = True
+        reason = f"Ảnh khác cỡ {IMG_W} x {IMG_H} nên đã co giãn: cần người xác minh. {reason}"
     annotated = ""
     if save_annotated:
         annotated = secrets.token_hex(8) + ".png"            # không bao giờ dùng tên ảnh gốc
         annotate(img, layout, p_marks[0], label, os.path.join(annotated_dir(), annotated), conflict)
     return {"technical_label": label, "description": DESCRIPTION[label],
-            "reason": (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
-                       "[Legal confirmation needed]"
-                       if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7]))),
+            "reason": reason,
             "confidence": round(float(proba[0, k]), 4),
             "status": "PENDING_REVIEW" if pend else "AUTO_CLASSIFIED",
             "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(label).legal_label,
@@ -319,6 +335,11 @@ def report(results, debug, interactive=False):
     print(f"  Chi tiết             : {source}chạy lại với --synthetic-debug-console")
 
 
+def _warn_default_boxes():
+    print("CẢNH BÁO: dùng ô mặc định (không có --layout, hoặc --layout thiếu mục). Ảnh sinh ra bị xoay tới 3 độ "
+          "nên ô có thể lệch: dùng --layout boxes.json.", file=sys.stderr, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input", nargs="?", help="file ảnh hoặc thư mục; bỏ trống để nhập tay")
@@ -342,6 +363,7 @@ def main():
     c45, cnn, th = load_models()
 
     if a.input is None:                                  # chế độ nhập tay
+        warned = False
         print("Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.")
         while True:
             try:
@@ -353,6 +375,9 @@ def main():
             if not os.path.isfile(p):
                 print("Không tìm thấy file.")
                 continue
+            if not warned and os.path.basename(p) not in layouts:
+                _warn_default_boxes()
+                warned = True
             report([predict_one(p, c45, cnn, th, layouts, a.annotate)], a.synthetic_debug_console, interactive=True)
         return
 
@@ -362,6 +387,8 @@ def main():
         paths = [a.input]
     if not paths:
         sys.exit(f"Không có ảnh {', '.join(EXTS)} trong {a.input}")
+    if any(os.path.basename(p) not in layouts for p in paths):
+        _warn_default_boxes()
     # Xáo lần nữa: thời điểm đọc của file nguồn vẫn lộ thứ tự xử lý.
     results = privacy.shuffled(predict_one(p, c45, cnn, th, layouts, a.annotate) for p in paths)
     report(results, a.synthetic_debug_console)
@@ -381,4 +408,7 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     main()

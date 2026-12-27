@@ -279,6 +279,9 @@ def main(argv):
         digest = hashlib.sha256(data).hexdigest()
         report = {**reconcile(*load(data)), "input_sha256": digest}
         out = (json.dumps(report, indent=1, sort_keys=True) + "\n").encode()
+        # Trên Windows mode "x" đi xuyên qua symlink trỏ vào chỗ chưa có file, nên kiểm tên trước.
+        if os.path.lexists(argv[1]):
+            raise FileExistsError(f"report đã tồn tại, không ghi đè: {argv[1]}")
         f = open(argv[1], "xb")                                  # "x": không ghi đè report cũ hay chính export
         try:
             with f:
@@ -295,4 +298,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     sys.exit(main(sys.argv[1:]))

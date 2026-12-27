@@ -61,11 +61,16 @@ nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_ris
 | `coverage_min` | 0.72 (PM chọn; không có nguồn nào khác) |
 | `selective_risk_max` | 0.02, trên giá trị điểm |
 | Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
-| Thứ tự khi không đạt | ít ràng buộc bị trượt hơn, rồi screening recall, rồi coverage (PM chưa quyết trường hợp này). Khi không cấu hình nào trượt ít hơn hai giới hạn, thứ tự này có thể chọn "chuyển duyệt mọi phiếu" (coverage 0), nên PM phải quyết định trước một lượt chạy |
+| Thứ tự khi không đạt (D-18b, B2; PM quyết định ngày 2026-12-26 cho dữ liệu giả lập) | ít giới hạn bị trượt hơn; rồi không "chuyển duyệt mọi phiếu"; rồi screening recall, chỉ tính đến 0.98; rồi selective risk thấp hơn, chỉ tính đến 0.02 (bằng hoặc dưới ngưỡng là như nhau); rồi coverage cao hơn; hòa hết thì giữ cấu hình đầu tiên của lưới |
 | Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
 | CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
 
 - Coverage 0.80 và 0.34 vẫn **không** được phê duyệt.
+- Trượt giới hạn không làm run dừng: `thresholds.json` vẫn được ghi. `metrics.json` ghi `limits` (đạt hay `KHÔNG ĐẠT`,
+  và giới hạn nào) cho lựa chọn cuối, từng fold ngoài và ước lượng gộp; màn hình in ba dòng `[D-18]`. Observed Test
+  không có trạng thái này. **`predict.py` không hiển thị trạng thái này**: người dùng ngưỡng phải tự đọc `metrics.json`.
+- Khi recall 0.98 hoặc giới hạn risk chỉ đạt được bằng cách chuyển duyệt phần lớn phiếu, coverage được chọn có thể gần
+  0, vì recall và risk đứng trước coverage (B2). Mới đo bằng xác suất tự đặt, không phải bằng mô hình.
 - Ba ràng buộc được so trên tỉ số chưa làm tròn (tính lại từ số đếm trong báo cáo); số ghi ra vẫn làm tròn 4 chữ số.
 - Lệnh mặc định `python src/ablation.py <run>/ablation_outer_oof.npz <thư_mục>` cho đúng estimand trên. Báo cáo còn có
   accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.
@@ -111,7 +116,7 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 ### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
 
 1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
-   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0; quyết định của PM về thứ tự khi không cấu hình nào đạt (mục 2). Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
+   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0. Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
    `configs/config.yaml` trên nhánh chạy.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
@@ -169,13 +174,52 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - Kho mở cam kết (`<run_id>/ballot_salts_SECRET_LOCAL_ONLY.enc`) và bản ghi khóa của nó (`keys/<run_id>.dek.json`) không
   bao giờ bị ghi đè. `manifest.json` chỉ ghi SHA-256 của kho. Sao lưu hai file này ở hai nơi khác nhau.
   `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link; nếu không, run dừng ở bước ghi các file này.
-- `results_dir` cũng cần hard link; nếu không, run dừng **sau khi huấn luyện**. Chi tiết và giới hạn:
-  [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
+- `results_dir` cũng cần hard link. `main.py` thử cả hai thư mục trước khi vào sổ Observed Test và trước khi đọc dữ liệu.
+  Giới hạn: [release notes](../../docs/release/RELEASE_NOTES.md) mục 10.
 - Nhật ký mở kho, đổi khóa và hủy nằm trong `BALLOT_SECRETS_DIR/custodian_log/`.
 - Kết quả cũ trong `results/` không được tự chuyển. Bản mã salt nằm trong repo phải được đưa ra ngoài trước khi giải mã.
 - Nếu tìm thấy file `*.key_PROPOSED_FALLBACK_NOT_KMS`: báo PM, không dùng và không tự xóa.
 - Thời hạn lưu, sao lưu và cách hủy các file này chưa được quy định `[Legal confirmation needed]` (PD-32).
   Trước khi có quyết định: chỉ dùng dữ liệu giả lập, không sao chép ra nơi khác, không tự xóa.
+
+### Lệnh cho một lượt chạy được phê duyệt (**NOT RUN**)
+
+**Lượt chạy đang bị khóa.** Nó cần văn bản cho phép của PM, ghi tên người vận hành. Ba cờ và các giá trị D-18 chỉ được
+đặt trên nhánh chạy của người vận hành đó (mục 4). Các lệnh dưới đây không mở khóa: chạy chúng trên nhánh chưa được mở
+thì `main.py` dừng với `PolicyNotApprovedError`.
+
+Cài thư viện theo bước 2 của [README gốc](../../README.md). Chạy từ thư mục gốc kho, trong môi trường đã kích hoạt.
+
+Tạo khóa **một lần**. Khóa nằm trong file 0600 ngoài Git (hoặc trong trình quản lý mật khẩu của người vận hành); lịch sử
+shell chỉ ghi lệnh, không ghi khóa. `set -C` không cho ghi đè khóa đã có.
+
+```bash
+mkdir -p -m 700 "$HOME/ballot-key"
+(set -C; umask 077; python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > "$HOME/ballot-key/salt.key")
+```
+
+Nếu lệnh tạo khóa báo lỗi (ví dụ thiếu `cryptography`), một file `salt.key` rỗng còn lại và `set -C` từ chối lần chạy lại: xóa file rỗng đó trước.
+Mất file khóa thì không mở được kho của các lượt đã chạy: sao lưu ở nơi an toàn, không đặt cùng kho.
+
+Đặt hai biến, sinh dữ liệu đúng chỗ `config.yaml` đọc (`data/` trong module), rồi chạy:
+
+```bash
+export BALLOT_SALT_KEY="$(cat "$HOME/ballot-key/salt.key")"
+export BALLOT_SECRETS_DIR="$HOME/ballot-secrets"
+python dataset/generate_dataset.py --out modules/ballot-validation-ai
+cd modules/ballot-validation-ai
+python main.py
+```
+
+Bộ sinh từ chối nếu `data/` đã có dữ liệu; khi đó bỏ dòng sinh. `main.py` in thời gian của từng bước, từng ensemble và
+từng fold ngoài; nếu lỗi, `log.txt` của run ghi loại lỗi và các dòng mã (không ghi thông báo lỗi; thông báo ở màn hình).
+Suy luận trên ảnh do bộ sinh tạo ra phải kèm `--layout`:
+
+```bash
+python predict.py data/raw --layout data/labels/boxes.json
+```
+
+Ảnh khác cỡ 1200 x 850 được co giãn và luôn chuyển `PENDING_REVIEW`.
 
 ## 6. Quyền riêng tư của kết quả (A02)
 

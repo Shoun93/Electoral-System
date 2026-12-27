@@ -22,6 +22,7 @@ import opening_store as opstore                                # noqa: E402
 import secrets_store as sec                                    # noqa: E402
 from commitment import commit_hash                              # noqa: E402
 from preprocess import check_group_disjoint, split_train_val  # noqa: E402
+from platform_support import SYMLINKS, relative
 
 
 class TestC45(unittest.TestCase):
@@ -198,7 +199,7 @@ class TestSecretsStore(unittest.TestCase):
     def test_t_fc_05_fallback_key_file_is_ignored(self):
         self.write()
         fallback = self.path + ".key_PROPOSED_FALLBACK_NOT_KMS"
-        with open(fallback, "w") as f:
+        with open(fallback, "w", encoding="utf-8") as f:
             f.write(os.environ.pop("BALLOT_SALT_KEY"))
         with mock.patch("builtins.open", side_effect=open) as spy, self.assertRaises(sec.SecretKeyError):
             self.read()
@@ -234,9 +235,10 @@ class TestSecretsStore(unittest.TestCase):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
         os.makedirs(os.path.join(repo, "sub"))
-        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
-        inside = {"trực tiếp": repo, "symlink": link, "..": os.path.join(self.dir, "x", "..", "repo"),
-                  "tương đối": os.path.relpath(repo)}
+        inside = {"trực tiếp": repo, "..": os.path.join(self.dir, "x", "..", "repo"), **relative(repo)}
+        if SYMLINKS:
+            os.symlink(os.path.join(repo, "sub"), link)      # .git không nhìn thấy được qua link
+            inside["symlink"] = link
         for name, path in inside.items():
             with self.subTest(name), self.assertRaises(sec.SecretPathError):
                 self.write(path)
@@ -266,7 +268,7 @@ class TestSecretsStore(unittest.TestCase):
             path = abspath(CFG["data"][name])
             with self.subTest(name):
                 self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=MODULE_DIR).returncode, 0)
-                tracked = subprocess.run(["git", "ls-files", "--", path], cwd=MODULE_DIR, capture_output=True, text=True)
+                tracked = subprocess.run(["git", "ls-files", "--", path], cwd=MODULE_DIR, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual((tracked.returncode, tracked.stdout), (0, ""))
 
 
@@ -412,9 +414,9 @@ class TestRegressions(unittest.TestCase):
             data = dict(preprocess.CFG["data"], raw_dir=d, labels_csv=os.path.join(d, "all.csv"),
                         boxes_json=os.path.join(d, "boxes.json"), processed_npz=os.path.join(d, "d.npz"))
             box = [10, 10, 40, 40]
-            with open(data["boxes_json"], "w") as f:
+            with open(data["boxes_json"], "w", encoding="utf-8") as f:
                 json.dump({"a.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-            with open(data["labels_csv"], "w") as f:
+            with open(data["labels_csv"], "w", encoding="utf-8") as f:
                 f.write("file,label,split,group_id,o_co_danh_dau\na.png,blank,train,g0,\n")
             img = os.path.join(d, "a.png")
             cv2.imwrite(img, np.full((60, 60), 255, np.uint8))

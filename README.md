@@ -26,7 +26,7 @@ Dữ liệu giả lập dùng chung: [`dataset/generate_dataset.py`](dataset/gen
 ```
 Electoral-System/
 ├── README.md
-├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02 (chưa chạy test Node benchmark/)
+├── .github/workflows/phase1-tests.yml  # CI: unit test Python, gofmt/go vet/go test Go, bộ bằng chứng I02, test Node, unit test trên Windows
 ├── Dockerfile                          # container cho pipeline Python (build từ gốc repo; chưa build kiểm chứng)
 ├── .dockerignore
 ├── KND – Hệ thống Bầu cử Điện tử.html  # bản thiết kế giao diện cũ ngoài phạm vi (xem docs/release/RELEASE_NOTES.md)
@@ -67,6 +67,8 @@ Làm theo đúng thứ tự. Mỗi bước có lệnh kiểm tra để xác nh�
 | Docker | Chạy Fabric test-network, build image | Không chạy được trên Google Colab |
 | GPU (tùy chọn) | Huấn luyện CNN nhanh hơn | Trên CPU, CNN toàn ảnh mất khoảng 20 phút |
 
+**Windows:** dùng WSL2. Trong WSL2, chạy `git config --global core.autocrlf false` trước khi clone, để Git không đổi ký tự xuống dòng của file. Chạy trực tiếp trên Windows (không qua WSL2): pipeline và `main.py` **NOT RUN**; kết quả unit test xem ở job CI `windows-tests`. Giới hạn trên Windows: [release notes](docs/release/RELEASE_NOTES.md) mục 10. `main.py`, `predict.py`, hai bộ sinh dữ liệu, `run_msr.py`, `reconcile_ledger.py` và `plot_results.py` tự đặt output là UTF-8.
+
 ### Bước 1 — Lấy mã
 
 ```bash
@@ -78,19 +80,28 @@ Kiểm tra: `git log --oneline -1` cho ra commit mới nhất của `main`.
 
 ### Bước 2 — Cài thư viện Python
 
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate                      # Windows: .venv\Scripts\activate
-pip install -r modules/ballot-validation-ai/requirements.txt
-```
-
-Không có GPU, cài torch bản CPU trước để tránh tải bản CUDA:
+Ubuntu 24.04 không có `python3.11`, nên lấy Python 3.11 qua `uv` (cần gói `python3-venv`):
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+python3 -m venv ~/uvenv && ~/uvenv/bin/pip install uv
+~/uvenv/bin/uv venv --python 3.11 --seed ~/es311
+source ~/es311/bin/activate
+cd modules/ballot-validation-ai
+python -m pip install --require-hashes --no-deps -r requirements.lock
+python -m pip install --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+python -m pip check
+cd ../..                                        # về gốc repo
 ```
 
-CI và `Dockerfile` cài từ `modules/ballot-validation-ai/requirements.lock` (phiên bản và hash, chưa gồm torch). `requirements.txt` chỉ có cận dưới, nên cài tại chỗ như trên không bị khóa phiên bản.
+Máy Linux hoặc WSL2 có GPU NVIDIA: thay dòng cài torch bản CPU bằng dòng dưới (cài kèm các phụ thuộc của torch, không kiểm hash), rồi kiểm tra torch thấy GPU và chạy cổng CUDA. **Cổng phải đạt trước mọi lượt chạy được phê duyệt.** Các lệnh này **NOT RUN** khi soạn (máy không có GPU).
+
+```bash
+python -m pip install torch==2.16.0
+python -c "import torch; print(torch.cuda.is_available())"    # phải in True
+(cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
+```
+
+Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`, torch bản CPU từ chỉ mục của PyTorch (hash của torch chưa được ghim). Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. **Chưa chạy**: dòng torch và `pip check` (máy soạn không tới được chỉ mục PyTorch), và toàn bộ trên WSL2. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
 
@@ -104,7 +115,7 @@ python dataset/generate_dataset.py --out modules/ballot-validation-ai
 
 Sinh 2500 ảnh (500 mỗi nhãn), seed 42, ghi vào `modules/ballot-validation-ai/data/`. Để thử nhanh, thêm `--samples-per-class 40` (200 ảnh). Bộ sinh không ghi đè: nếu một thư mục con của `data/` đã có nội dung thì nó từ chối, hãy chuyển dữ liệu cũ đi hoặc dùng `--out` khác. Muốn ảnh giống từng điểm ảnh phải cùng font, seed, Pillow và numpy (ghi trong `data/metadata/rules.json`); `--font-dir DIR` buộc dùng đúng `DejaVuSerif.ttf` và `DejaVuSerif-Bold.ttf` trong `DIR`.
 
-Kiểm tra: dòng cuối in `VALIDATION: PASS`.
+Kiểm tra: dòng áp chót in `VALIDATION: PASS`, dòng cuối bắt đầu bằng `Xong:`.
 
 ### Bước 4 — Chạy đơn vị kiểm thử
 
@@ -113,7 +124,7 @@ cd modules/ballot-validation-ai
 python -m unittest discover -s tests -v
 ```
 
-Kiểm tra: dòng cuối là `OK`.
+Kiểm tra: dòng cuối là `OK`. Trên Windows dòng cuối có thể kèm số test bị bỏ qua.
 
 ### Bước 5 — Pipeline AI (đang khóa)
 
@@ -121,7 +132,13 @@ Kiểm tra: dòng cuối là `OK`.
 python main.py
 ```
 
-Hiện tại lệnh này **dừng có chủ đích** với `PolicyNotApprovedError`. Điều kiện mở khóa: [`docs/audit/phase1_status.md`](docs/audit/phase1_status.md). `predict.py` cần một run hoàn tất nên cũng chưa dùng được.
+Hiện tại lệnh này **dừng có chủ đích** với `PolicyNotApprovedError`. Điều kiện mở khóa: [`docs/audit/phase1_status.md`](docs/audit/phase1_status.md). `predict.py` cần một run hoàn tất nên cũng chưa dùng được. Lệnh chuẩn bị một lượt chạy được phê duyệt: [README module AI](modules/ballot-validation-ai/README.md), mục 5.
+
+Sau khi có run hoàn tất, với ảnh do bộ sinh tạo ra phải truyền `--layout` (ảnh bị xoay tới 3 độ, ô mặc định có thể lệch):
+
+```bash
+python predict.py data/raw --layout data/labels/boxes.json
+```
 
 Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh thư mục kho và ngoài Git (không ghi đè). Các đường dẫn `results/` dưới đây tính từ `electoral-local/`:
 
@@ -171,15 +188,7 @@ Không commit thư mục `organizations/`, khóa hay MSP.
 
 ### Bước 8 — Chạy bằng Docker (tùy chọn)
 
-Image này chỉ chạy pipeline AI, không chạy Fabric:
-
-```bash
-docker build -t ballot-ai .
-mkdir -p ../electoral-local
-docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
-```
-
-Dockerfile và lệnh trên chưa được kiểm chứng. Container chạy `main.py`, hiện dừng ở khóa phê duyệt (bước 5). Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. Image không chứa `data/`, nên lượt chạy đó còn phải mount dữ liệu giả lập. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
+Image này chỉ chạy pipeline AI, không chạy Fabric. Lệnh và giới hạn ở [mục 3](#3-chạy-bằng-docker).
 
 ## 1. Module kiểm phiếu bằng AI
 
@@ -329,7 +338,7 @@ Tóm tắt thiết kế:
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT, SmartBFT | ❌ Chưa làm |
-| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI không chạy test Node của `benchmark/` |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI chỉ chạy test Node với gateway giả |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)
@@ -339,9 +348,12 @@ Tóm tắt thiết kế:
 cd modules/ballot-validation-ai && python main.py && cd -     # hiện dừng ở khóa phê duyệt (bước 5)
 
 # Mạng 2 tổ chức rồi thêm Org3
-curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh
-bash install-fabric.sh docker samples binary
-cd fabric-samples/test-network
+cd "$HOME"
+curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
+bash install-fabric.sh --fabric-version 3.1.5 docker samples binary
+# fabric-samples không có tag v3.x, nên lấy đúng commit đã đối chiếu
+git -C "$HOME/fabric-samples" checkout 5789681b4f4d24e58fa40f19a69f5496892374b6
+cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
 
@@ -356,15 +368,22 @@ Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f
 
 ## 3. Chạy bằng Docker
 
-Container này chỉ chạy pipeline Python:
+Container này chỉ chạy pipeline Python, **chỉ trên CPU** (torch bản CPU). Image không có `git`, nên run trong container không ghi commit và in một dòng cảnh báo. Chạy từ thư mục gốc repo, sau khi đã sinh dữ liệu (bước 3) và tạo khóa ([README module AI](modules/ballot-validation-ai/README.md), mục 5). **NOT RUN**: image và các lệnh này chưa được kiểm chứng.
 
 ```bash
 docker build -t ballot-ai .
-mkdir -p ../electoral-local
-docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
+export BALLOT_SALT_KEY="$(cat "$HOME/ballot-key/salt.key")"
+BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
+  -v ballot-local:/electoral-local \
+  -v "$PWD/modules/ballot-validation-ai/data:/app/modules/ballot-validation-ai/data:ro" \
+  -e BALLOT_SALT_KEY -e BALLOT_SECRETS_DIR ballot-ai
 ```
 
-Chạy từ thư mục gốc repo. Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](modules/ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Dockerfile khai user 10001, nên thư mục mount phải cho user đó ghi được (các thư mục con `results`, `processed` và thư mục bí mật phải thuộc user đó, quyền 0700); lệnh trên chưa bảo đảm điều này. Image không chứa `data/`, nên lượt chạy đó còn phải mount dữ liệu giả lập. `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
+- `ballot-local` là volume có tên: khi còn trống, Docker chép chủ sở hữu (user 10001) và quyền 0700 của các thư mục trong image vào đó. Thư mục mount từ máy (bind mount) không được như vậy, nên `main.py` sẽ từ chối hoặc không ghi được.
+- Kết quả, cache và kho mở cam kết nằm trong volume này và còn lại sau `--rm`. Xóa volume là mất chúng.
+- `data/` được mount chỉ đọc; user 10001 phải đọc được các file.
+- Hai biến được truyền theo tên, giá trị không nằm trên dòng lệnh `docker`. Người có quyền dùng Docker trên máy vẫn đọc được biến môi trường của container.
+- Pipeline hiện dừng ở khóa phê duyệt (bước 5). `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
 
 ## 4. Giới hạn
 

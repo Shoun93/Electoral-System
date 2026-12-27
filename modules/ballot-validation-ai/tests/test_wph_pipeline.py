@@ -57,7 +57,7 @@ class NestedCase(PipelineCase):
             with open(os.path.join(self.raw, name), "wb") as f:
                 f.write(name.encode())
         self.has_stray = np.arange(n) % 3 == 0
-        with open(self.cfg["data"]["labels_csv"], "w") as f:
+        with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{int(s)}\n" for name, s in zip(self.files, self.has_stray)))
         rows = np.arange(n)
         # nhóm có tên người và nhãn, để chứng minh không giá trị gốc nào còn lại trong file mảng nhãn
@@ -184,7 +184,8 @@ class TestIsolationInThePipeline(NestedCase):
         self.assertEqual(metrics["invalid_to_valid_oof"]["use"], USE)
         final.assert_called_once()
         self.assertEqual(set(self.read_json("thresholds.json")),
-                         {"tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source"})
+                         {"tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source", "limits"})
+        self.assertEqual(self.read_json("thresholds.json")["limits"], chosen["limits"])
         self.assertIn(f"hybrid_acc_oof: {USE}", self.printed)
         with open(os.path.join(self.results, "metrics_log.json"), encoding="utf-8") as f:
             self.assertIn(USE, f.read())

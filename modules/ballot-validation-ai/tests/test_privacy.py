@@ -25,6 +25,7 @@ import fabric_integration as fi
 import merkle
 import opening_store as opstore
 import privacy
+from platform_support import SYMLINKS
 
 N_TRAIN, N_TEST = 300, 200                                            # sau khi tách validation còn >= 200 dòng train
 FORBIDDEN_FIELDS = {"file", "filename", "path", "group_id", "groups", "row", "row_index", "name", "cccd", "dob",
@@ -92,7 +93,7 @@ class FakeRunCase(PipelineCase):
         for name in self.names:
             with open(os.path.join(self.raw, name), "wb") as f:
                 f.write(name[::-1].encode())
-        with open(self.cfg["data"]["labels_csv"], "w") as f:
+        with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for name, i in zip(self.names, order)))
         self.load_dataset.return_value = {
             "X": np.zeros((n, 2, 2), np.float32), "F": np.column_stack([self.conf, label, np.zeros((n, 6))]),
@@ -368,7 +369,7 @@ class TestExport(FakeRunCase):
             self.assert_not_exported()
         rewrite(good, relock=True)
         extra = os.path.join(self.run_dir, "extra.csv")
-        with self.subTest("file chưa phân loại"), open(extra, "w"):
+        with self.subTest("file chưa phân loại"), open(extra, "w", encoding="utf-8"):
             self.assert_not_exported()
         os.unlink(extra)
         out = self.export()
@@ -414,7 +415,9 @@ class TestExport(FakeRunCase):
                 refused()
 
     def test_run_without_batch_file_is_not_exported(self):
-        os.unlink(os.path.join(self.run_dir, "fabric_batch.json"))
+        path = os.path.join(self.run_dir, "fabric_batch.json")
+        os.chmod(path, 0o600)                       # artifact đã khóa: Windows không xóa được file chỉ đọc
+        os.unlink(path)
         self.assert_not_exported()
 
     def test_batch_with_a_file_map_is_not_exported(self):
@@ -466,7 +469,7 @@ class TestInventory(FakeRunCase):
         for place, top in places.items():
             for path in tree(top)[1]:
                 if place != "results" or not path.startswith(runs + os.sep):
-                    name = os.path.relpath(path, top)
+                    name = os.path.relpath(path, top).replace(os.sep, "/")
                     inventory[f"{place}/{name}"] = privacy.classify(place, name)
         self.assertEqual({n for n, c in inventory.items() if c == privacy.SHAREABLE},
                          {"run/fabric_batch.json", "export/fabric_batch.json", "export/export_manifest.json"})
@@ -538,6 +541,10 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
+    # WP-Q: không có --layout thì có thêm một dòng cố định, giống nhau cho mọi nhãn.
+    DEFAULT_BOXES = ("CẢNH BÁO: dùng ô mặc định (không có --layout, hoặc --layout thiếu mục). Ảnh sinh ra bị xoay "
+                     "tới 3 độ nên ô có thể lệch: dùng --layout boxes.json.\n")
+
     def quiet(self, processed, unreadable=0, names=0, interactive=False):
         """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
         hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
@@ -551,9 +558,10 @@ class TestPredictPrivacy(PredictCase):
     def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
         image = os.path.join(self.raw, "0.png")
         prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
-        cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
-                 ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
-                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
+        boxes = self.DEFAULT_BOXES
+        cases = (("file", [image], (), boxes + self.quiet(1)), ("folder", [self.raw], (), boxes + self.quiet(40)),
+                 ("annotate", [image, "--annotate"], (), boxes + self.quiet(1, names=1)),
+                 ("interactive", [], (image, image), prompt + boxes + self.quiet(1, interactive=True) * 2))
         for label in range(5):
             for n in (0, 1, 3, 5):
                 for name, argv, typed, expected in cases:
@@ -562,10 +570,10 @@ class TestPredictPrivacy(PredictCase):
 
     def test_console_without_flag_counts_unreadable_images(self):
         bad = os.path.join(self.raw, "bad.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.DEFAULT_BOXES + self.quiet(41, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.DEFAULT_BOXES + self.quiet(1, unreadable=1))
 
     def test_csv_without_an_input_is_refused_before_loading(self):
         with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:
@@ -606,21 +614,24 @@ class TestPredictPrivacy(PredictCase):
 
     def test_unreadable_image_is_not_named(self):
         bad = os.path.join(self.raw, "TEN_RIENG.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
         broken = os.path.join(self.raw, "TEN_RIENG_2.png")
-        os.symlink(os.path.join(self.dir, "TEN_RIENG_3.png"), broken)
+        images = [bad]
+        if SYMLINKS:
+            os.symlink(os.path.join(self.dir, "TEN_RIENG_3.png"), broken)
+            images.append(broken)
         with tempfile.TemporaryFile() as err:                         # OpenCV in thẳng ra fd 2
             saved = os.dup(2)
             os.dup2(err.fileno(), 2)
             try:
-                printed = self.run_cli(bad, "--synthetic-debug-console") + self.run_cli(broken, "--synthetic-debug-console")
+                printed = "".join(self.run_cli(image, "--synthetic-debug-console") for image in images)
             finally:
                 os.dup2(saved, 2)
                 os.close(saved)
             err.seek(0)
             self.assertNotIn("TEN_RIENG", printed + err.read().decode())
-        self.assertEqual(printed.count("LỖI: không đọc được ảnh"), 2)
+        self.assertEqual(printed.count("LỖI: không đọc được ảnh"), len(images))
 
     def test_t_priv_07_no_option_creates_a_file_map(self):
         out = io.StringIO()

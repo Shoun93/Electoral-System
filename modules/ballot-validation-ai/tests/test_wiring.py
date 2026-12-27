@@ -26,6 +26,7 @@ from decision import confidences, is_pending, review_by_mark_count, screening_re
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
 from stray_cnn import StrayNet, stray_threshold                              # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
+from platform_support import MKFIFO, SYMLINKS, needs_symlinks, relative
 
 POSIX = unittest.skipUnless(os.name == "posix", "quyền POSIX")
 
@@ -67,7 +68,7 @@ class PipelineCase(unittest.TestCase):
         files = np.array([f"{i}.png" for i in range(n)])
         for name in files:
             cv2.imwrite(os.path.join(raw, name), np.full((850, 1200), 255, np.uint8))
-        with open(os.path.join(d, "all.csv"), "w") as f:
+        with open(os.path.join(d, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for i, name in enumerate(files)))
         data = {"X": np.zeros((n, 8, 8), np.float32), "F": np.random.default_rng(0).random((n, 8)),
                 "C": np.zeros((n, 5, 48, 48), np.float32), "M": np.zeros((n, 5), int), "y": y, "files": files,
@@ -132,10 +133,12 @@ class PipelineCase(unittest.TestCase):
         repo, link = os.path.join(self.dir, "repo"), os.path.join(self.dir, "link")
         os.makedirs(os.path.join(repo, ".git"))
         os.mkdir(os.path.join(repo, "sub"))
-        os.symlink(os.path.join(repo, "sub"), link)          # .git không nhìn thấy được qua link
-        return {"trực tiếp": os.path.join(repo, name), "symlink": os.path.join(link, name),
-                "..": os.path.join(self.dir, "x", "..", "repo", name),
-                "tương đối": os.path.relpath(os.path.join(repo, name), MODULE)}
+        paths = {"trực tiếp": os.path.join(repo, name), "..": os.path.join(self.dir, "x", "..", "repo", name),
+                 **relative(os.path.join(repo, name), MODULE)}
+        if SYMLINKS:
+            os.symlink(os.path.join(repo, "sub"), link)      # .git không nhìn thấy được qua link
+            paths["symlink"] = os.path.join(link, name)
+        return paths
 
     def write_processed(self):
         """Dựng file .npz thật bằng build_processed() với một ảnh tổng hợp. Trả về mock.DEFAULT."""
@@ -143,9 +146,9 @@ class PipelineCase(unittest.TestCase):
         src = os.path.join(self.dir, "src")
         os.mkdir(src)
         cv2.imwrite(os.path.join(src, "0.png"), np.full((850, 1200), 255, np.uint8))
-        with open(os.path.join(src, "boxes.json"), "w") as f:
+        with open(os.path.join(src, "boxes.json"), "w", encoding="utf-8") as f:
             json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-        with open(os.path.join(src, "all.csv"), "w") as f:
+        with open(os.path.join(src, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
         data = dict(main.CFG["data"], raw_dir=src, labels_csv=os.path.join(src, "all.csv"),
                     boxes_json=os.path.join(src, "boxes.json"))
@@ -262,6 +265,7 @@ class TestPreflight(PipelineCase):
                     self.assertEqual(mode(path), loose)
                     os.rmdir(path)
 
+    @needs_symlinks
     def test_t_ls_01_runs_or_cache_linked_into_work_tree(self):
         repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(repo, ".git"))
@@ -381,15 +385,16 @@ class TestPredictOutputs(PredictCase):
                 self.assert_refused(image, "--annotate", results=path)
         os.makedirs(self.results, 0o700)
         os.chmod(os.path.join(self.dir, "repo"), 0o700)              # để chỉ kiểm tra git work tree từ chối
-        os.symlink(os.path.join(self.dir, "repo"), self.annotated)
-        with self.subTest("annotated là symlink vào repo"):
-            self.assert_refused(image, "--annotate")
-            with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
-                predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
-                                                     predict_proba=lambda H: np.eye(5)[[0]]),
-                                    ([MarkCNN()], [StrayNet()]),
-                                    {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
-            self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
+        if SYMLINKS:
+            os.symlink(os.path.join(self.dir, "repo"), self.annotated)
+            with self.subTest("annotated là symlink vào repo"):
+                self.assert_refused(image, "--annotate")
+                with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
+                    predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
+                                                         predict_proba=lambda H: np.eye(5)[[0]]),
+                                        ([MarkCNN()], [StrayNet()]),
+                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
+                self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX
     def test_t_ls_07_outside_targets_are_private(self):
@@ -415,8 +420,11 @@ class TestPredictOutputs(PredictCase):
         first, outside = os.path.join(self.annotated, "aa.png"), os.path.join(self.dir, "outside")
         with open(first, "wb") as f:
             f.write(b"old")
-        os.symlink(outside, os.path.join(self.annotated, "bb.png"))
-        for name in ("aa", "bb"):                                    # tên ngẫu nhiên trùng file có sẵn
+        taken = ["aa"]
+        if SYMLINKS:
+            os.symlink(outside, os.path.join(self.annotated, "bb.png"))
+            taken.append("bb")
+        for name in taken:                                           # tên ngẫu nhiên trùng file có sẵn
             with mock.patch.object(predict.secrets, "token_hex", return_value=name), self.assertRaises(FileExistsError):
                 self.run_cli(os.path.join(self.raw, "0.png"), "--annotate")
         with open(first, "rb") as f:
@@ -428,28 +436,83 @@ class TestPredictOutputs(PredictCase):
         locked, store, fifo, folder = (os.path.join(self.dir, n) for n in
                                        ("predictions.csv", "opening_store.enc", "fifo.csv", "folder.csv"))
         for path in (locked, store):
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("giữ nguyên")
         os.chmod(locked, 0o400)                                      # artifact đã khóa của một run
         writable = os.path.join(self.dir, "old.csv")
-        with open(writable, "w") as f:
+        with open(writable, "w", encoding="utf-8") as f:
             f.write("giữ nguyên")
         dangling = os.path.join(self.dir, "dangling.csv")
-        os.symlink(os.path.join(self.dir, "elsewhere.csv"), dangling)
-        os.mkfifo(fifo)
+        special = []
+        if SYMLINKS:
+            os.symlink(os.path.join(self.dir, "elsewhere.csv"), dangling)
+            special.append(dangling)
+        if MKFIFO:
+            os.mkfifo(fifo)
+            special.append(fifo)
         os.mkdir(folder)
         image = os.path.join(self.raw, "0.png")
-        for path in (locked, writable, store, dangling, fifo, folder, image, os.path.join(self.dir, "missing", "out.csv")):
+        for path in (locked, writable, store, *special, folder, image, os.path.join(self.dir, "missing", "out.csv")):
             with self.subTest(os.path.basename(path)):
                 self.assert_refused(image, "--csv", path)
         for path in (locked, writable, store):
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "giữ nguyên")
 
     def test_t_ls_07_failed_write_leaves_no_partial_file(self):
-        with self.assertRaises(TypeError):
+        opened, closed, real_open, real_unlink = [], [], open, os.unlink
+
+        def spy_open(*args, **kwargs):
+            opened.append(real_open(*args, **kwargs))
+            return opened[-1]
+
+        def spy_unlink(path):
+            closed.append(opened[-1].closed)                         # Windows không xóa được file còn mở
+            real_unlink(path)
+
+        with mock.patch.object(predict, "open", spy_open, create=True), mock.patch.object(os, "unlink", spy_unlink), \
+                self.assertRaises(TypeError):
             predict._create_private(self.csv, None)                  # lỗi khi ghi, sau khi file đã được tạo
+        self.assertEqual(closed, [True])
         self.assertFalse(os.path.exists(self.csv))
+
+    def test_t_ls_07_write_error_is_not_replaced_by_close_error(self):
+        stream = mock.Mock()
+        stream.write.side_effect, stream.close.side_effect = ValueError("write"), OSError("close")
+        with mock.patch.object(predict, "open", return_value=stream, create=True), \
+                mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(ValueError, "write"):
+            predict._create_private(self.csv, b"x")
+        unlink.assert_called_once_with(self.csv)
+
+    def test_t_ls_07_close_error_after_a_good_write_is_reported(self):
+        stream = mock.Mock()                                         # đĩa đầy chỉ lộ ra khi đóng file
+        stream.close.side_effect = OSError("close")
+        with mock.patch.object(predict, "open", return_value=stream, create=True), \
+                mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(OSError, "close"):
+            predict._create_private(self.csv, b"x")
+        unlink.assert_called_once_with(self.csv)
+
+    def test_t_ls_07_name_created_after_the_check_is_not_overwritten(self):
+        with open(self.csv, "wb") as f:
+            f.write(b"old")
+        with mock.patch.object(os.path, "lexists", return_value=False), self.assertRaises(FileExistsError):
+            predict._create_private(self.csv, b"new")
+        with open(self.csv, "rb") as f:
+            self.assertEqual(f.read(), b"old")
+
+    @needs_symlinks
+    def test_t_ls_07_dangling_symlink_refused_even_if_open_follows_it(self):
+        link, outside = os.path.join(self.dir, "link.csv"), os.path.join(self.dir, "outside")
+        os.symlink(outside, link)
+        real_open = open
+
+        def follow(path, *args, **kwargs):                           # như mode "x" trên Windows
+            return real_open(os.path.realpath(path), *args, **kwargs)
+
+        with mock.patch.object(predict, "open", follow, create=True), self.assertRaises(FileExistsError):
+            predict._create_private(link, b"x")
+        self.assertFalse(os.path.exists(outside))
+        self.assertTrue(os.path.islink(link))
 
     def test_failed_png_encoding_stops_and_leaves_no_file(self):
         with mock.patch.object(predict.cv2, "imencode", return_value=(False, np.empty(0, np.uint8))), \

@@ -15,7 +15,7 @@ cho đến B03).
 | Hàm chuẩn bị B03, B04, Q3.22 | `chaincode/ballot/b03prep/` | ⚠️ Unit test. Chaincode không import; chưa hoạt động ([thiết kế](../../docs/design/ledger_b03_b04_prep.md)) |
 | Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
 | Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ⚠️ NOT RUN. Mới qua `bash -n`, `shellcheck` và test tĩnh |
-| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI không chạy test Node |
+| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI chạy test này (job `node-tests`) |
 | Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
 
 Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã hiện tại.
@@ -125,6 +125,8 @@ Chaincode chạy thành server riêng khi có `CHAINCODE_SERVER_ADDRESS` và `CO
 **không TLS** (`tls_required: false`), nên salt và nhãn (transient) đi dạng rõ trên mạng Docker. Chỉ dùng dữ liệu tổng hợp.
 Gói chaincode là `metadata.json` (`type: ccaas`) và `code.tar.gz` chứa `connection.json` ([cc_service.md][ccs],
 [builder][build] có sẵn trong [image peer][img] và khai trong [core.yaml][core]).
+
+Fabric 3.1.6 phát hành ngày 2026-12-17, có gia cố bảo mật ([nguồn](https://newreleases.io/project/github/hyperledger/fabric/release/v3.1.6), đọc 2026-12-27); PM chưa quyết định phiên bản (BD-05), các lệnh trong README này giữ 3.1.5.
 
 Cần: Linux, Docker, GNU tar, `jq` (`addOrg3.sh` dùng), Fabric 3.1.5 binary và image, fabric-samples. Lệnh chạy từ đầu:
 
@@ -242,23 +244,17 @@ Nguồn (mã và tài liệu trên GitHub, Fabric `v3.1.5`; fabric-samples ở c
 
 ## Chạy trên Docker
 
-Pipeline (Python) chạy trong container:
-
-```bash
-# từ thư mục gốc repo electoral-system
-docker build -t ballot-ai .
-mkdir -p ../electoral-local
-docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
-```
-
-Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](../ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Cả thư mục này và `results_dir` cần hệ thống file có hard link ([release notes](../../docs/release/RELEASE_NOTES.md) mục 10).
+Pipeline AI (Python) chạy trong container: lệnh và giới hạn ở [README gốc](../../README.md#3-chạy-bằng-docker), mục 3 (**NOT RUN**).
 
 Mạng Fabric dùng `test-network` của fabric-samples (cần Docker, Go và Fabric binary):
 
 ```bash
-curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh
-bash install-fabric.sh docker samples binary          # tải fabric-samples + image + binary
-cd fabric-samples/test-network
+cd "$HOME"
+curl -sSLO https://raw.githubusercontent.com/hyperledger/fabric/v3.1.5/scripts/install-fabric.sh
+bash install-fabric.sh --fabric-version 3.1.5 docker samples binary          # tải fabric-samples + image + binary
+# fabric-samples không có tag v3.x, nên lấy đúng commit đã đối chiếu
+git -C "$HOME/fabric-samples" checkout 5789681b4f4d24e58fa40f19a69f5496892374b6
+cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca   # mạng 2 tổ chức (Org1, Org2)
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)   # thêm Org3 (cần để đủ 3 tổ chức)
 cd /path/to/electoral-system/modules/blockchain-ledger

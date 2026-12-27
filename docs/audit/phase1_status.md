@@ -9,6 +9,12 @@ validation, or completion of later Blockchain, deployment, or MLOps work.
 > selection is not implemented are out of date. `nested_group_oof` exists in `src/decision.py`. It is locked by the
 > same three flags, `main.py` does not call it, and it was never run on project data. Flat OOF selection stays disabled.
 
+> **Note 2026-12-27 (WP-N):** "`main.py` does not call it" in the note above is out of date. Since WP-H `main.py` calls
+> `nested_group_oof` and then `select_final`. Both stay locked by the same three flags and were never run on project data.
+> The comment on flat OOF selection in `configs/config.yaml` ("nested group-aware protocol is not implemented") and the
+> first lock message in `main.py` (PM has not approved the INVALID definition and the thresholds) are also out of date.
+> They are left unchanged on purpose (protected files).
+
 ## Implemented safeguards
 
 - Group-aware Train/Validation split validates required fields, dimensions, group
@@ -23,6 +29,8 @@ validation, or completion of later Blockchain, deployment, or MLOps work.
   separate OOF authorization are recorded. Legacy flat-OOF grid search is disabled
   because it reuses selection predictions for reporting; nested group-aware selection
   is not implemented.
+  *(Note 2026-12-27: the last clause is out of date, see the note of 2026-12-27 above. The legacy flat grid search stays
+  disabled.)*
 - CNN probability cache includes data/split/group/label arrays, training config,
   checkpoint checksum, seed, folds, and schema version. Writes are atomic.
 - Observed Test is descriptive only, not a model/threshold selection or acceptance set.
@@ -38,6 +46,23 @@ validation, or completion of later Blockchain, deployment, or MLOps work.
 - Wiring main.py to predict.py is tested with stubbed training/OOF only.
 
 ## Decisions still blocking final acceptance
+
+> **Note 2026-12-27 (WP-N):** the numbered list below is kept as history. The PM decided D-18 and D-18b on 2026-12-26
+> (records in the internal archive), **for synthetic data only; this is not a legal conclusion and not a model
+> acceptance**:
+>
+> - Item 1 (PM-03): the technical screening set for INVALID is `erased`, `wrong_mark`, `multi_mark`; `blank` is reported
+>   separately.
+> - Item 2 (PM-01 / PM-06): NFR-10 is screening recall >= 0.98. The two other limits are coverage >= 0.72 and
+>   selective risk <= 0.02. Coverage 0.80 and 0.34 are still not approved.
+> - Item 3 (PM-04): the estimand is the macro-F1 difference between the hybrid model and the handcrafted C4.5 on outer
+>   OOF of Train, bootstrap over groups, 95%, 2000 draws, seed 42. The Clopper-Pearson estimand is left empty. D-18 states
+>   no minimum number of groups and no higher-level clustering.
+> - Item 5 (WP-05A): nested group-aware selection exists and is locked.
+>
+> `configs/config.yaml` holds only `selective_risk_max` of this policy; the other entries are null and the three flags are
+> false. **Still open:** written permission to run training and OOF, Independent Test (PM-10), and the legal meaning of
+> INVALID and BLANK `[LEGAL CONFIRMATION REQUIRED]`.
 
 1. PM-03: approve INVALID label semantics. BLANK remains unresolved; do not
    assume it maps to PENDING_REVIEW or INVALID.

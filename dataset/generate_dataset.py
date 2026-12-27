@@ -43,6 +43,7 @@ import json
 import math
 import os
 import random
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -206,6 +207,15 @@ def get_font(size=22, bold=False):
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     raise RuntimeError("Không tìm thấy font hỗ trợ tiếng Việt. Cài DejaVu hoặc thêm đường dẫn vào _FONT_FILES.")
+
+
+def _font_notice():
+    """Một dòng khi không có DejaVu Serif: ảnh vẫn sinh được nhưng khác byte so với ảnh chuẩn."""
+    other = [p for p in (get_font(20).path, get_font(20, bold=True).path)
+             if os.path.basename(p) not in _DIR_FONTS.values()]
+    if other:
+        print(f"CẢNH BÁO: không tìm thấy DejaVu Serif, đang dùng {other[0]}; ảnh khác ảnh chuẩn. "
+              "Chỉ thư mục có DejaVuSerif.ttf và DejaVuSerif-Bold.ttf bằng --font-dir.")
 
 
 # =============================================================================
@@ -858,6 +868,7 @@ def generate(out_root=DEFAULT_OUT, samples_per_class=SAMPLES_PER_CLASS, seed=RAN
     """Sinh bộ dữ liệu. Mặc định 5 × 500 = 2500 ảnh. Trả về đường dẫn all.csv."""
     use_font_dir(font_dir)
     try:
+        _font_notice()
         return _generate(out_root, samples_per_class, seed)
     finally:
         use_font_dir(None)      # không để font của lần này áp sang lời gọi khác trong cùng tiến trình
@@ -1138,4 +1149,7 @@ def _cli():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):     # Windows: output chuyển hướng không mặc định là UTF-8
+        if hasattr(stream, "reconfigure"):     # None (pythonw) hoặc luồng thay thế (IDLE)
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     _cli()
