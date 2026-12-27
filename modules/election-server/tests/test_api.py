@@ -144,6 +144,73 @@ class CloseWithPending(unittest.TestCase):
         ch = cl.get(f"/api/elections/{e['id']}/chain", headers=o).json()
         self.assertTrue(ch["valid"] and ch["consistent"] and ch["root_ok"])
 
+    def test_reclassify_invalid_ballot_to_valid_and_keep_chain_consistent(self):
+        import base64, io
+        import numpy as np
+        import synth
+        du = lambda im: "data:image/png;base64," + base64.b64encode((lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())).decode()
+        o = reg()
+        d = datetime.now(main.TZ).date().isoformat()
+        e = cl.post("/api/elections", headers=o, json={"name": "S3", "type": "s", "start": d, "end": d, "desc": "", "cands": []}).json()
+        tpl, boxes = synth.template(5)
+        self.assertEqual(cl.post(f"/api/elections/{e['id']}/scan/config", headers=o,
+                                 json={"names": list("ABCDE"), "max": 3, "template": du(tpl)}).status_code, 200)
+        rng = np.random.default_rng(7)
+        for name, kind in [("m1.png", "multi_mark"), ("b1.png", "blank")]:
+            self.assertEqual(cl.post(f"/api/elections/{e['id']}/scan/images", headers=o,
+                                     json={"name": name, "data": du(synth.make(kind, 5, 3, boxes, rng, tpl))}).status_code, 200)
+        st = cl.get(f"/api/elections/{e['id']}/scan", headers=o).json()
+        # Nếu phiếu nằm ở pending, chốt trước về invalid để mô phỏng danh sách phiếu không hợp lệ
+        for p in st["pending"]:
+            self.assertEqual(cl.post(f"/api/scan/ballots/{p['id']}/review", headers=o,
+                                     json={"label": p["label"] if p["label"] != "valid" else "wrong_mark", "marked": []}).status_code, 200)
+        st = cl.get(f"/api/elections/{e['id']}/scan", headers=o).json()
+        self.assertEqual(len(st["invalid_list"]), 2)
+        first = st["invalid_list"][0]
+        self.assertIn("marked", first)
+        self.assertIn("reasons", first)
+        self.assertIn("engine", first)
+        # Xem ảnh gốc và đánh dấu lại thành Hợp lệ cho ứng cử viên 0 và 2
+        img_res = cl.get(f"/api/scan/ballots/{first['id']}/image", headers=o)
+        self.assertEqual(img_res.status_code, 200)
+        self.assertEqual(cl.post(f"/api/scan/ballots/{first['id']}/review", headers=o,
+                                 json={"label": "valid", "marked": [0, 2]}).status_code, 200)
+        st2 = cl.get(f"/api/elections/{e['id']}/scan", headers=o).json()
+        self.assertEqual(len(st2["invalid_list"]), 1)
+        self.assertEqual(st2["tally"][0], 1)
+        self.assertEqual(st2["tally"][2], 1)
+        # Xác nhận lại phiếu không hợp lệ còn lại -> ghi nhận trường by (người duyệt)
+        second = st2["invalid_list"][0]
+        self.assertEqual(cl.post(f"/api/scan/ballots/{second['id']}/review", headers=o,
+                                 json={"label": "erased", "marked": []}).status_code, 200)
+        st3 = cl.get(f"/api/elections/{e['id']}/scan", headers=o).json()
+        self.assertEqual(st3["invalid_list"][0]["label"], "erased")
+        self.assertTrue(st3["invalid_list"][0]["by"])
+        # Blockchain vẫn hợp lệ và nhất quán 100%
+        ch = cl.get(f"/api/elections/{e['id']}/chain", headers=o).json()
+        self.assertTrue(ch["valid"] and ch["consistent"])
+
+    def test_delete_unconfigured_scan_election_allowed_but_configured_blocked(self):
+        import base64, io
+        import synth
+        du = lambda im: "data:image/png;base64," + base64.b64encode((lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())).decode()
+        o, other = reg(), reg()
+        d = datetime.now(main.TZ).date().isoformat()
+        # 1. Cuộc bầu cử quét giấy chưa cấu hình -> empty=True, chủ được xóa, người khác bị 403
+        e1 = cl.post("/api/elections", headers=o, json={"name": "EmptyScan", "type": "s", "start": d, "end": d, "desc": "", "cands": []}).json()
+        self.assertTrue(e1["empty"])
+        self.assertEqual(cl.delete(f"/api/elections/{e1['id']}", headers=other).status_code, 403)
+        self.assertEqual(cl.delete(f"/api/elections/{e1['id']}", headers=o).status_code, 200)
+        self.assertNotIn(e1["id"], [x["id"] for x in cl.get("/api/elections", headers=o).json()])
+        # 2. Sau khi đã cấu hình mẫu phiếu -> empty=False, không được xóa khi chưa đóng (409)
+        e2 = cl.post("/api/elections", headers=o, json={"name": "ConfiguredScan", "type": "s", "start": d, "end": d, "desc": "", "cands": []}).json()
+        tpl, _ = synth.template(5)
+        self.assertEqual(cl.post(f"/api/elections/{e2['id']}/scan/config", headers=o,
+                                 json={"names": list("ABCDE"), "max": 3, "template": du(tpl)}).status_code, 200)
+        listed = next(x for x in cl.get("/api/elections", headers=o).json() if x["id"] == e2["id"])
+        self.assertFalse(listed["empty"])
+        self.assertEqual(cl.delete(f"/api/elections/{e2['id']}", headers=o).status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

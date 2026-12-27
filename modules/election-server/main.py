@@ -231,6 +231,15 @@ app = FastAPI(title="KND Election Server")
 _log = logging.getLogger("uvicorn.error")
 
 
+@app.middleware("http")
+async def _no_cache_static(request: Request, call_next):
+    res = await call_next(request)
+    p = request.url.path
+    if p == "/" or p.endswith((".html", ".js", ".css")):
+        res.headers["Cache-Control"] = "no-cache"
+    return res
+
+
 @app.exception_handler(Exception)
 async def on_error(request, exc):
     """Trả về thông báo lỗi đọc được cho giao diện thay vì "500" trống; traceback vẫn in ở cửa sổ máy chủ."""
@@ -354,6 +363,18 @@ def status(e):
     return "closed" if e["closed"] or now > e["end_ts"] else ("soon" if now < e["start_ts"] else "open")
 
 
+def _is_empty_election(c, e) -> bool:
+    """Cuộc bầu cử quét giấy chưa cấu hình mẫu phiếu trống và chưa có lá phiếu nào."""
+    if e["type"] != "s":
+        return False
+    eid = e["id"]
+    has_cfg = c.execute("SELECT 1 FROM scan_cfg WHERE election_id=? LIMIT 1", (eid,)).fetchone() is not None
+    if has_cfg:
+        return False
+    has_ballots = c.execute("SELECT 1 FROM scan_ballots WHERE election_id=? LIMIT 1", (eid,)).fetchone() is not None
+    return not has_ballots
+
+
 def out(c, e, uid):
     s, t = (datetime.fromtimestamp(e[k], TZ) for k in ("start_ts", "end_ts"))
     mine = e["owner"] == uid
@@ -364,6 +385,7 @@ def out(c, e, uid):
     if mine:   # mã tham gia và số phiếu chỉ hiện cho người tạo
         d["code"] = e["code"]
         d["count"] = c.execute("SELECT COUNT(*) FROM registry WHERE election_id=?", (e["id"],)).fetchone()[0]
+        d["empty"] = _is_empty_election(c, e)
     return d
 
 
@@ -590,8 +612,8 @@ def delete_election(eid: str, u=Depends(user), c=Depends(conn)):
     e = get(c, eid)
     if e["owner"] != u["id"]:
         raise HTTPException(403, "Chỉ người tạo mới xóa được cuộc bầu cử.")
-    if status(e) != "closed":
-        raise HTTPException(409, "Chỉ xóa được cuộc bầu cử đã kết thúc. Hãy đóng cuộc bầu cử trước.")
+    if status(e) != "closed" and not _is_empty_election(c, e):
+        raise HTTPException(409, "Chỉ xóa được cuộc bầu cử đã kết thúc hoặc chưa cấu hình dữ liệu. Hãy đóng cuộc bầu cử trước.")
     freed = c.execute("SELECT COALESCE(SUM(LENGTH(i.img)), 0) FROM scan_images i JOIN scan_ballots b ON b.id = i.ballot_id "
                       "WHERE b.election_id=?", (eid,)).fetchone()[0]
     c.execute("BEGIN IMMEDIATE")
@@ -899,12 +921,22 @@ async def scan_upload(eid: str, request: Request, name: str = "", u=Depends(user
 
 def invalid_list(c, eid, mx):
     out = []
-    for r in c.execute("SELECT id, fname, final_label, final_marked, reviewer, label FROM scan_ballots "
+    for r in c.execute("SELECT id, fname, final_label, final_marked, reviewer, label, marked, reasons, engine FROM scan_ballots "
                        "WHERE election_id=? AND final_label IS NOT NULL AND final_label!='valid' ORDER BY id LIMIT 1000", (eid,)):
-        out.append({"id": r["id"], "fname": r["fname"], "label": r["final_label"],
-                    "why": explain(r["final_label"], json.loads(r["final_marked"] or "[]"), mx)
+        fm = json.loads(r["final_marked"] or "[]")
+        am = json.loads(r["marked"] or "[]")
+        out.append({
+            "id": r["id"],
+            "fname": r["fname"],
+            "label": r["final_label"],
+            "why": explain(r["final_label"], fm, mx)
                    + (f" (hệ thống đã gợi ý: {LABEL_VI.get(r['label'], r['label'])})" if r["final_label"] == "unverified" else ""),
-                    "by": r["reviewer"]})
+            "by": r["reviewer"],
+            "marked": fm if fm else am,
+            "ai_label": r["label"],
+            "reasons": json.loads(r["reasons"] or "[]"),
+            "engine": r["engine"] or "rules",
+        })
     return out
 
 

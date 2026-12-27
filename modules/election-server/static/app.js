@@ -5,6 +5,7 @@
    ========================================================================== */
 
 'use strict';
+window.__KND_APP_VER = 'v13';
 
 // ---------- Original KND SVG Logo (Preserved Exactly) ----------
 function kndLogoSVG(w = 40) {
@@ -241,6 +242,9 @@ const S = {
   tplFileName: '',
   tplPreview: '',
   upStatus: '',
+  scanDraft: { names: '', max: '1' },
+  invalidOpen: false,
+  invalidFilter: 'all',
 
   // Blockchain state
   chain: null,
@@ -458,8 +462,11 @@ function electionCardHTML(e) {
       : '';
     actions = `<div class="row-start">${delBtn}${resBtn}</div>`;
   } else if (e.mine) {
+    const emptyDelBtn = e.empty
+      ? `<button class="btn btn-danger-outline btn-sm" data-del-ask="${e.id}" title="Xóa cuộc bầu cử chưa cấu hình">${ICON.trash}<span>Xóa</span></button>`
+      : '';
     actions = e.type === 's'
-      ? `<button class="btn btn-primary btn-sm" data-scan-open="${e.id}">Quản lý &amp; kiểm phiếu</button>`
+      ? `<div class="row-start">${emptyDelBtn}<button class="btn btn-primary btn-sm" data-scan-open="${e.id}">Quản lý &amp; kiểm phiếu</button></div>`
       : `<div class="row-start">
           ${!e.voted && e.status === 'open' ? `<button class="btn btn-secondary btn-sm" data-join="${e.id}">Bỏ phiếu</button>` : ''}
           <button class="btn btn-primary btn-sm" data-manage-e="${e.id}">Quản lý</button>
@@ -483,6 +490,7 @@ function electionCardHTML(e) {
       <div class="row-start">
         ${typeBadge(e)}
         ${statusBadge(e)}
+        ${e.mine && e.empty ? '<span class="badge badge-warn">Chưa cấu hình</span>' : ''}
         ${e.mine ? '<span class="badge badge-neutral">Bạn tổ chức</span>' : ''}
       </div>
       <span style="font-size:13px;color:var(--ink-muted);font-variant-numeric:tabular-nums;">${esc(e.date)}</span>
@@ -1749,6 +1757,70 @@ function renderVoteDone() {
   return workspaceShell('Hoàn tất bỏ phiếu', body, { back: 'home', narrow: true });
 }
 
+function getInvalidSourceList() {
+  if (S.screen === 'scanm' && S.sc) return S.sc.invalid_list || [];
+  if (S.screen === 'results' && S.res) return S.res.invalid_list || [];
+  return [];
+}
+
+function getFilteredInvalidList(list) {
+  const items = list || getInvalidSourceList();
+  if (!S.invalidFilter || S.invalidFilter === 'all') return items;
+  return items.filter((p) => p.label === S.invalidFilter);
+}
+
+function renderInvalidListSection(list, opts = {}) {
+  const items = list || [];
+  if (!items.length) return '';
+  const canView = Boolean(opts.canView);
+  const readOnly = Boolean(opts.readOnly);
+
+  const counts = {};
+  let reviewedCount = 0;
+  items.forEach((p) => {
+    counts[p.label] = (counts[p.label] || 0) + 1;
+    if (p.by) reviewedCount++;
+  });
+
+  const activeFilter = (S.invalidFilter !== 'all' && !counts[S.invalidFilter]) ? 'all' : S.invalidFilter;
+  const filtered = activeFilter === 'all' ? items : items.filter((p) => p.label === activeFilter);
+  const order = ['wrong_mark', 'blank', 'erased', 'multi_mark', 'unverified'];
+  const filterTypes = order.filter((k) => counts[k] > 0);
+  Object.keys(counts).forEach((k) => { if (!filterTypes.includes(k)) filterTypes.push(k); });
+
+  const filterBar = filterTypes.length > 1
+    ? `<div class="invalid-toolbar" role="tablist" aria-label="Lọc phiếu không hợp lệ theo loại lỗi">
+         <button class="invalid-filter-chip ${activeFilter === 'all' ? 'active' : ''}" data-inv-filter="all" type="button">Tất cả (${items.length})</button>
+         ${filterTypes.map((k) => `<button class="invalid-filter-chip ${activeFilter === k ? 'active' : ''}" data-inv-filter="${esc(k)}" type="button">${esc(LABELS[k] || k)} (${counts[k]})</button>`).join('')}
+       </div>`
+    : '';
+
+  return `
+    <details id="invalid-details" style="padding-top:10px;border-top:1px solid var(--line);" ${S.invalidOpen ? 'open' : ''}>
+      <summary>
+        <span>Xem danh sách phiếu không hợp lệ (${items.length})${reviewedCount ? ` · <span style="color:var(--ok);font-weight:500;">${reviewedCount} đã duyệt</span>` : ''}</span>
+        <span>▾</span>
+      </summary>
+      ${filterBar}
+      <div>
+        ${filtered.map((p) => `
+          <div class="invalid-item">
+            <div class="invalid-item-info">
+              <div class="invalid-item-head">
+                <strong>${esc(p.fname)}</strong>
+                <span class="badge badge-neutral">${esc(LABELS[p.label] || p.label)}</span>
+                ${p.by ? `<span class="badge badge-ok" title="Đã rà soát bởi ${esc(p.by)}">${ICON.check}Đã duyệt · ${esc(p.by)}</span>` : ''}
+              </div>
+              <div class="invalid-item-why">${esc(p.why)}</div>
+            </div>
+            ${canView ? `<button class="btn btn-secondary btn-sm" data-inv-view="${p.id}" type="button">${readOnly ? 'Xem hình' : 'Xem chi tiết'}</button>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </details>
+  `;
+}
+
 // ---------- Paper Scan Management ----------
 function renderScanManage() {
   const c = S.sc;
@@ -1780,11 +1852,11 @@ function renderScanManage() {
         </div>
         <div class="field">
           <label class="field-label" for="sn">Tên các ứng cử viên (mỗi dòng một tên)</label>
-          <textarea class="textarea" id="sn" rows="5" placeholder="Nguyễn Văn A&#10;Trần Thị B&#10;Lê Văn C"></textarea>
+          <textarea class="textarea" id="sn" rows="5" placeholder="Nguyễn Văn A&#10;Trần Thị B&#10;Lê Văn C">${esc(S.scanDraft.names)}</textarea>
         </div>
         <div class="field" style="max-width:220px;">
           <label class="field-label" for="sm">Số lựa chọn tối đa trên 1 phiếu</label>
-          <input class="input" id="sm" type="number" min="1" value="1">
+          <input class="input" id="sm" type="number" min="1" value="${esc(S.scanDraft.max)}">
         </div>
         <div class="field">
           <span class="field-label">Ảnh mẫu phiếu trống (JPG, PNG)</span>
@@ -1796,7 +1868,10 @@ function renderScanManage() {
           </label>
         </div>
         <p class="error-msg" id="err">${esc(S.err)}</p>
-        <div><button class="btn btn-primary" data-act="scfg" type="button">Lưu cấu hình mẫu phiếu</button></div>
+        <div class="row" style="flex-wrap:wrap;gap:10px;">
+          <button class="btn btn-primary" data-act="scfg" type="button">Lưu cấu hình mẫu phiếu</button>
+          <button class="btn btn-danger-outline" data-del-ask="${esc(S.scid)}" type="button">${ICON.trash}<span>Xóa cuộc bầu cử</span></button>
+        </div>
       </section>`;
 
   const pair = S.scanPairing && S.scanPairing.electionId === S.scid ? S.scanPairing : null;
@@ -1902,12 +1977,7 @@ function renderScanManage() {
           }).join('')}
         </div>
         ${c.pending.length ? `<div class="alert warn">Chưa tính <strong>${c.pending.length} phiếu đang chờ xác minh</strong> vào tổng tạm tính.</div>` : ''}
-        ${c.invalid_list.length ? `
-          <details style="padding-top:10px;border-top:1px solid var(--line);">
-            <summary>Xem danh sách phiếu không hợp lệ (${c.invalid_list.length}) <span>▾</span></summary>
-            ${c.invalid_list.map((p) => `<div class="invalid-item"><strong>${esc(p.fname)}</strong> — ${esc(p.why)}</div>`).join('')}
-          </details>
-        ` : ''}
+        ${renderInvalidListSection(c.invalid_list, { canView: true, readOnly: false })}
       </section>`
     : '';
 
@@ -2219,12 +2289,7 @@ function renderResults() {
 
       ${R.scan ? `
         <p class="field-hint">Hợp lệ: <strong>${R.valid}</strong> · Không hợp lệ: ${esc(invalidSummary)}. Tỷ lệ phần trăm tính trên số phiếu hợp lệ.</p>
-        ${(R.invalid_list || []).length ? `
-          <details style="padding-top:10px;border-top:1px solid var(--line);">
-            <summary>Xem danh sách phiếu không hợp lệ (${R.invalid_list.length}) <span>▾</span></summary>
-            ${R.invalid_list.map((p) => `<div class="invalid-item"><strong>${esc(p.fname)}</strong> — ${esc(p.why)}</div>`).join('')}
-          </details>
-        ` : ''}
+        ${renderInvalidListSection(R.invalid_list, { canView: Boolean(e.mine), readOnly: true })}
       ` : ''}
     </section>
 
@@ -2317,12 +2382,29 @@ function renderModal() {
     const e = payload;
     return `<div class="modal-backdrop" data-modal-bg="1">
       <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="m-title">
-        <h3 id="m-title">Xóa vĩnh viễn cuộc bầu cử?</h3>
-        <p class="card-desc">Toàn bộ phiếu, ảnh và chuỗi blockchain của <strong>"${esc(e.name)}"</strong> sẽ bị xóa vĩnh viễn và không thể khôi phục.</p>
-        <div class="alert warn">Nếu cần lưu bằng chứng kiểm toán, hãy bấm Hủy, mở Kết quả để tải chuỗi (JSON) và lô Merkle trước.</div>
+        <h3 id="m-title">${e.empty ? 'Xóa cuộc bầu cử chưa cấu hình?' : 'Xóa vĩnh viễn cuộc bầu cử?'}</h3>
+        <p class="card-desc">${e.empty
+          ? `Cuộc bầu cử <strong>"${esc(e.name)}"</strong> chưa có dữ liệu mẫu phiếu hay phiếu bầu nào. Bạn có chắc muốn xóa cuộc bầu cử này không?`
+          : `Toàn bộ phiếu, ảnh và chuỗi blockchain của <strong>"${esc(e.name)}"</strong> sẽ bị xóa vĩnh viễn và không thể khôi phục.`}</p>
+        ${e.empty ? '' : '<div class="alert warn">Nếu cần lưu bằng chứng kiểm toán, hãy bấm Hủy, mở Kết quả để tải chuỗi (JSON) và lô Merkle trước.</div>'}
         <div class="row">
           <button class="btn btn-secondary" data-act="modal_close" type="button">Hủy</button>
-          <button class="btn btn-primary" data-act="delete_confirm" type="button">Xóa vĩnh viễn</button>
+          <button class="btn btn-primary" data-act="delete_confirm" type="button">${e.empty ? 'Xóa cuộc bầu cử' : 'Xóa vĩnh viễn'}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (type === 'leave_empty_scan') {
+    const p = payload;
+    return `<div class="modal-backdrop" data-modal-bg="1">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="m-title">
+        <h3 id="m-title">Xóa cuộc bầu cử chưa có dữ liệu?</h3>
+        <p class="card-desc">Cuộc bầu cử <strong>"${esc(p.name)}"</strong> chưa được cấu hình mẫu phiếu trống và chưa có dữ liệu gì. Bạn có muốn xóa cuộc bầu cử này trước khi thoát ra không?</p>
+        <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:flex-end;">
+          <button class="btn btn-ghost" data-act="modal_close" type="button">Ở lại</button>
+          <button class="btn btn-secondary" data-act="leave_empty_keep" type="button">Giữ lại &amp; thoát</button>
+          <button class="btn btn-primary" data-act="leave_empty_delete" type="button">${ICON.trash}<span>Xóa &amp; thoát</span></button>
         </div>
       </div>
     </div>`;
@@ -2350,6 +2432,118 @@ function renderModal() {
         <div class="row">
           <button class="btn btn-secondary" data-act="handoff_close" type="button">Đóng</button>
           <button class="btn btn-primary" data-act="open_handoff_qr" type="button">${ICON.refresh}<span>Tạo mã mới</span></button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (type === 'invalid_detail') {
+    const m = payload;
+    const filtered = getFilteredInvalidList();
+    const curIdx = filtered.findIndex((x) => x.id === m.id);
+    const total = filtered.length;
+    const hasPrev = curIdx > 0;
+    const hasNext = curIdx >= 0 && curIdx < total - 1;
+    const names = m.readOnly
+      ? ((S.res && S.res.counts) ? S.res.counts.map((x) => x.name) : [])
+      : ((S.sc && S.sc.names) || []);
+    const maxSel = (S.sc && S.sc.max) || 1;
+    const labelKeys = ['valid', 'blank', 'erased', 'wrong_mark', 'multi_mark'];
+    const overMax = !m.readOnly && m.label === 'valid' && m.marked.length > maxSel;
+    const saveLabel = m.saving
+      ? 'Đang lưu…'
+      : (hasNext || (m.label === 'valid' && total > 1) ? 'Lưu & phiếu tiếp theo' : 'Lưu quyết định');
+
+    return `<div class="modal-backdrop" data-modal-bg="1">
+      <div class="modal-panel modal-wide" role="dialog" aria-modal="true" aria-labelledby="m-title">
+        <div class="inv-modal-header">
+          <div class="inv-modal-title-group">
+            <h3 id="m-title" style="word-break:break-word;">${esc(m.fname)}</h3>
+            ${total ? `<span class="badge badge-neutral">${curIdx >= 0 ? curIdx + 1 : 1} / ${total}</span>` : ''}
+            ${m.by
+              ? `<span class="badge badge-ok">${ICON.check}Đã duyệt · ${esc(m.by)}</span>`
+              : '<span class="badge badge-neutral">Phân loại tự động</span>'}
+          </div>
+          <div class="inv-modal-nav">
+            <button class="btn btn-secondary btn-sm" data-act="inv_prev" ${hasPrev ? '' : 'disabled'} type="button">← Trước</button>
+            <button class="btn btn-secondary btn-sm" data-act="inv_next" ${hasNext ? '' : 'disabled'} type="button">Tiếp →</button>
+            <button class="icon-btn" data-act="modal_close" type="button" aria-label="Đóng" title="Đóng (Esc)">✕</button>
+          </div>
+        </div>
+
+        <div class="inv-modal-grid">
+          <div class="inv-img-col">
+            <div class="inv-img-toolbar">
+              <span>${m.zoomed ? 'Đang phóng to — kéo để soi chi tiết, bấm ảnh để thu nhỏ' : 'Bấm vào ảnh để phóng to soi dấu đánh dấu'}</span>
+              <button class="btn btn-ghost btn-sm" data-act="inv_zoom" type="button">${m.zoomed ? 'Thu nhỏ' : 'Phóng to'}</button>
+            </div>
+            <div class="inv-img-stage ${m.zoomed ? 'zoomed' : ''}" data-act="inv_zoom" title="${m.zoomed ? 'Bấm để thu nhỏ' : 'Bấm để phóng to'}">
+              ${m.loading
+                ? '<div class="empty-state" style="padding:48px 16px;">Đang tải ảnh phiếu gốc…</div>'
+                : (m.img
+                    ? `<img src="${m.img}" alt="Ảnh phiếu ${esc(m.fname)}">`
+                    : '<div class="empty-state" style="padding:48px 16px;">Không tải được ảnh phiếu gốc.</div>')}
+            </div>
+          </div>
+
+          <div class="inv-form-col">
+            <div class="inv-reason-box">
+              <div class="row" style="gap:8px;">
+                <strong>Phân loại hiện tại: ${esc(LABELS[m.origLabel] || m.origLabel)}</strong>
+                <span class="badge badge-neutral">${m.engine === 'models' ? 'Mô hình AI' : 'Bộ luật OpenCV'}</span>
+              </div>
+              <div>${esc(m.why)}</div>
+              ${m.reasons && m.reasons.length ? `<div style="font-size:12px;color:var(--ink-muted);">Chi tiết hệ thống: ${esc(m.reasons.join('; '))}</div>` : ''}
+            </div>
+
+            ${m.readOnly
+              ? `<div class="alert">
+                   Cuộc bầu cử đã đóng và chốt kết quả lên chuỗi khối. Bạn đang xem ảnh ở <strong>chế độ chỉ xem</strong> để đối chiếu, không thể chỉnh sửa nhãn.
+                 </div>
+                 ${m.aiMarked && m.aiMarked.length && names.length ? `
+                   <div class="field">
+                     <span class="field-label">Các ô hệ thống từng ghi nhận dấu</span>
+                     <div class="field-hint">${m.aiMarked.map((i) => esc(names[i] || `Ô ${i + 1}`)).join(', ')}</div>
+                   </div>
+                 ` : ''}`
+              : `<div class="field">
+                   <span class="field-label">Đánh dấu lại phân loại phiếu</span>
+                   <div class="inv-label-grid">
+                     ${labelKeys.map((k) => `
+                       <button class="inv-label-btn ${k === 'valid' ? 'span-full' : ''} ${m.label === k ? 'active' : ''}" data-inv-lbl="${k}" type="button">
+                         <span>${esc(LABELS[k])}</span>
+                         <span class="badge ${m.label === k ? 'badge-brand' : 'badge-neutral'}">${m.label === k ? 'Đang chọn' : 'Chọn'}</span>
+                       </button>
+                     `).join('')}
+                   </div>
+                 </div>
+
+                 ${m.label === 'valid' ? `
+                   <div class="field">
+                     <div class="row" style="gap:8px;">
+                       <span class="field-label">Chọn ứng cử viên trên phiếu (tối đa ${maxSel})</span>
+                       <span class="badge ${overMax ? 'badge-warn' : (m.marked.length ? 'badge-ok' : 'badge-neutral')}">Đã chọn ${m.marked.length}/${maxSel}</span>
+                     </div>
+                     ${m.aiMarked && m.aiMarked.length ? '<p class="field-hint">Các ô hệ thống phát hiện được đã được tích sẵn — hãy kiểm tra lại theo ảnh bên trái.</p>' : ''}
+                     <div class="inv-cand-list">
+                       ${names.map((n, i) => {
+                         const checked = m.marked.includes(i);
+                         return `<button class="inv-cand-btn ${checked ? 'active' : ''}" data-inv-cand="${i}" type="button">
+                           <span>${checked ? '☑' : '☐'}</span>
+                           <span>${i + 1}. ${esc(n)}</span>
+                         </button>`;
+                       }).join('')}
+                     </div>
+                   </div>
+                 ` : ''}
+
+                 ${m.err ? `<p class="error-msg" id="inv-err">${esc(m.err)}</p>` : ''}`}
+
+            <div class="inv-modal-footer">
+              <button class="btn btn-secondary" data-act="modal_close" type="button">Đóng</button>
+              ${!m.readOnly ? `<button class="btn btn-primary" data-act="inv_save" ${m.saving ? 'disabled' : ''} type="button">${saveLabel}</button>` : ''}
+            </div>
+          </div>
         </div>
       </div>
     </div>`;
@@ -2385,6 +2579,25 @@ const SCREENS = {
   results: renderResults
 };
 
+function isLeavingEmptyScan(nextScreen) {
+  return Boolean(
+    S.screen === 'scanm'
+    && S.scid
+    && S.sc
+    && !S.sc.configured
+    && nextScreen
+    && nextScreen !== 'scanm'
+  );
+}
+
+function closeModal() {
+  if (S.modal && S.modal.type === 'qr_handoff') stopQrAuthWS();
+  if (S.modal && S.modal.type === 'invalid_detail' && S.modal.payload && S.modal.payload.img) {
+    try { URL.revokeObjectURL(S.modal.payload.img); } catch (_) {}
+  }
+  S.modal = null;
+}
+
 function go(screen) {
   const authedScreens = new Set(['home', 'list', 'join', 'wallet', 'notif', 'me', 'create', 'cevote', 'created', 'manage_e', 'projector', 'vote', 'done', 'scanm', 'review', 'results']);
   if (authedScreens.has(screen) && !S.authed) {
@@ -2400,16 +2613,18 @@ function go(screen) {
   if (S.screen !== 'qr_scanner') stopQrScannerStream();
 
   S.err = '';
-  S.modal = null;
+  closeModal();
   render({ animateScreen: true });
   window.scrollTo(0, 0);
 
   if (S.screen === 'me' && S.authed) loadSessions();
   if (S.screen === 'login' && S.loginMode === 'qr') startDesktopQrLogin();
   if ((S.screen === 'manage_e' || S.screen === 'projector') && S.cur) startElectionRealtime(S.cur.id, 'e');
-  if (S.screen === 'scanm' && S.scid) {
+  if (S.screen === 'scanm' && S.scid && S.sc && S.sc.configured) {
     startElectionRealtime(S.scid, 's');
     loadScanPairingState(S.scid);
+  } else if (S.screen === 'scanm') {
+    stopElectionWS();
   }
   if (S.screen === 'remote_scan' && S.remote && !S.remote.revokedReason) {
     startRemoteRealtime();
@@ -2608,6 +2823,14 @@ function runScreenMotion(screen) {
   );
 }
 
+function isEditingField() {
+  if (S.modal && S.modal.type === 'invalid_detail') return true;
+  const ae = document.activeElement;
+  if (!ae) return false;
+  const tag = ae.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable;
+}
+
 function render(opts = {}) {
   if (opts.animateScreen) cleanupMotion();
   const fn = SCREENS[S.screen] || renderLanding;
@@ -2678,6 +2901,9 @@ async function openScan(id) {
     S.closeAsk = false;
     S.upStatus = '';
     S.tplFileName = '';
+    S.scanDraft = { names: '', max: '1' };
+    S.invalidOpen = false;
+    S.invalidFilter = 'all';
     S.sc = await api(`/elections/${id}/scan`);
     go('scanm');
   } catch (err) {
@@ -2698,6 +2924,8 @@ async function showResults(id) {
     S.cur = e;
     S.verifyMsg = '';
     S.verifyOk = null;
+    S.invalidOpen = false;
+    S.invalidFilter = 'all';
     go('results');
   } catch (err) {
     toast(err.message);
@@ -2779,6 +3007,139 @@ async function openReview(bid) {
     if (r.ok) S.rv.img = URL.createObjectURL(await r.blob());
   } catch (_) {}
   go('review');
+}
+
+async function openInvalidDetail(bid, opts = {}) {
+  const src = getInvalidSourceList();
+  const p = src.find((x) => x.id === bid);
+  if (!p) return;
+  const readOnly = opts.readOnly !== undefined ? Boolean(opts.readOnly) : (S.screen === 'results');
+  const sy = window.scrollY;
+  S.invalidOpen = true;
+  const prevImg = S.modal && S.modal.type === 'invalid_detail' && S.modal.payload ? S.modal.payload.img : '';
+  if (prevImg) {
+    try { URL.revokeObjectURL(prevImg); } catch (_) {}
+  }
+  const aiMarked = Array.isArray(p.marked) ? p.marked.slice() : [];
+  const wasOpen = Boolean(S.modal && S.modal.type === 'invalid_detail');
+  S.modal = {
+    type: 'invalid_detail',
+    payload: {
+      id: p.id,
+      fname: p.fname,
+      label: p.label === 'unverified' ? (p.ai_label || 'wrong_mark') : p.label,
+      origLabel: p.label,
+      marked: [],
+      aiMarked,
+      why: p.why || '',
+      reasons: Array.isArray(p.reasons) ? p.reasons : [],
+      engine: p.engine || 'rules',
+      by: p.by || '',
+      img: '',
+      loading: true,
+      zoomed: false,
+      readOnly,
+      saving: false,
+      err: ''
+    }
+  };
+  render(wasOpen ? {} : { animateModal: true });
+  window.scrollTo(0, sy);
+
+  try {
+    const r = await fetch(`/api/scan/ballots/${bid}/image`, {
+      headers: { Authorization: 'Bearer ' + TOKEN }
+    });
+    if (!S.modal || S.modal.type !== 'invalid_detail' || S.modal.payload.id !== bid) return;
+    if (r.ok) {
+      S.modal.payload.img = URL.createObjectURL(await r.blob());
+    }
+  } catch (_) {}
+  if (S.modal && S.modal.type === 'invalid_detail' && S.modal.payload.id === bid) {
+    S.modal.payload.loading = false;
+    const sy2 = window.scrollY;
+    render();
+    window.scrollTo(0, sy2);
+  }
+}
+
+async function stepInvalidDetail(delta) {
+  if (!S.modal || S.modal.type !== 'invalid_detail') return;
+  const filtered = getFilteredInvalidList();
+  const idx = filtered.findIndex((x) => x.id === S.modal.payload.id);
+  const next = filtered[idx + delta];
+  if (next) await openInvalidDetail(next.id, { readOnly: S.modal.payload.readOnly });
+}
+
+async function saveInvalidDetail() {
+  if (!S.modal || S.modal.type !== 'invalid_detail') return;
+  const m = S.modal.payload;
+  if (m.readOnly || m.saving) return;
+  const maxSel = (S.sc && S.sc.max) || 1;
+  if (m.label === 'valid') {
+    if (!m.marked.length) {
+      m.err = 'Vui lòng chọn ít nhất một ứng cử viên cho phiếu hợp lệ.';
+      render();
+      return;
+    }
+    if (m.marked.length > maxSel) {
+      m.err = `Phiếu hợp lệ chỉ được chọn tối đa ${maxSel} ứng cử viên.`;
+      render();
+      return;
+    }
+  }
+
+  const prevList = getFilteredInvalidList();
+  const curIdx = prevList.findIndex((x) => x.id === m.id);
+  const sy = window.scrollY;
+  m.saving = true;
+  m.err = '';
+  render();
+  window.scrollTo(0, sy);
+
+  try {
+    await api(`/scan/ballots/${m.id}/review`, {
+      method: 'POST',
+      body: { label: m.label, marked: m.label === 'valid' ? m.marked : [] }
+    });
+    S.sc = await api(`/elections/${S.scid}/scan`);
+    const nextFiltered = getFilteredInvalidList(S.sc.invalid_list || []);
+    let nextItem = null;
+    if (m.label === 'valid') {
+      nextItem = nextFiltered[curIdx] || nextFiltered[curIdx - 1] || null;
+      if (!nextItem && (S.sc.invalid_list || []).length && S.invalidFilter !== 'all') {
+        S.invalidFilter = 'all';
+      }
+    } else {
+      const newIdx = nextFiltered.findIndex((x) => x.id === m.id);
+      if (newIdx >= 0 && newIdx < nextFiltered.length - 1) {
+        nextItem = nextFiltered[newIdx + 1];
+      } else if (newIdx < 0 && curIdx >= 0) {
+        nextItem = nextFiltered[curIdx] || nextFiltered[curIdx - 1] || null;
+      }
+    }
+
+    const msg = m.label === 'valid'
+      ? `Đã chuyển "${m.fname}" thành Hợp lệ và cập nhật xếp hạng.`
+      : `Đã lưu phân loại "${LABELS[m.label] || m.label}" cho "${m.fname}".`;
+
+    if (nextItem) {
+      toast(msg);
+      await openInvalidDetail(nextItem.id, { readOnly: false });
+    } else {
+      closeModal();
+      render();
+      window.scrollTo(0, sy);
+      toast(msg);
+    }
+  } catch (err) {
+    if (S.modal && S.modal.type === 'invalid_detail' && S.modal.payload.id === m.id) {
+      m.saving = false;
+      m.err = err.message;
+      render();
+      window.scrollTo(0, sy);
+    }
+  }
 }
 
 async function loadChain(deep) {
@@ -2863,7 +3224,7 @@ function startElectionRealtime(eid, kind) {
         }
         if (Array.isArray(msg.devices) && S.scanPairing && S.scanPairing.electionId === eid) {
           S.scanPairing.devices = msg.devices;
-          if (S.screen === 'scanm') render();
+          if (S.screen === 'scanm' && S.sc && S.sc.configured && !isEditingField()) render();
         }
       } else if (msg.event === 'vote_count' && msg.election_id === eid) {
         const el = S.elections.find((x) => x.id === eid);
@@ -2877,12 +3238,12 @@ function startElectionRealtime(eid, kind) {
         } else {
           S.scanPairing.devices = msg.devices || [];
         }
-        if (S.screen === 'scanm') render();
+        if (S.screen === 'scanm' && S.sc && S.sc.configured && !isEditingField()) render();
       } else if ((msg.event === 'scan_ballot_ingested' || msg.event === 'scan_ballot_reviewed') && msg.election_id === eid) {
-        if (S.screen === 'scanm' && S.scid === eid) {
+        if (S.screen === 'scanm' && S.scid === eid && S.sc && S.sc.configured) {
           try {
             S.sc = await api(`/elections/${eid}/scan`);
-            render();
+            if (!isEditingField()) render();
             if (msg.event === 'scan_ballot_ingested' && msg.device_label) {
               toast(`${msg.device_label}: ${msg.pending ? 'phiếu chờ xác minh' : (msg.label_vi || 'đã nhận phiếu mới')}`);
             }
@@ -2916,9 +3277,13 @@ function startElectionRealtime(eid, kind) {
           if (cntEl) cntEl.textContent = String(fresh.count || 0);
         }
       } else if (kind === 's' && S.screen === 'scanm' && S.scid === eid) {
+        if (!S.sc || !S.sc.configured) return;
+        const prevSc = JSON.stringify(S.sc);
+        const prevPair = JSON.stringify(S.scanPairing);
         S.sc = await api(`/elections/${eid}/scan`);
         await loadScanPairingState(eid, true);
-        render();
+        const changed = JSON.stringify(S.sc) !== prevSc || JSON.stringify(S.scanPairing) !== prevPair;
+        if (changed && !isEditingField()) render();
       }
     } catch (_) {}
   }, 5000);
@@ -2933,7 +3298,7 @@ async function loadScanPairingState(eid, silent = false) {
       expiresTs: r.expires_ts,
       devices: r.devices || []
     };
-    if (!silent && S.screen === 'scanm') render();
+    if (!silent && S.screen === 'scanm' && S.sc && S.sc.configured && !isEditingField()) render();
   } catch (_) {}
 }
 
@@ -3690,6 +4055,11 @@ function bindDynamicForms() {
       if (ev.dataTransfer?.files?.length) uploadBallotFiles(ev.dataTransfer.files);
     };
   }
+
+  const invDet = $('#invalid-details');
+  if (invDet) {
+    invDet.ontoggle = () => { S.invalidOpen = invDet.open; };
+  }
 }
 
 // ---------- Global Event Delegation ----------
@@ -3736,7 +4106,21 @@ document.addEventListener('input', (ev) => {
     S.draft.cands[+t.dataset.i].n = t.value;
   } else if (t.classList.contains('cd')) {
     S.draft.cands[+t.dataset.i].d = t.value;
+  } else if (t.id === 'sn') {
+    S.scanDraft.names = t.value;
+  } else if (t.id === 'sm') {
+    S.scanDraft.max = t.value;
   }
+});
+
+document.addEventListener('compositionend', (ev) => {
+  const t = ev.target;
+  if (!t) return;
+  if (t.id === 'sn') S.scanDraft.names = t.value;
+  else if (t.id === 'cn') S.draft.name = t.value;
+  else if (t.id === 'desc') S.draft.desc = t.value;
+  else if (t.classList && t.classList.contains('cn')) S.draft.cands[+t.dataset.i].n = t.value;
+  else if (t.classList && t.classList.contains('cd')) S.draft.cands[+t.dataset.i].d = t.value;
 });
 
 document.addEventListener('change', (ev) => {
@@ -3782,14 +4166,15 @@ document.addEventListener('click', async (ev) => {
   }
 
   if (ev.target.dataset && ev.target.dataset.modalBg) {
-    if (S.modal && S.modal.type === 'qr_handoff') stopQrAuthWS();
-    S.modal = null;
+    const sy = window.scrollY;
+    closeModal();
     render();
+    window.scrollTo(0, sy);
     return;
   }
 
   const btn = ev.target.closest(
-    '[data-go],[data-act],[data-lp-tab],[data-lp-pick],[data-filter],[data-join],[data-manage-e],[data-projector],[data-scan-open],[data-res],[data-del-ask],[data-type],[data-rm-cand],[data-pick],[data-rv],[data-rl],[data-rk],[data-copy-url],[data-copy-rc],[data-wallet-verify],[data-wallet-rm],[data-revoke-sess],[data-scan-kick],[data-set-origin],[data-qr-zoom]'
+    '[data-go],[data-act],[data-lp-tab],[data-lp-pick],[data-filter],[data-join],[data-manage-e],[data-projector],[data-scan-open],[data-res],[data-del-ask],[data-type],[data-rm-cand],[data-pick],[data-rv],[data-rl],[data-rk],[data-inv-view],[data-inv-filter],[data-inv-lbl],[data-inv-cand],[data-copy-url],[data-copy-rc],[data-wallet-verify],[data-wallet-rm],[data-revoke-sess],[data-scan-kick],[data-set-origin],[data-qr-zoom]'
   );
   if (!btn) return;
   const d = btn.dataset;
@@ -3857,6 +4242,15 @@ document.addEventListener('click', async (ev) => {
   }
 
   if (d.go) {
+    if (isLeavingEmptyScan(d.go)) {
+      const curEl = S.elections.find((x) => x.id === S.scid) || { id: S.scid, name: 'Cuộc bầu cử' };
+      S.modal = {
+        type: 'leave_empty_scan',
+        payload: { electionId: S.scid, name: curEl.name, nextScreen: d.go }
+      };
+      render({ animateModal: true });
+      return;
+    }
     if (d.go === 'create') S.draft = freshDraft();
     go(d.go);
     return;
@@ -3885,6 +4279,39 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.rv) { await openReview(+d.rv); return; }
+  if (d.invView) { await openInvalidDetail(+d.invView); return; }
+  if (d.invFilter) {
+    const sy = window.scrollY;
+    S.invalidFilter = d.invFilter;
+    S.invalidOpen = true;
+    render();
+    window.scrollTo(0, sy);
+    return;
+  }
+  if (d.invLbl && S.modal && S.modal.type === 'invalid_detail' && !S.modal.payload.readOnly) {
+    const m = S.modal.payload;
+    const sy = window.scrollY;
+    m.label = d.invLbl;
+    m.err = '';
+    if (d.invLbl === 'valid' && !m.marked.length && m.aiMarked && m.aiMarked.length) {
+      m.marked = m.aiMarked.slice();
+    } else if (d.invLbl !== 'valid') {
+      m.marked = [];
+    }
+    render();
+    window.scrollTo(0, sy);
+    return;
+  }
+  if (d.invCand !== undefined && S.modal && S.modal.type === 'invalid_detail' && !S.modal.payload.readOnly) {
+    const m = S.modal.payload;
+    const sy = window.scrollY;
+    const idx = +d.invCand;
+    m.err = '';
+    m.marked = m.marked.includes(idx) ? m.marked.filter((x) => x !== idx) : [...m.marked, idx].sort((a, b) => a - b);
+    render();
+    window.scrollTo(0, sy);
+    return;
+  }
   if (d.rl) {
     S.rv.label = d.rl;
     if (d.rl !== 'valid') S.rv.marked = [];
@@ -4076,8 +4503,13 @@ document.addEventListener('click', async (ev) => {
           body: { names, max: mx, template: await readDataURL(f) }
         });
         S.sc = await api(`/elections/${S.scid}/scan`);
+        const configuredEl = S.elections.find((x) => x.id === S.scid);
+        if (configuredEl) configuredEl.empty = false;
         S.err = '';
+        S.scanDraft = { names: '', max: '1' };
         render();
+        startElectionRealtime(S.scid, 's');
+        loadScanPairingState(S.scid);
         toast('Đã lưu cấu hình mẫu phiếu.');
       } catch (err) {
         setErr(err.message);
@@ -4175,11 +4607,12 @@ document.addEventListener('click', async (ev) => {
     case 'delete_confirm': {
       const e = S.modal?.payload;
       if (!e) return;
-      S.modal = null;
+      closeModal();
       toast('Đang xóa cuộc bầu cử…');
       try {
         const r = await api(`/elections/${e.id}`, { method: 'DELETE' });
         S.elections = S.elections.filter((x) => x.id !== e.id);
+        if (S.scid === e.id) { S.scid = ''; S.sc = null; }
         go('list');
         toast('Đã xóa cuộc bầu cử' + (r.freed_mb > 1 ? ` (đang dọn ${r.freed_mb} MB ảnh ở nền)` : '.'));
       } catch (err) {
@@ -4189,10 +4622,61 @@ document.addEventListener('click', async (ev) => {
       break;
     }
 
-    case 'modal_close':
-      if (S.modal && S.modal.type === 'qr_handoff') stopQrAuthWS();
-      S.modal = null;
+    case 'leave_empty_keep': {
+      const p = S.modal?.payload;
+      const next = (p && p.nextScreen) || 'list';
+      closeModal();
+      if (next === 'create') S.draft = freshDraft();
+      go(next);
+      break;
+    }
+
+    case 'leave_empty_delete': {
+      const p = S.modal?.payload;
+      if (!p) return;
+      const next = p.nextScreen || 'list';
+      closeModal();
+      try {
+        await api(`/elections/${p.electionId}`, { method: 'DELETE' });
+        S.elections = S.elections.filter((x) => x.id !== p.electionId);
+        if (S.scid === p.electionId) { S.scid = ''; S.sc = null; }
+        if (next === 'create') S.draft = freshDraft();
+        go(next);
+        toast('Đã xóa cuộc bầu cử chưa có dữ liệu.');
+      } catch (err) {
+        render();
+        toast(err.message);
+      }
+      break;
+    }
+
+    case 'modal_close': {
+      const sy = window.scrollY;
+      closeModal();
       render();
+      window.scrollTo(0, sy);
+      break;
+    }
+
+    case 'inv_zoom':
+      if (S.modal && S.modal.type === 'invalid_detail') {
+        const sy = window.scrollY;
+        S.modal.payload.zoomed = !S.modal.payload.zoomed;
+        render();
+        window.scrollTo(0, sy);
+      }
+      break;
+
+    case 'inv_prev':
+      await stepInvalidDetail(-1);
+      break;
+
+    case 'inv_next':
+      await stepInvalidDetail(1);
+      break;
+
+    case 'inv_save':
+      await saveInvalidDetail();
       break;
 
     case 'toggle_net_panel':
@@ -4354,16 +4838,25 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
-// Close modal or fullscreen QR scanner on Escape
+// Close modal or fullscreen QR scanner on Escape; navigate invalid detail modal with Arrow keys
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     if (S.modal) {
-      if (S.modal.type === 'qr_handoff') stopQrAuthWS();
-      S.modal = null;
+      const sy = window.scrollY;
+      closeModal();
       render();
+      window.scrollTo(0, sy);
     } else if (S.screen === 'qr_scanner') {
       stopQrScannerStream();
       go(S.qrScanner.returnTo || (S.authed ? 'join' : 'login'));
+    }
+  } else if (S.modal && S.modal.type === 'invalid_detail' && !S.modal.payload.saving) {
+    if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      stepInvalidDetail(-1);
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      stepInvalidDetail(1);
     }
   }
 });
@@ -4373,7 +4866,12 @@ document.addEventListener('keydown', (ev) => {
   const dl = window.KND_LINK ? window.KND_LINK.parseDeepLink() : null;
   if (window.KND_LINK) {
     window.KND_LINK.NetworkBase.load().then(() => {
-      if (['created', 'manage_e', 'projector', 'scanm', 'login'].includes(S.screen) || (S.modal && S.modal.type === 'qr_handoff')) {
+      const needsNetRender =
+        ['created', 'manage_e', 'projector'].includes(S.screen)
+        || (S.screen === 'scanm' && S.sc && S.sc.configured)
+        || (S.screen === 'login' && S.loginMode === 'qr')
+        || (S.modal && S.modal.type === 'qr_handoff');
+      if (needsNetRender && !isEditingField()) {
         render();
       }
     });

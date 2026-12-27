@@ -1,6 +1,6 @@
 /* KND Minimal Service Worker for PWA installability (never caches /api/ or /ws/) */
-const CACHE_NAME = 'knd-static-v10';
-const SHELL = ['/', '/index.html', '/styles.css', '/qr.js', '/link.js', '/app.js', '/manifest.json', '/icons/icon.svg'];
+const CACHE_NAME = 'knd-static-v14';
+const SHELL = ['/', '/index.html', '/styles.css?v=13', '/qr.js?v=13', '/link.js?v=13', '/app.js?v=13', '/manifest.json', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
