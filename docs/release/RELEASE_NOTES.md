@@ -8,6 +8,15 @@
 
 Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md`](../phase1/planning-closure/2026-12-20/FINAL_OPEN_DECISION_REGISTER.md). *Chỉ mục I02* = [`I02_evidence_index.md`](../evidence/I02_evidence_index.md). *README AI* = [`modules/ballot-validation-ai/README.md`](../../modules/ballot-validation-ai/README.md). *README sổ cái* = [`modules/blockchain-ledger/README.md`](../../modules/blockchain-ledger/README.md).
 
+## Cập nhật 2026-12-27: cờ mở trên `main` và kết quả lượt BD-03
+
+Mục này thay cho các câu bên dưới nói pipeline đang khóa, ba cờ `false` hoặc lượt chạy đầy đủ NOT RUN. Các câu đó mô tả
+`main` trước PR #95.
+
+- PM thu hồi quyết định giữ ba cờ `false` trên `main`; PR #95 mở ba cờ và điền D-18. `main.py` trên `main` huấn luyện thật.
+- Một lượt được phép (mã `9a0b432`, dữ liệu giả lập) hoàn tất, **KHÔNG ĐẠT coverage** (0.0 trên Observed Test,
+  0.2811 trên OOF Train dùng để chọn; yêu cầu 0.72): [hồ sơ](../evidence/RUN_BD03_2026-12-27.md).
+
 ## 1. Có gì trong bản này
 
 | Phần | Nội dung | Mức kiểm chứng |

@@ -4,13 +4,13 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 
 > Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mọi số đo đã công bố là của dữ liệu phiên bản 2.0 và mã cũ hơn; dữ liệu hiện tại là 3.0, chưa đo mô hình nào trên đó. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Pipeline AI đang khóa fail-closed cho đến khi chính sách được điền và có văn bản cho phép chạy. `main.py` đã nối nested group-aware OOF (`nested_group_oof`, `select_final`), vẫn khóa bằng ba cờ và **chưa bao giờ chạy**; lượt chạy đầy đủ: **NOT RUN**. PM đã quyết định chính sách kỹ thuật cho dữ liệu giả lập (D-18, 2026-12-26; không phải kết luận pháp lý hay nghiệm thu mô hình); `config.yaml` mới có `selective_risk_max`, các mục còn lại của chính sách là null và các cờ đóng; và chưa có văn bản cho phép huấn luyện/OOF ([release notes](docs/release/RELEASE_NOTES.md) mục 8). PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
-| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Pipeline huấn luyện đang khóa fail-closed; chưa nghiệm thu (dữ liệu giả lập) | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng (bước chọn ngưỡng đang khóa), ghi kết quả lên hash-chain |
+| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt 2026-12-27 trên dữ liệu giả lập không đạt coverage | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
@@ -126,13 +126,13 @@ python -m unittest discover -s tests -v
 
 Kiểm tra: dòng cuối là `OK`. Trên Windows dòng cuối có thể kèm số test bị bỏ qua.
 
-### Bước 5 — Pipeline AI (đang khóa)
+### Bước 5 — Pipeline AI (huấn luyện thật)
 
 ```bash
 python main.py
 ```
 
-Hiện tại lệnh này **dừng có chủ đích** với `PolicyNotApprovedError`. Điều kiện mở khóa: [`docs/audit/phase1_status.md`](docs/audit/phase1_status.md). `predict.py` cần một run hoàn tất nên cũng chưa dùng được. Lệnh chuẩn bị một lượt chạy được phê duyệt: [README module AI](modules/ballot-validation-ai/README.md), mục 5.
+Lệnh này **huấn luyện thật** và đọc Observed Test. Trước đó phải sinh dữ liệu vào module và đặt khóa: [README module AI](modules/ballot-validation-ai/README.md), mục 5. `predict.py` chỉ dùng được sau khi có một run hoàn tất.
 
 Sau khi có run hoàn tất, với ảnh do bộ sinh tạo ra phải truyền `--layout` (ảnh bị xoay tới 3 độ, ô mặc định có thể lệch):
 
@@ -215,9 +215,9 @@ CNN toàn ảnh 224×224 được huấn luyện như đối chứng.
 
 ```
 modules/ballot-validation-ai/
-├── main.py                 # pipeline end-to-end (đang khóa; đã nối nested group-aware OOF, chưa bao giờ chạy)
+├── main.py                 # pipeline end-to-end (đã nối nested group-aware OOF)
 ├── predict.py              # suy luận từ run hoàn tất; mặc định in tối thiểu, --synthetic-debug-console chỉ cho dữ liệu giả lập
-├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đều false, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
+├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đã mở, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
 ├── requirements.txt        # cận dưới thư viện Python (không khóa phiên bản)
 ├── requirements.lock       # khóa phiên bản + SHA-256 cho CI và Dockerfile (chưa gồm torch)
 ├── src/
@@ -253,7 +253,7 @@ modules/ballot-validation-ai/
 cd modules/ballot-validation-ai
 pip install -r requirements.txt
 python -m unittest discover -s tests -v     # kiểm thử đơn vị
-python main.py                              # đang khóa fail-closed; không tự sinh dữ liệu
+python main.py                              # huấn luyện thật; không tự sinh dữ liệu
 ```
 
 Đầu ra: `electoral-local/results/runs/<run_id>/` (bước 5). `results/`, `models/` và `data/` không được commit (xem `.gitignore`).
