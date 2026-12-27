@@ -97,7 +97,7 @@ và khi đẩy vào `main`.
 
 ## 4. Điều kiện để chạy pipeline huấn luyện
 
-**Trên `main`, `python main.py` huấn luyện thật.** Ngày 2026-12-27 PM thu hồi quyết định giữ ba cờ `false` trên
+**Trên `main`, `python main.py` huấn luyện thật; mỗi lần chạy cần văn bản PM cho phép.** Ngày 2026-12-27 PM thu hồi quyết định giữ ba cờ `false` trên
 `main`; PR #95 điền chính sách D-18 (mục 2) và mở `acceptance_policy_approved`, `oof_selection_authorized`,
 `nested_oof_selection_implemented`. Cổng chặn vẫn còn trong mã: đóng một trong ba cờ thì `main.py` dừng với
 `PolicyNotApprovedError` trước khi đọc dữ liệu. Không dùng Coverage 0.80/0.34. Flat OOF grid search (`grid_search`)
@@ -198,7 +198,7 @@ export BALLOT_SALT_KEY="$(cat "$HOME/ballot-key/salt.key")"
 export BALLOT_SECRETS_DIR="$HOME/ballot-secrets"
 python dataset/generate_dataset.py --out modules/ballot-validation-ai
 cd modules/ballot-validation-ai
-python main.py
+python main.py          # huấn luyện thật, cần văn bản PM cho phép
 ```
 
 Bộ sinh từ chối nếu `data/` đã có dữ liệu; khi đó bỏ dòng sinh. `main.py` in thời gian của từng bước, từng ensemble và

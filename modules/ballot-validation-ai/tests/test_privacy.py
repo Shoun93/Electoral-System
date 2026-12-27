@@ -191,7 +191,11 @@ class TestRunOutputs(FakeRunCase):
             self.stubs["oof_mark_probs"] = lambda C, M, **k: (np.tile(order, (len(C), 1)), marks(C, M, **k)[1])
             self.run_main()
             with open(os.path.join(self.run_dir, "log.txt"), encoding="utf-8") as f:
-                texts.append((self.printed + f.read()).replace(self.run_id, "RUN"))
+                text = (self.printed + f.read()).replace(self.run_id, "RUN")
+            # Thời gian mỗi bước phụ thuộc máy chạy, không phụ thuộc ô nào được đánh dấu: chỉ thay con số đó.
+            text, n = re.subn(r"(?m)^(\[bước\] .+: xong sau )\d+\.\d( s)$", r"\g<1>T\2", text)
+            self.assertGreater(n, 0)            # đổi định dạng dòng thì phải sửa lại mẫu trên
+            texts.append(text)
             os.rename(self.results, f"{self.results}-{len(texts)}")
         self.assertEqual(*texts)
 
