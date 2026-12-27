@@ -44,6 +44,15 @@ class TestFabricFiles(unittest.TestCase):
         self.assertIn("set -euo pipefail", script)
         self.assertIsNone(DESTRUCTIVE.search(code(script.replace(CLEANUP, ""))))
 
+    def test_network_scripts_are_executable(self):
+        # The documented commands run these directly. os.access(X_OK) is always true on Windows: red only on Linux.
+        scripts = [os.path.join(top, name) for top, _, names in os.walk(os.path.join(LEDGER, "network"))
+                   for name in names if name.endswith(".sh")]
+        self.assertIn("deploy.sh", map(os.path.basename, scripts))
+        for path in scripts:
+            with self.subTest(os.path.basename(path)):
+                self.assertTrue(os.access(path, os.X_OK), "git update-index --chmod=+x")
+
     def test_policies_match_deploy_sh_and_collections(self):
         script, old = read("network/deploy_ccaas.sh"), read("network/deploy.sh")
         policy = re.compile(r'^POLICY=".*"$', re.M)

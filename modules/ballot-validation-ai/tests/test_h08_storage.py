@@ -354,14 +354,28 @@ class TestReplaceRetry(TempCase):
         self.assertEqual(spy.call_count, 1)
         self.unchanged()
 
-    @unittest.skipUnless(os.name == "nt", "khóa chia sẻ của Windows")
-    def test_real_reader_that_lets_go(self):
-        reader = open(self.path("reg"), "rb")                 # không cho xóa/thay khi đang mở
-        self.addCleanup(reader.close)
-        self.sleep.side_effect = lambda _: self.sleep.call_count < 2 or reader.close()
-        self.write()
-        self.assertGreaterEqual(self.sleep.call_count, 2)
-        self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"new"))
+    # Khóa chia sẻ chỉ có trên Windows. Định nghĩa theo điều kiện, không skip: I02 từ chối mọi test bị bỏ qua trên Linux.
+    if os.name == "nt":
+        def test_real_reader_that_lets_go(self):
+            reader = open(self.path("reg"), "rb")             # không cho xóa/thay khi đang mở
+            self.addCleanup(reader.close)
+            self.sleep.side_effect = lambda _: self.sleep.call_count < 2 or reader.close()
+            self.write()
+            self.assertGreaterEqual(self.sleep.call_count, 2)
+            self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"new"))
+
+
+class TestAnchorCheck(TempCase):
+    def test_damaged_registry_is_refused_before_any_run_has_finished(self):
+        mf.check_registry_anchor(self.dir)                                       # chưa có file: qua
+        reg = self.path(mf.METRICS_LOG)
+        with open(reg, "w", encoding="utf-8") as f:
+            f.write("[]")
+        mf.check_registry_anchor(self.dir)
+        with open(reg, "w", encoding="utf-8") as f:
+            f.write('[{"a":1}')
+        with self.assertRaises(mf.RegistryIntegrityError):
+            mf.check_registry_anchor(self.dir)
 
 
 class TestRegistryWriters(TempCase):

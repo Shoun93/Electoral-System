@@ -161,7 +161,8 @@ def registry_anchor(results_dir):
 
 def check_registry_anchor(results_dir):
     """So hai sổ với mốc neo của mọi run có manifest, không phụ thuộc latest_run.txt. Manifest cũ không có
-    mốc thì bỏ qua; manifest không đọc được thì từ chối.
+    mốc thì bỏ qua; manifest không đọc được thì từ chối. Hai sổ luôn được đọc, nên sổ hỏng bị từ chối cả khi
+    chưa có mốc nào, tức là trước khi huấn luyện.
 
     Vẫn không phát hiện được: xóa thư mục run hoặc manifest của nó; người sửa cả manifest lẫn sổ; các mục
     thêm sau run hoàn tất gần nhất."""
@@ -181,8 +182,6 @@ def check_registry_anchor(results_dir):
                           for n in ANCHORED]
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             raise RegistryIntegrityError(f"runs/{run_id}/manifest.json: mốc neo của sổ không đọc được") from None
-    if not marks:
-        return
     registries = {name: _anchored_entries(results_dir, name) for name in ANCHORED}
     for name, count, digest in marks:
         entries = registries[name]
