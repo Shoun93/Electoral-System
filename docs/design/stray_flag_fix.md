@@ -93,8 +93,8 @@ Kết luận:
 - Phần lớn mô hình phân biệt kém (AUC 0.56 đến 0.75). Mỗi mô hình một ngưỡng **không** giải quyết được.
 - `model0` khá hơn hẳn, nên đầu vào và kiến trúc hiện tại không phải là không học được. Không chọn riêng `model0` theo
   các số này.
-- Ở `model0`, `model2`, `model4`, điểm trung vị của phiếu sạch bằng đúng ngưỡng riêng. Giả thuyết (chưa kiểm): max
-  toàn ảnh rơi vào chữ in giống nhau trên mọi thẻ, che các dấu yếu hơn.
+- Ở `model0`, điểm trung vị của phiếu sạch bằng đúng ngưỡng riêng (0.0259): một số phiếu có dấu lạ nhận điểm không
+  cao hơn phiếu sạch. Giả thuyết (chưa kiểm): max toàn ảnh rơi vào chữ in giống nhau trên mọi thẻ, che các dấu yếu hơn.
 - Vì sao huấn luyện ra kết quả chênh nhau như vậy chưa xác định.
 
 | Phương án | Nội dung | Được | Mất |
