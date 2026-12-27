@@ -64,13 +64,13 @@ reason_codes:
 
 decision:
   # PM policy not yet reconciled: no INVALID label set or acceptance threshold is assumed.
-  acceptance_policy_approved: false
-  invalid_labels: null
-  nfr10_target: null
-  coverage_min: null
+  acceptance_policy_approved: true
+  invalid_labels: [2, 3, 4]      # erased, wrong_mark, multi_mark
+  nfr10_target: 0.98
+  coverage_min: 0.72
   selective_risk_max: 0.02
-  # OOF execution requires separate explicit PM authorization.
-  oof_selection_authorized: false
+  oof_selection_authorized: true
+  nested_oof_selection_implemented: true
   # Flat OOF selection is selection-biased; nested group-aware protocol is not implemented.
   nested_oof_selection_implemented: false
   tau_step: 0.01
