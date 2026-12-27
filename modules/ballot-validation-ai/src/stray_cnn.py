@@ -78,7 +78,9 @@ def oof_stray(X, y, groups, seed=42, k=None, epochs=None):
 
 
 def predict_ensemble(models, X):
-    return np.mean([predict(m, X) for m in models], axis=0)
+    """Trung vị, không phải trung bình: tau_stray chọn trên điểm của MỘT mô hình (OOF), nên phiếu bị cờ khi đa số
+    mô hình vượt ngưỡng. Trung bình để một mô hình chấm cao kéo phiếu qua ngưỡng."""
+    return np.median([predict(m, X) for m in models], axis=0)
 
 
 def stray_threshold(p_oof, has_stray, recall=0.99):
