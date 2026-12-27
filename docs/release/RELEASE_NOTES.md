@@ -107,7 +107,7 @@ PASS trong bảng chỉ có nghĩa ở mức ghi kèm. Kết quả từng test, 
 | A-AC-03a | A03 | PASS (unit) | Đã nghiệm thu |
 | **A-AC-04** | A04-R | **INCOMPLETE** | Trạng thái luật và việc ghi kết quả đạt với mô hình giả. Còn thiếu: hai số 1 và 3 của quy tắc số ô chưa được phê duyệt (A-008, mục 8); T-LBL-13 chưa có test vì chờ quyết định về INVALID và BLANK `[Legal confirmation needed]`. PM chưa nghiệm thu |
 | **A-AC-05** | A04-G, A04-T | **INCOMPLETE** | #54 đã bỏ việc test mở cờ rồi chạy hàm huấn luyện thật. Chỉ các ca từ chối R1 và R3 chứng minh cổng chặn (mục 8). Phải chạy lại trên RC. PM chưa nghiệm thu |
-| **A-AC-16** | WP-06A | **INCOMPLETE** | `test_supply_chain.py` 5/5 PASS. Thiếu hash của torch, digest image và kiểm lỗ hổng Go (mục 10) |
+| **A-AC-16** | WP-06A | **INCOMPLETE** | `test_supply_chain.py` 5/5 PASS. Hash torch và digest ba image đã ghim (2026-12-27). Còn: `docker build` NOT RUN, kiểm lỗ hổng Go NOT RUN, Go 1.21 hết hỗ trợ (mục 10) |
 | A-AC-17 | A05 | PASS (mô hình giả, dữ liệu giả lập) | PM chưa nghiệm thu. Phải chạy lại trên RC |
 | A-AC-06, A-AC-07 | B01, B03-FC, B05 | PASS (unit) | Chỉ phát hiện trùng khi hash được khai báo giống nhau; không phát hiện ảnh quét lại hay hash khai sai |
 | A-AC-12 | B05 | PASS (unit, file mẫu) | Đã nghiệm thu trước #52; thay đổi của #52 được PM phê chuẩn (mục 5) |
@@ -320,11 +320,11 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 
 ### Chuỗi cung ứng (A-020, A-021, D-004 đến D-006)
 
-**Đã khóa:** CI và `Dockerfile` gốc cài các gói Python từ `requirements.lock` (phiên bản và SHA-256, 24 gói), còn torch cài riêng ở phiên bản `2.16.0+cpu`. Các GitHub Action được ghim theo commit, quyền của token CI là chỉ đọc. Hai image khai user 10001. `.dockerignore` và `.gitignore` có thêm mẫu loại file bí mật. `Dockerfile` gốc (WP-F) có hai giai đoạn và chỉ chép file chạy cùng `dataset/`; `.dockerignore` gốc loại dữ liệu, mô hình, khóa và Git.
+**Đã khóa:** CI và `Dockerfile` gốc cài các gói Python từ `requirements.lock` (phiên bản và SHA-256, 24 gói), còn torch `2.16.0+cpu` cài riêng từ `requirements-torch.lock` (có hash SHA-256, cho Python 3.11 trên Linux x86-64 và Windows x86-64). Mọi dòng `FROM` của hai `Dockerfile` ghim base image theo digest (đọc ngày 2026-12-27). Các GitHub Action được ghim theo commit, quyền của token CI là chỉ đọc. Hai image khai user 10001. `.dockerignore` và `.gitignore` có thêm mẫu loại file bí mật. `Dockerfile` gốc (WP-F) có hai giai đoạn và chỉ chép file chạy cùng `dataset/`; `.dockerignore` gốc loại dữ liệu, mô hình, khóa và Git.
 
 **Còn mở** (A-AC-16 vì vậy **INCOMPLETE**):
-1. torch chưa có hash, vì môi trường dùng để rà soát không được phép truy cập chỉ mục của PyTorch. Phải đóng trước khi dùng dữ liệu thật.
-2. Thiếu digest của ba image gốc `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`. Lệnh đọc hash torch và digest nằm trong [`supply_chain_pins_pending.md`](../audit/supply_chain_pins_pending.md) (NOT RUN); không giá trị nào được tự đặt. PM chưa quyết định cách lấy các giá trị này (mở quyền truy cập, có người gửi giá trị, hoặc chỉ ghi giới hạn).
+1. Hash của torch đã ghim (2026-12-27): bản CPU trong CI và `Dockerfile` gốc. Giới hạn: chỉ kiểm bằng `pip download` trên hai wheel đã tải, chưa chạy lệnh cài từ chỉ mục; lệnh cài torch cho GPU trong README không ghim hash.
+2. Digest của `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19` đã ghim (2026-12-27), nhưng `docker build` **NOT RUN**. Image ghim digest không còn tự nhận bản vá bảo mật của base image; phải thay digest có chủ ý ([cách thay](../audit/supply_chain_pins_pending.md)).
 3. Kiểm lỗ hổng của các module Go: **NOT RUN**.
 4. Go 1.21 hết được hỗ trợ từ 2024-08-13 (theo endoflife.date, đọc 2026-12-26; `go.dev` không truy cập được); CI dùng đúng 1.21.0. Go 1.24 cũng đã hết hỗ trợ (2026-02-10), nên WP-F không đề xuất chuyển sang 1.24; `go.mod` không đổi.
 5. Pillow 13.0.0 có GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), lúc rà chưa có bản sửa; mã trong kho không gọi `ImageMath`.

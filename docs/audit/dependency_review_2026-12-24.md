@@ -101,3 +101,10 @@ This section closes no finding. A-020 stays open (D-15). The install commands di
 - **Base image digests (open point 2):** still missing. Read each with `docker buildx imagetools inspect <image>` for `python:3.11-slim`, `golang:1.21-alpine` and `alpine:3.19`.
 - **Go toolchain (open point 4):** unchanged. A new Go version needs a check with the Fabric modules and CI first; `go.mod` did not change.
 - **Chaincode image (open point 9):** `modules/blockchain-ledger/chaincode/ballot/.dockerignore` now keeps keys, certificates, `.env`, wallets, `organizations`, MSP material, archives and `.git` out of the build context. A test checks the patterns only; no image was built. A secret under another file name is not excluded.
+
+## 2026-12-27 (W5)
+
+This section closes no finding by itself; A-AC-16 stays INCOMPLETE. The statements above keep their date.
+
+- **Open points 1 and 2:** the SHA-256 hashes of `torch==2.16.0+cpu` (Linux x86-64 and Windows x86-64, Python 3.11) are in `requirements-torch.lock`, and every `FROM` of both Dockerfiles names a digest. Values and renewal: [`supply_chain_pins_pending.md`](supply_chain_pins_pending.md). A pinned digest no longer receives base image security updates by itself.
+- **Still open:** `docker build` NOT RUN; Go vulnerability check NOT RUN; Go 1.21 is out of support.

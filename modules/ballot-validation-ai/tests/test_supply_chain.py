@@ -1,7 +1,9 @@
 """T-SC-01, static part: the CI and the container files install and run only what is pinned.
 
 The checks read files only. They do not show that an install, a workflow run or an image build works.
-The torch hash and the base image digests are still missing and are not checked here.
+torch has its own lock file (hashes of two wheels: Linux x86-64 and Windows x86-64, Python 3.11) and every base
+image is named with a digest. The checks see the form of a hash or digest, not that it is the right one, and they
+do not check the image named by "COPY --from=".
 Other ways to download or run code (for example curl, pipx, go install, apt-get) are not detected; a reviewer
 must check them.
 """
@@ -27,9 +29,10 @@ ACTIONS = {"actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
            "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
            "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff",
            "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"}
-# The only install allowed without hashes: one exact torch build, no dependencies, from the PyTorch CPU index.
-TORCH_INSTALL = re.compile(r"(python -m )?pip install (--no-cache-dir )?--no-deps torch==2\.16\.0\+cpu "
-                           r"--index-url https://download\.pytorch\.org/whl/cpu")
+# The only way to install torch: from its lock file, with hashes, from the PyTorch CPU index, not from a restored cache.
+TORCH_INSTALL = re.compile(r"(python -m )?pip install --no-cache-dir --require-hashes --no-deps "
+                           r"-r requirements-torch\.lock --index-url https://download\.pytorch\.org/whl/cpu")
+PINNED_IMAGE = re.compile(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}")
 
 
 def _read(root, path):
@@ -69,6 +72,13 @@ def violations(root):
         if _name(line) not in locked | {"torch"}:
             found.append(f"lock: {_name(line)} of requirements.txt is missing")
 
+    lines = [line.strip() for line in _read(root, f"{MODULE}/requirements-torch.lock").splitlines()]
+    if "--only-binary :all:" not in lines:
+        found.append("torch lock: source archives are not excluded")
+    entries = [line for line in lines if line and not line.startswith("#") and line != "--only-binary :all:"]
+    if len(entries) != 1 or not re.fullmatch(r"torch==2\.16\.0\+cpu(\s+--hash=sha256:[0-9a-f]{64})+", entries[0]):
+        found.append("torch lock: not exactly torch==2.16.0+cpu with SHA-256 hashes")
+
     for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
         where = os.path.basename(path)
         workflow = yaml.safe_load(_read(root, path))
@@ -84,11 +94,7 @@ def violations(root):
             for step in [job, *job.get("steps", [])]:
                 if "uses" in step and step["uses"] not in ACTIONS:
                     found.append(f"{where}: action is not one of the reviewed commits: {step['uses']}")
-                run = step.get("run", "")
-                found += _install_problems(where, run)
-                # A restored pip cache must not supply torch: its file has no hash.
-                found += [f"{where}: torch may come from the pip cache" for line in run.splitlines()
-                          if "torch==" in line and "--no-cache-dir" not in line.split()]
+                found += _install_problems(where, step.get("run", ""))
 
     for path in DOCKERFILES:
         text = _read(root, path)
@@ -97,6 +103,11 @@ def violations(root):
         if not users or not all(re.fullmatch(r"[1-9]\d*(:[1-9]\d*)?", user) for user in users):
             found.append(f"{path}: the final stage does not run as a numeric user other than root")
         found += _install_problems(path, text)
+        stages = set()
+        for image, alias in re.findall(r"(?im)^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?", text):
+            if image.lower() not in stages | {"scratch"} and not PINNED_IMAGE.fullmatch(image):
+                found.append(f"{path}: base image is not pinned by digest: {image}")
+            stages.add(alias.lower())
 
     if glob.glob(os.path.join(root, "*.dockerignore")):     # BuildKit prefers <Dockerfile>.dockerignore
         found.append("a second ignore file replaces .dockerignore")
@@ -119,8 +130,15 @@ MUTANTS = {
     "image install without hashes": ("Dockerfile", r"--require-hashes ", ""),
     "lock entry without hash": (f"{MODULE}/requirements.lock", r"(?m)^tzdata==.*\\\n(    --hash.*\n)+", "tzdata==2026.6\n"),
     "source archives allowed": (f"{MODULE}/requirements.lock", r"(?m)^--only-binary :all:$", ""),
-    "other torch version": (WORKFLOW, r"torch==2\.16\.0", "torch==2.15.0"),
+    "torch not from its lock": (WORKFLOW, r"-r requirements-torch\.lock", "torch==2.15.0"),
     "torch from the pip cache": (WORKFLOW, r"--no-cache-dir ", ""),
+    "torch install without --require-hashes": (WORKFLOW, r"--require-hashes (?=--no-deps -r requirements-torch)", ""),
+    "torch lock without hash": (f"{MODULE}/requirements-torch.lock", r"(?m)^(torch==\S+).*\n(    --hash.*\n)+", r"\1\n"),
+    "torch lock with other version": (f"{MODULE}/requirements-torch.lock", r"(?m)^torch==2\.16\.0", "torch==2.15.0"),
+    "torch lock allows source archives": (f"{MODULE}/requirements-torch.lock", r"(?m)^--only-binary :all:$", ""),
+    **{f"{stage} FROM without digest in {path}": (path, pattern, r"\1") for path in DOCKERFILES
+       for stage, pattern in (("first", r"(?m)^(FROM \S+?)@sha256:[0-9a-f]{64}"),
+                              ("last", r"(?s)\A(.*\nFROM \S+?)@sha256:[0-9a-f]{64}"))},
     "other action commit": (WORKFLOW, r"actions/checkout@[0-9a-f]{40}", "actions/checkout@" + "0" * 40),
     "pull_request_target": (WORKFLOW, r"(?m)^  pull_request:", "  pull_request_target:"),
     "job container": (WORKFLOW, r"(?m)^  unit-tests:\n", "  unit-tests:\n    container: python:3.11\n"),
@@ -139,7 +157,8 @@ class TestSupplyChain(unittest.TestCase):
         self.assertEqual(violations(REPO), [])
 
     def test_t_sc_01_each_weakening_is_reported(self):
-        files = [WORKFLOW, ".dockerignore", f"{MODULE}/requirements.lock", f"{MODULE}/requirements.txt", *DOCKERFILES]
+        files = [WORKFLOW, ".dockerignore", f"{MODULE}/requirements.lock", f"{MODULE}/requirements.txt",
+                 f"{MODULE}/requirements-torch.lock", *DOCKERFILES]
         for label, (path, pattern, new) in MUTANTS.items():
             with self.subTest(label), tempfile.TemporaryDirectory() as root:
                 for name in files:
@@ -175,7 +194,7 @@ class TestRootImage(unittest.TestCase):
         sources = [s for words in copies for s in words[:-1] if not s.startswith(("--", "/"))]
         self.assertEqual(sorted(sources), ["dataset", *(f"{MODULE}/{n}" for n in
                                                         ("configs", "main.py", "predict.py", "src"))])
-        needed = [f"{MODULE}/requirements.lock"]
+        needed = [f"{MODULE}/requirements.lock", f"{MODULE}/requirements-torch.lock"]
         for source in sources:
             path = os.path.join(REPO, source)
             files = [path] if os.path.isfile(path) else glob.glob(os.path.join(path, "**", "*"), recursive=True)

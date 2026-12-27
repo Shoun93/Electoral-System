@@ -1,23 +1,31 @@
-# Supply chain pins that are still missing (D-15)
+# Supply chain pins (D-15)
 
-Status on 2026-12-26: **NOT RUN**. In the workspace where this was written the proxy refused `download.pytorch.org` and `registry-1.docker.io`, and there was no Docker daemon. No hash and no digest was read, and none is filled in. Do not take the hash of the PyPI file `torch 2.16.0`: it is another build.
-
-Run the commands on Linux x86-64 with Python 3.11 (the image commands need Docker with buildx).
+Status on 2026-12-27: the torch hashes and the three base image digests **are pinned**. `docker build` is **NOT RUN**, the Go vulnerability check is **NOT RUN** and Go 1.21 is out of support, so A-AC-16 stays **INCOMPLETE**. (The file name is kept because other documents link to it.)
 
 ## Pins
 
-| Item | Used in | Command to read it | Where the value goes | How to check it |
-|---|---|---|---|---|
-| SHA-256 of `torch==2.16.0+cpu` | `.github/workflows/phase1-tests.yml` (two install steps), `Dockerfile` | `python -m pip download torch==2.16.0+cpu --no-deps --python-version 3.11 --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu -d /tmp/t && python -m pip hash /tmp/t/*.whl` | A lock file of its own, `modules/ballot-validation-ai/requirements-torch.lock`: `torch==2.16.0+cpu --hash=sha256:<value>` | Install with `pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu`, then `pip check` and the unit tests |
-| Digest of `python:3.11-slim` | `Dockerfile`, both `FROM` lines | `docker buildx imagetools inspect python:3.11-slim` | `FROM python:3.11-slim@sha256:<value>` | `docker build -t ballot-ai .` |
-| Digest of `golang:1.21-alpine` | `modules/blockchain-ledger/chaincode/ballot/Dockerfile`, build stage | `docker buildx imagetools inspect golang:1.21-alpine` | `FROM golang:1.21-alpine@sha256:<value> AS build` | `docker build modules/blockchain-ledger/chaincode/ballot` |
-| Digest of `alpine:3.19` | the same file, final stage | `docker buildx imagetools inspect alpine:3.19` | `FROM alpine:3.19@sha256:<value>` | the same build |
+Read on 2026-12-27. Each torch wheel was downloaded and hashed; the result equals the hash on the index page. Each image digest is that of the multi-platform index on `registry-1.docker.io` and equals the SHA-256 of the manifest body.
 
-Use the value of the line `Digest:` at the top of the output (the index), not the digest of one platform.
+| Item | SHA-256 | Used in |
+|---|---|---|
+| `torch-2.16.0+cpu`, cp311, `manylinux_2_28_x86_64` | `b6f70dde4aad8e4f92eddc17631408b6498ae9b0305829fa52fa7a17d0758a4c` | `modules/ballot-validation-ai/requirements-torch.lock` (CI and root `Dockerfile`) |
+| `torch-2.16.0+cpu`, cp311, `win_amd64` | `c4cfa1127380c6e59b2c8afdd699f80d6c7007c9187aab2fcaa9a8f5cc9d3b8a` | the same file (CI on Windows) |
+| `python:3.11-slim` | `460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d` | `Dockerfile`, both `FROM` lines |
+| `golang:1.21-alpine` | `2414035b086e3c42b99654c8b26e6f5b1b1598080d65fd03c7f499552ff4dc94` | chaincode `Dockerfile`, build stage |
+| `alpine:3.19` | `6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1` | chaincode `Dockerfile`, final stage |
 
-When torch moves to a lock file, `tests/test_supply_chain.py` changes with it (the exception `TORCH_INSTALL`, the lock check and the list of files that a stage copies), and the `Dockerfile` must copy the new file in its first stage.
+Limits: no hash for other platforms or Python versions. The GPU install line in `README.md` (`pip install torch==2.16.0`) pins the version only, without a hash. `tests/test_supply_chain.py` checks the form of the pins, not that the values are the right ones.
 
-The root `Dockerfile` was never built. After the pins: `docker build -t ballot-ai .`, then `docker run --rm ballot-ai python -c "import cv2, torch, sklearn"` and `docker run --rm ballot-ai ls -ldn /electoral-local /electoral-local/results /electoral-local/processed /electoral-local/secrets` (expected: `drwx------`, 10001 10001).
+## Renewal
+
+A pinned digest no longer receives security updates of the base image by itself: the tag moves, the digest does not. Renew deliberately, for example at each release and after a security notice for a base image.
+
+- **Image:** `docker buildx imagetools inspect <image>`; take the `Digest:` line at the top (the index, not one platform). Change the `FROM` lines, then run `docker build`.
+- **torch:** change the version in `requirements-torch.lock`, download both wheels from `https://download.pytorch.org/whl/cpu`, hash them with `sha256sum`, compare with the `#sha256=` values of the index page, and change `tests/test_supply_chain.py` with it.
+
+## Not run
+
+The root `Dockerfile` and the chaincode `Dockerfile` were never built. To do: `docker build -t ballot-ai .`, then `docker run --rm ballot-ai python -c "import cv2, torch, sklearn"` and `docker run --rm ballot-ai ls -ldn /electoral-local /electoral-local/results /electoral-local/processed /electoral-local/secrets` (expected: `drwx------`, 10001 10001); and `docker build modules/blockchain-ledger/chaincode/ballot`.
 
 ## Go 1.21
 

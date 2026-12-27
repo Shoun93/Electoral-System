@@ -1,19 +1,18 @@
 # Build từ thư mục gốc repo: docker build -t ballot-ai .
+# Only for x86-64: requirements-torch.lock has no aarch64 hash, so on arm64 the torch install is expected to fail.
 # This image was never built: no Docker daemon and no registry was reachable when it was written.
-# Base image digest is missing (open point), for both FROM lines.
-# TODO(D-15): see docs/audit/supply_chain_pins_pending.md.
-FROM python:3.11-slim AS build
+# Base images are pinned by the digest of the multi-platform index (read on 2026-12-27). A pinned digest gets no
+# security updates of the base image by itself: renew it deliberately, see docs/audit/supply_chain_pins_pending.md.
+FROM python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS build
 WORKDIR /build
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
-COPY modules/ballot-validation-ai/requirements.lock ./
+COPY modules/ballot-validation-ai/requirements.lock modules/ballot-validation-ai/requirements-torch.lock ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock
-# The hash of torch is missing: an open point, see requirements.lock.
-# TODO(A-020, D-15): see docs/audit/supply_chain_pins_pending.md.
-RUN pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu
 RUN pip check
 
-FROM python:3.11-slim
+FROM python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/venv /opt/venv

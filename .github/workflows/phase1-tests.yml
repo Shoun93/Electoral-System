@@ -33,12 +33,9 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --require-hashes --no-deps -r requirements.lock
-          # The hash of torch is missing: an open point, see requirements.lock.
-          python -m pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu
           python -m pip check
           python -m pip freeze
-      # TODO(A-020, D-15): torch has no hash in both install steps of this file.
-      # See docs/audit/supply_chain_pins_pending.md.
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
@@ -95,10 +92,9 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --require-hashes --no-deps -r requirements.lock
-          # The hash of torch is missing: an open point, see requirements.lock.
-          python -m pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu
           # No "pip check" here: torch wants a newer setuptools than the runner has, only to build extensions,
-          # and it is not in requirements.lock, so installing it would add another package without a hash.
+          # and it is not in the lock files, so installing it would add another package without a hash.
           python -m pip freeze
       - name: Run unit tests
         env:
@@ -126,8 +122,7 @@ jobs:
         working-directory: modules/ballot-validation-ai
         run: |
           python -m pip install --require-hashes --no-deps -r requirements.lock
-          # The hash of torch is missing: an open point, see requirements.lock.
-          python -m pip install --no-cache-dir --no-deps torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir --require-hashes --no-deps -r requirements-torch.lock --index-url https://download.pytorch.org/whl/cpu
           python -m pip check
       - name: Run I02 MSR evidence harness
         run: |
