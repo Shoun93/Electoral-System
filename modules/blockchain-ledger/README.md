@@ -95,7 +95,7 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
 ## Chạy (khi có môi trường Docker)
 
 ```bash
-cd modules/ballot-validation-ai && python main.py         # đang khóa; khi mở khóa tạo electoral-local/results/runs/<run_id>/fabric_batch.json
+cd modules/ballot-validation-ai && python main.py         # huấn luyện thật, cần văn bản PM cho phép; tạo electoral-local/results/runs/<run_id>/fabric_batch.json
 cd ../blockchain-ledger/chaincode/ballot && go test ./...    # kiểm thử chaincode và Merkle
 FABRIC_SAMPLES=~/fabric-samples ../../network/deploy.sh    # cần mạng 3 tổ chức đã lên
 ```
