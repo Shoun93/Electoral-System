@@ -27,7 +27,9 @@ Script dùng đúng `read_gray`, `binarize_fullres`, `extract_features` của d�
 
 "Vượt p99": `left_band_ink` hoặc `extra_zone_ink` lớn hơn phân vị 99 của chính đặc trưng đó trên 800 phiếu `valid` và
 `blank` (0.0018 và 0.0027). Đây là thước mô tả trên dữ liệu này, **không phải ngưỡng đề xuất**; 13/800 phiếu sạch vượt.
-Không dùng giá trị lớn nhất: vài phiếu quyết định nó, và giữa 4 seed nó đổi khoảng 4 lần (trái), 30 lần (thêm).
+p99 cũng đổi mạnh giữa các seed (trái 43 lần, 0.00009–0.0040; thêm 21 lần); nó chỉ hơn giá trị lớn nhất ở chỗ, khi gộp
+800 phiếu sạch, không phụ thuộc vào một hai phiếu. Tính p99 riêng từng seed thì kết luận không đổi: "giống valid" là 157
+thay vì 164 (bốn loại dấu vết yếu 142 thay vì 147), `near` và `far` vượt ở 53 và 52 phiếu.
 
 ## Kết quả theo loại (`wrong_mark`)
 
@@ -51,8 +53,8 @@ blank": không vượt p99 và `count_ink_boxes` là 1–3 / 0. AUC hạng so v�
   `extra_text` có 0.71 (`edge_density`) và 0.73 (`noise_level`). Đủ 8 đặc trưng ở file CSV.
 - **partial_20 (80% mực trong ô):** 40/46 bị đếm thêm một ô, trông như `valid` có thêm một phiếu bầu.
   **partial_80 (20% trong ô):** 0/34 bị đếm.
-- Đếm thừa ở `near` và `far` **không** do dấu sai: mức `hard` có gạch sửa một phiếu bầu; ô bị gạch còn mực nhưng không
-  nằm trong `n_votes` (`valid` có gạch sửa cũng vậy, 41/41). Các loại `partial_*` không có gạch sửa.
+- Đếm thừa ở `near` và `far` **không** do dấu sai: khoảng 40% phiếu ở hai loại này (24/60 mỗi loại) có gạch
+  sửa một phiếu bầu; ô bị gạch còn mực nhưng không nằm trong `n_votes` (`valid` có gạch sửa cũng vậy, 41/41). Các loại `partial_*` không có gạch sửa.
 
 ## Kết luận
 
