@@ -369,7 +369,7 @@ Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f
 
 ## 3. Chạy bằng Docker
 
-Container này chỉ chạy pipeline Python, **chỉ trên CPU** (torch bản CPU). Image không có `git`, nên run trong container không ghi commit và in một dòng cảnh báo. Chạy từ thư mục gốc repo, sau khi đã sinh dữ liệu (bước 3) và tạo khóa ([README module AI](modules/ballot-validation-ai/README.md), mục 5). **NOT RUN**: image và các lệnh này chưa được kiểm chứng.
+Container này chỉ chạy pipeline Python, **chỉ trên CPU** (torch bản CPU). Image không có `git`, nên run trong container không ghi commit và in một dòng cảnh báo. Chạy từ thư mục gốc repo, sau khi đã sinh dữ liệu (bước 3) và tạo khóa ([README module AI](modules/ballot-validation-ai/README.md), mục 5). **NOT RUN**: image và các lệnh này chưa được kiểm chứng. Image chỉ dành cho x86-64: `requirements-torch.lock` không có hash aarch64, nên trên máy arm64 bước cài torch dự kiến sẽ bị từ chối.
 
 ```bash
 docker build -t ballot-ai .

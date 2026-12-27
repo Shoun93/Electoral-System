@@ -1,4 +1,5 @@
 # Build từ thư mục gốc repo: docker build -t ballot-ai .
+# Only for x86-64: requirements-torch.lock has no aarch64 hash, so on arm64 the torch install is expected to fail.
 # This image was never built: no Docker daemon and no registry was reachable when it was written.
 # Base images are pinned by the digest of the multi-platform index (read on 2026-12-27). A pinned digest gets no
 # security updates of the base image by itself: renew it deliberately, see docs/audit/supply_chain_pins_pending.md.
