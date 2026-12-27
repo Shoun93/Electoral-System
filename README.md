@@ -2,7 +2,7 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại; mã hiện tại chưa chạy với mô hình thật). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Mọi số đo đã công bố là của dữ liệu phiên bản 2.0 và mã cũ hơn; dữ liệu hiện tại là 3.0, chưa đo mô hình nào trên đó. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Trên dữ liệu hiện tại (3.0), một lượt ngày 2026-12-27 **KHÔNG ĐẠT coverage** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
 > **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
@@ -132,7 +132,7 @@ Kiểm tra: dòng cuối là `OK`. Trên Windows dòng cuối có thể kèm s�
 python main.py
 ```
 
-Lệnh này **huấn luyện thật** và đọc Observed Test. Trước đó phải sinh dữ liệu vào module và đặt khóa: [README module AI](modules/ballot-validation-ai/README.md), mục 5. `predict.py` chỉ dùng được sau khi có một run hoàn tất.
+Lệnh này **huấn luyện thật** và đọc Observed Test; mỗi lần chạy cần văn bản PM cho phép. Trước đó phải sinh dữ liệu vào module và đặt khóa: [README module AI](modules/ballot-validation-ai/README.md), mục 5. `predict.py` chỉ dùng được sau khi có một run hoàn tất.
 
 Sau khi có run hoàn tất, với ảnh do bộ sinh tạo ra phải truyền `--layout` (ảnh bị xoay tới 3 độ, ô mặc định có thể lệch):
 
@@ -140,7 +140,7 @@ Sau khi có run hoàn tất, với ảnh do bộ sinh tạo ra phải truyền `
 python predict.py data/raw --layout data/labels/boxes.json
 ```
 
-Khi được mở khóa, mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh thư mục kho và ngoài Git (không ghi đè). Các đường dẫn `results/` dưới đây tính từ `electoral-local/`:
+Mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh thư mục kho và ngoài Git (không ghi đè). Các đường dẫn `results/` dưới đây tính từ `electoral-local/`:
 
 | File | Nội dung |
 |---|---|
@@ -253,7 +253,7 @@ modules/ballot-validation-ai/
 cd modules/ballot-validation-ai
 pip install -r requirements.txt
 python -m unittest discover -s tests -v     # kiểm thử đơn vị
-python main.py                              # huấn luyện thật; không tự sinh dữ liệu
+python main.py                              # huấn luyện thật, cần văn bản PM cho phép; không tự sinh dữ liệu
 ```
 
 Đầu ra: `electoral-local/results/runs/<run_id>/` (bước 5). `results/`, `models/` và `data/` không được commit (xem `.gitignore`).
@@ -278,7 +278,7 @@ Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không
 
 ### Kết quả
 
-> Số đo trên **dữ liệu của bộ sinh phiên bản 2.0**, không so sánh được với dữ liệu 3.0. Số đo từ lần chạy **trước** khi có khóa phê duyệt và cờ dấu ngoài ô; mã hiện tại chưa được chạy lại. Điều kiện lần chạy đó: 2500 phiếu, seed 42, tập test 500. Tập test đã được dùng nhiều lần để khám phá cấu hình, nên các số dưới đây **không phải bằng chứng nghiệm thu**. Chi tiết: [`docs/audit/baseline_results.md`](docs/audit/baseline_results.md).
+> Số đo trên **dữ liệu của bộ sinh phiên bản 2.0**, không so sánh được với dữ liệu 3.0. Số đo từ lần chạy **trước** khi có khóa phê duyệt và cờ dấu ngoài ô; các số dưới đây không phải của mã hiện tại (xem lượt BD-03 ở cuối mục này). Điều kiện lần chạy đó: 2500 phiếu, seed 42, tập test 500. Tập test đã được dùng nhiều lần để khám phá cấu hình, nên các số dưới đây **không phải bằng chứng nghiệm thu**. Chi tiết: [`docs/audit/baseline_results.md`](docs/audit/baseline_results.md).
 
 | Mô hình | Accuracy | Macro-F1 | Recall "không hợp lệ" | Precision "không hợp lệ" |
 |---|---|---|---|---|
@@ -303,6 +303,27 @@ IF count_ink_boxes > 0.5 AND count_ink_boxes ≤ 3.5                            
 IF count_ink_boxes > 3.5 AND max_box_density > 0.401                          THEN erased
 IF count_ink_boxes > 3.5 AND max_box_density ≤ 0.401                          THEN multi_mark
 ```
+
+#### Lượt BD-03, 2026-12-27 (dữ liệu 3.0)
+
+Một lượt đầy đủ trên dữ liệu giả lập, seed 42: **KHÔNG ĐẠT coverage** (yêu cầu ≥ 0.72). Số do người vận hành chép từ máy của mình, chưa được kiểm chứng lại. The generated ballot template is a project-owned research drawing and is NOT an official electoral ballot template. Nguồn: [hồ sơ lượt chạy](docs/evidence/RUN_BD03_2026-12-27.md), [thiết kế sửa cờ dấu ngoài ô, mục 3](docs/design/stray_flag_fix.md).
+
+| Đánh giá | n | Coverage | Selective risk (≤ 0.02) |
+|---|---|---|---|
+| Cấu hình cuối trên OOF Train (dùng để chọn, không phải ước lượng) | 1750 | 0.2811 | 0.0183 |
+| Ước lượng quy trình (fold ngoài) | 1750 | 0.0029 | 0.0 (5 phiếu tự quyết) |
+| Observed Test (chỉ mô tả) | 500 | 0.0 | không xác định |
+
+Mô hình lai trên Observed Test (chỉ mô tả), trước khi chuyển duyệt: accuracy 0.884, macro F1 0.878; 42/100 phiếu `wrong_mark` bị đoán thành `valid`.
+
+StrayNet (cờ dấu ngoài ô), đo sau lượt chạy trên Validation với mô hình của run BD-03: n=250, 50 phiếu có dấu ngoài ô; AUC của từng mô hình từ 0.558 đến 0.924.
+
+| Cách gộp 5 mô hình | Tỷ lệ bị cờ | Recall | Báo nhầm |
+|---|---|---|---|
+| Trung bình điểm (dùng trong lượt BD-03) | 100% | 1.000 | 1.000 |
+| Trung vị (mã hiện tại, PR #98) | 68.0% | 1.000 | 0.600 |
+
+Tỷ lệ cờ trên Test chưa đo. Coverage chưa được đo lại sau PR #98.
 
 ### MLOps tối thiểu
 
@@ -345,7 +366,7 @@ Tóm tắt thiết kế:
 
 ```bash
 # Gốc repo: sinh lô phiếu cho chaincode
-cd modules/ballot-validation-ai && python main.py && cd -     # hiện dừng ở khóa phê duyệt (bước 5)
+cd modules/ballot-validation-ai && python main.py && cd -     # huấn luyện thật, cần văn bản PM cho phép (bước 5)
 
 # Mạng 2 tổ chức rồi thêm Org3
 cd "$HOME"
@@ -383,7 +404,7 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 - Kết quả, cache và kho mở cam kết nằm trong volume này và còn lại sau `--rm`. Xóa volume là mất chúng.
 - `data/` được mount chỉ đọc; user 10001 phải đọc được các file.
 - Hai biến được truyền theo tên, giá trị không nằm trên dòng lệnh `docker`. Người có quyền dùng Docker trên máy vẫn đọc được biến môi trường của container.
-- Pipeline hiện dừng ở khóa phê duyệt (bước 5). `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
+- `docker run` ở trên chạy `main.py`: **huấn luyện thật**, cần văn bản PM cho phép (bước 5). `results_dir` và `BALLOT_SECRETS_DIR` cần hệ thống file có hard link ([release notes](docs/release/RELEASE_NOTES.md) mục 10).
 
 ## 4. Giới hạn
 
