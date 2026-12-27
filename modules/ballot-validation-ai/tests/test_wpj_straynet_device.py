@@ -84,6 +84,11 @@ class PlacementTests(unittest.TestCase):
         self.assertIs(stray_cnn.DEVICE, train_cnn.DEVICE)
         self.assertNotIn("is_available", inspect.getsource(stray_cnn))        # không dò GPU lần thứ hai
 
+    def test_tf32_is_off(self):
+        # PyTorch bật TF32 cho tích chập theo mặc định; cờ đọc và đặt được cả trên bản CPU.
+        self.assertFalse(torch.backends.cudnn.allow_tf32)
+        self.assertFalse(torch.backends.cuda.matmul.allow_tf32)
+
     def test_fit_puts_model_weight_pictures_and_labels_on_the_device(self):
         # "meta" là thiết bị không có dữ liệu: thiếu một lệnh chuyển thì thiết bị ghi lại vẫn là "cpu" hoặc torch báo lỗi.
         seen = recorded_fit("meta")

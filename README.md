@@ -93,15 +93,26 @@ python -m pip check
 cd ../..                                        # về gốc repo
 ```
 
-Máy Linux hoặc WSL2 có GPU NVIDIA: thay dòng cài torch bản CPU bằng dòng dưới (cài kèm các phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**), rồi kiểm tra torch thấy GPU và chạy cổng CUDA. **Cổng phải đạt trước mọi lượt chạy được phê duyệt.** Các lệnh này **NOT RUN** khi soạn (máy không có GPU).
+Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`; torch bản CPU theo `requirements-torch.lock` (có hash), lấy từ chỉ mục của PyTorch. Hash của torch chỉ có cho Python 3.11 trên Linux x86-64 và Windows x86-64. Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. Ngày 2026-12-27 `pip download --require-hashes` trên hai wheel torch đã tải về: hash đúng thì đạt, hash sai thì bị từ chối. Ngày 2026-12-28, trên WSL2 Ubuntu 24.04 với Python 3.11.18 từ `uv`, commit `234755f`, đã chạy: hai lệnh cài từ file khóa (torch bản CPU), `pip check` ("No broken requirements found."), lệnh kiểm tra import, `SHA256SUMS`, sinh 2500 ảnh (`VALIDATION: PASS`, 3 phút 58 giây) và unit test (631 test, OK, 1 bỏ qua). **Chưa chạy trên WSL2**: `main.py`, `predict.py` với run thật, Docker, Fabric. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
+
+Máy Linux hoặc WSL2 có GPU NVIDIA: trước khi cài, chạy `nvidia-smi`. Dòng "Driver Version" phải từ **580** trở lên, vì chương trình CUDA 13.x cần driver từ 580 ([NVIDIA](https://docs.nvidia.com/deploy/cuda-compatibility/)). Với WSL2, cập nhật driver trên Windows, không cài trong Ubuntu.
+
+Sau đó thay dòng cài torch bản CPU bằng các lệnh dưới (cài kèm phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**). Nếu môi trường đã có torch bản CPU, `pip install torch==2.16.0` không đổi gì: gỡ trước.
 
 ```bash
+python -m pip uninstall -y torch     # chỉ cần khi đã cài bản CPU
 python -m pip install torch==2.16.0
 python -c "import torch; print(torch.cuda.is_available())"    # phải in True
 (cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
 ```
 
-Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`; torch bản CPU theo `requirements-torch.lock` (có hash), lấy từ chỉ mục của PyTorch. Hash của torch chỉ có cho Python 3.11 trên Linux x86-64 và Windows x86-64. Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. Ngày 2026-12-27 `pip download --require-hashes` trên hai wheel torch đã tải về: hash đúng thì đạt, hash sai thì bị từ chối. **Chưa chạy**: dòng cài torch ở trên và `pip check`, và toàn bộ trên WSL2. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
+Nếu in `False` thì **dừng**: `main.py` sẽ huấn luyện trên CPU mà không báo lỗi (chỉ in `[run] thiết bị: cpu`). **Cổng CUDA phải đạt trước mọi lượt chạy được phê duyệt.**
+
+Đã đo ngày 2026-12-28 (RTX 4050 Laptop, WSL2 Ubuntu 24.04, driver 576.80):
+
+- `pip install torch==2.16.0` cài được bản `2.16.0+cu132` (CUDA 13.2). `is_available()` in `False`, kèm cảnh báo "The NVIDIA driver on your system is too old (found version 12090)". torch 2.16.0 không có bản CUDA 12.x; các bản CUDA đều là 13.x nên đều cần driver từ 580.
+- Cổng CUDA đạt 6/6 với torch `2.13.0+cu129` (bản thay thế hợp driver này, không phải bản ghim), dung sai không đổi.
+- Cổng với `2.16.0+cu132` trên GPU: **NOT RUN** (driver phải từ 580 trở lên).
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
 
@@ -157,6 +168,94 @@ Mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh th�
 Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`. Hai sổ có chuỗi băm và được neo trong manifest của mỗi lượt chạy hoàn tất; giới hạn ở [release notes](docs/release/RELEASE_NOTES.md) mục 6.
 
 Tập Test đã được dùng nhiều lần để khám phá. Không dùng số Test để báo cáo nghiệm thu.
+
+### Chạy trên Google Colab
+
+**NOT RUN trên Colab.** Phần này viết theo danh sách gói Google công bố ngày 2026-12-24 ([backend-info](https://github.com/googlecolab/backend-info)).
+
+- Chọn runtime có GPU. Trong `nvidia-smi`, "Driver Version" phải từ 580 trở lên (bước 2).
+- Colab dùng Python 3.13, nhưng file khóa chỉ có hash cho Python 3.11: tạo môi trường 3.11 bằng `uv`.
+- Colab không có sẵn font DejaVu; thiếu font thì `dataset/generate_dataset.py` dừng.
+- `!export` chỉ sống trong dòng lệnh của nó: đặt biến bằng `os.environ` trong ô Python.
+- Để repo, `electoral-local` và thư mục khóa dưới `/content`, không để trên Google Drive: cần hard link và quyền 0700 (dự kiến `main.py` từ chối).
+- Hết phiên là mất mọi thứ trong `/content`. Lượt chạy bị ngắt phải làm lại các fold ngoài từ đầu và thêm một lượt đọc Observed Test.
+- Mỗi máy có một `TEST_OBSERVED.json` riêng. Lượt chạy trên Colab không có trong sổ của máy khác: phải giữ và báo cáo cả hai sổ.
+
+Chép từng ô, theo thứ tự.
+
+a) Cài đặt và kiểm tra GPU:
+
+```
+!nvidia-smi
+!apt-get -qq update && apt-get -qq install -y fonts-dejavu-core
+%cd /content
+!git clone https://github.com/Shoun93/electoral-system
+!pip install -q uv && uv venv --python 3.11 --seed /content/es311
+%cd /content/electoral-system/modules/ballot-validation-ai
+!/content/es311/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+!/content/es311/bin/python -m pip install torch==2.16.0
+!/content/es311/bin/python -m pip check
+!/content/es311/bin/python -c "import torch; print(torch.cuda.is_available())"
+!/content/es311/bin/python -m unittest tests.cuda_gate -v
+```
+
+In `False` hoặc cổng không đạt thì dừng.
+
+b) Sinh dữ liệu:
+
+```
+%cd /content/electoral-system
+!/content/es311/bin/python dataset/generate_dataset.py --out modules/ballot-validation-ai
+```
+
+c) Khóa. Người vận hành tạo khóa trên máy của mình ([README module AI](modules/ballot-validation-ai/README.md), mục 5) rồi lưu vào bảng Secrets của Colab với tên `BALLOT_SALT_KEY` (bật quyền truy cập cho notebook). Không in khóa, không dán khóa vào ô nào.
+
+**PM quyết định trước khi chạy trên Colab:** lưu khóa trong Colab Secrets khác với mục 5 của README module AI (khóa nằm trong file 0600 hoặc trong trình quản lý mật khẩu của người vận hành).
+
+Đây là ô Python:
+
+```python
+import os
+from google.colab import userdata
+os.environ["BALLOT_SALT_KEY"] = userdata.get("BALLOT_SALT_KEY")
+os.environ["BALLOT_SECRETS_DIR"] = "/content/ballot-secrets"
+```
+
+d) Huấn luyện. Đây là **huấn luyện thật**: cần văn bản PM cho phép cho lượt này (như bước 5).
+
+```
+%cd /content/electoral-system/modules/ballot-validation-ai
+!/content/es311/bin/python main.py
+```
+
+e) Suy luận:
+
+```
+!/content/es311/bin/python predict.py data/raw --layout data/labels/boxes.json
+```
+
+f) Tải về trước khi đóng phiên (ô Python).
+
+**PM quyết định trước khi chạy trên Colab:** chép `ballot-secrets` ra khỏi máy chạy khác với mục 5 của README module AI ("không sao chép ra nơi khác" cho đến khi có quyết định PD-32). Không chép thì mất kho mở cam kết khi phiên kết thúc.
+
+```python
+!tar -C /content -czf /content/electoral-local.tgz electoral-local
+!tar -C /content -czf /content/ballot-secrets.tgz ballot-secrets
+from google.colab import files
+files.download("/content/electoral-local.tgz")
+files.download("/content/ballot-secrets.tgz")
+```
+
+`ballot-secrets.tgz` chứa kho mở cam kết và bản ghi khóa của nó: `LOCAL_SECRET`, không đưa lên Drive, không chia sẻ. Trên máy của mình, giải nén vào một thư mục **mới** ngoài Git, không ghi đè `electoral-local` đang có:
+
+```bash
+# Thư mục đã có thì mkdir báo lỗi và không giải nén gì: chọn tên khác.
+mkdir -m 700 "$HOME/colab-run" \
+  && tar -xzf electoral-local.tgz -C "$HOME/colab-run" \
+  && tar -xzf ballot-secrets.tgz -C "$HOME/colab-run"
+```
+
+Để dùng `predict.py` với run đó, clone repo vào trong `colab-run` và checkout đúng commit ghi trong `manifest.json` của run, vì `electoral-local` được tìm cạnh thư mục repo.
 
 ### Bước 6 — Kiểm tra Merkle trong Go
 
