@@ -25,7 +25,7 @@ Hai vấn đề:
 
 **Sửa V1 không đủ để đạt 0.72.** V2 phải được giải quyết.
 
-## 2. Sửa V1 (đã viết mã, chưa kiểm trên mô hình thật)
+## 2. Sửa V1 (đã merge, PR #98)
 
 `predict_ensemble` (`src/stray_cnn.py`) trả **trung vị trên** thay cho trung bình: phiếu bị cờ khi và chỉ khi ít nhất
 một nửa số mô hình vượt `tau` (5 mô hình: ít nhất 3; số chẵn mà hòa thì cờ, tức chuyển người xem). Cùng thang điểm một
@@ -71,26 +71,39 @@ Dòng đầu phải là `khop cache run: True`, nếu không thì số đo vô n
 ít hơn `mean`, và recall của `median` không thấp hơn mô hình có recall thấp nhất trong `model0..4`. Không đạt thì không
 merge; xét phương án thay thế.
 
-## 3. V2: phương án, chưa viết mã
+## 3. V2: kết quả đo sau khi merge và phương án
 
-Nguyên nhân chưa xác định. Giả thuyết theo mã:
+Số do người vận hành chạy trên máy của mình và chép lại: chỉ suy luận, 250 phiếu Validation (50 phiếu có dấu ngoài ô),
+mô hình của run BD-03, cache khớp run cũ. Ngưỡng chung `tau` = 0.1234.
 
-1. StrayNet không biết vị trí ô: tích chập bất biến tịnh tiến, lấy max toàn ảnh, vùng nhìn nhỏ (vài chục pixel ảnh
-   gốc). Dấu trong ô, dấu ngoài ô và chữ in trên thẻ khó phân biệt.
-2. CLAHE + Otsu rồi max-pool 4×4 có thể biến nhiễu nền thành điểm mực.
+| Mô hình | AUC | Cờ ở `tau` | Recall | Báo nhầm | Báo nhầm ở ngưỡng riêng (recall 0.95) |
+|---|---|---|---|---|---|
+| model0 | 0.924 | 0.216 | 0.880 | 0.050 | 0.995 |
+| model1 | 0.754 | 0.628 | 0.920 | 0.555 | 0.565 |
+| model2 | 0.626 | 1.000 | 1.000 | 1.000 | 0.910 |
+| model3 | 0.696 | 0.620 | 0.920 | 0.545 | 0.565 |
+| model4 | 0.558 | 1.000 | 1.000 | 1.000 | 0.955 |
+| trung bình điểm (cũ) | | 1.000 | 1.000 | 1.000 | |
+| trung vị (PR #98) | | 0.680 | 1.000 | 0.600 | |
 
-Thẻ in sẵn nhiều chữ ngoài ô (tiêu đề, họ tên, ngày sinh, số căn cước giả lập, tên ứng viên, chữ ký), và phần thông tin
-cử tri đổi theo từng phiếu. Xóa riêng ruột ô không đủ.
+Tiêu chí merge ở mục 2 đạt: trung vị cờ ít hơn trung bình, recall không thấp hơn mô hình thấp nhất.
+
+Kết luận:
+
+- Phần lớn mô hình phân biệt kém (AUC 0.56 đến 0.75). Mỗi mô hình một ngưỡng **không** giải quyết được.
+- `model0` khá hơn hẳn, nên đầu vào và kiến trúc hiện tại không phải là không học được. Không chọn riêng `model0` theo
+  các số này.
+- Ở `model0`, điểm trung vị của phiếu sạch bằng đúng ngưỡng riêng (0.0259): một số phiếu có dấu lạ nhận điểm không
+  cao hơn phiếu sạch. Giả thuyết (chưa kiểm): max toàn ảnh rơi vào chữ in giống nhau trên mọi thẻ, che các dấu yếu hơn.
+- Vì sao huấn luyện ra kết quả chênh nhau như vậy chưa xác định.
 
 | Phương án | Nội dung | Được | Mất |
 |---|---|---|---|
-| A (đề xuất) | StrayNet chỉ nhìn vùng quanh cột ô (dải trái, khe giữa ô, vùng ghi thêm), đã xóa ruột ô và chữ in cố định | Bỏ được phần lớn chữ in; bài toán nhỏ hơn | Phụ thuộc layout (`predict.py` chạy không kèm `--layout` sẽ sai hơn); dấu ngoài vùng này bị bỏ sót |
-| B | Thêm hai kênh tọa độ vào đầu vào | Không phụ thuộc layout | Mạng vẫn phải tự học vị trí từ khoảng 1400 ảnh mỗi fold |
-| C | Lọc nhiễu trước max-pool | Rẻ | Có thể xóa nét mảnh 3 đến 5 px |
+| D (đề xuất thử trước) | Thay StrayNet bằng luật xử lý ảnh: trừ phần in sẵn và ruột ô, đo mực còn lại | Không cần huấn luyện; kiểm được bằng unit test; giải thích được vì sao cờ | Phải căn độ xoay; dấu đè lên chữ in bị bỏ sót; chưa biết có đạt không |
+| E | Giữ StrayNet: xóa phần in cố định ở đầu vào, sửa cách huấn luyện | Giữ thiết kế CNN | Mỗi lần thử cần văn bản PM cho phép huấn luyện |
 
-Trước khi chọn A phải rà hết vị trí bộ sinh đặt dấu ngoài ô (chưa rà). Không phương án nào sửa `draw_ballot_template`;
-chỉ xử lý đầu vào. Kiểm giả thuyết 2 không cần huấn luyện: đếm mực ở vùng trống không có chữ in trên phiếu `valid` của
-Train.
+Mốc so sánh cho D: `model0` (recall 0.880, báo nhầm 0.050). Phát triển D trên dữ liệu giả lập sinh mới với seed riêng,
+không dùng Validation và Test của seed 42 để chỉnh. Không phương án nào sửa `draw_ballot_template`.
 
 ## 4. Kiểm chứng và phép cần có
 
@@ -104,6 +117,5 @@ máy <máy>, dữ liệu giả lập seed <seed>, hạn <ngày>, chính sách D-
 
 ## 5. Quyết định cần PM
 
-1. Merge sửa V1 sau khi đoạn kiểm đạt.
-2. Chọn phương án V2 (đề xuất A).
-3. Seed và thời hạn cho lượt mới.
+1. Cho phép làm phương án D (chỉ viết mã và đo, không huấn luyện), hay đi thẳng E.
+2. Seed và thời hạn cho lượt chạy mới.
