@@ -17,8 +17,9 @@ Số đo do người vận hành chép từ run `20261227T063750Z-44eeebdc` ([h�
 Hai vấn đề:
 
 - **V1, lệch cách chấm.** `tau_stray` chọn trên điểm của một mô hình, rồi áp cho trung bình 5 mô hình.
-  Ảnh hưởng validation, Test, phiếu held của fold ngoài và `predict.py`. Vì sao trung bình đẩy 100% phiếu qua ngưỡng
-  (một mô hình lệch thang, hay cả năm) chưa đo.
+  Ảnh hưởng Test, phiếu held của fold ngoài và `predict.py`. Điểm validation được tính và lưu cache nhưng không quyết
+  định nào dùng; con số 100% ở bảng cho thấy trung bình cờ thế nào. Tỷ lệ cờ trên Test chưa đo. Vì sao trung bình đẩy
+  phiếu qua ngưỡng (một mô hình lệch thang, hay cả năm) cũng chưa đo.
 - **V2, StrayNet phân biệt kém.** Ngay trên OOF, khoảng 63% phiếu không có dấu ngoài ô bị cờ (suy từ recall 0.95). Riêng
   việc này giới hạn coverage OOF ở 0.307.
 
@@ -26,8 +27,9 @@ Hai vấn đề:
 
 ## 2. Sửa V1 (đã viết mã, chưa kiểm trên mô hình thật)
 
-`predict_ensemble` (`src/stray_cnn.py`) trả **trung vị** thay cho trung bình. Với 5 mô hình, `trung vị >= tau` tương
-đương ít nhất 3 mô hình vượt `tau`, tức cùng thang điểm một mô hình như lúc chọn ngưỡng.
+`predict_ensemble` (`src/stray_cnn.py`) trả **trung vị trên** thay cho trung bình: phiếu bị cờ khi và chỉ khi ít nhất
+một nửa số mô hình vượt `tau` (5 mô hình: ít nhất 3; số chẵn mà hòa thì cờ, tức chuyển người xem). Cùng thang điểm một
+mô hình như lúc chọn ngưỡng.
 
 - Một hàm, dùng chung bởi `main.py` và `predict.py`; hai file đó không đổi. Ensemble MarkCNN giữ nguyên.
 - `thresholds.json` không đổi cấu trúc. Cache `stray` mất hiệu lực vì khóa cache có hash mã.
@@ -35,7 +37,7 @@ Hai vấn đề:
 - Giới hạn: nếu thang điểm của 5 mô hình khác hẳn nhau thì một ngưỡng chung vẫn kém. Phương án thay thế khi đó: mỗi mô
   hình một ngưỡng chọn trên fold held của nó (đổi nhiều hơn: `decision.py`, `thresholds.json`).
 
-**Điều kiện merge:** chạy đoạn dưới trên laptop (chỉ suy luận trên Validation; không huấn luyện, không đọc Test).
+**Điều kiện merge:** chạy đoạn dưới trên laptop (chỉ suy luận trên Validation; không huấn luyện; không ghi gì; không dùng ảnh, điểm hay nhãn Test để tính).
 
 ```bash
 cd ~/Electoral-System/modules/ballot-validation-ai
@@ -65,24 +67,30 @@ for name, p in [(f"model{i}", p) for i, p in enumerate(P)] + [("mean", P.mean(0)
 PY
 ```
 
-Dòng đầu phải là `khop cache run: True`, nếu không thì số đo vô nghĩa. Đạt nếu `median` bị cờ gần mức từng mô hình (không còn 100%) và recall không thấp hơn mức trung bình của 5 mô hình.
-Không đạt thì không merge; xét phương án thay thế.
+Dòng đầu phải là `khop cache run: True`, nếu không thì số đo vô nghĩa. Đề xuất tiêu chí đạt (PM chốt): `median` bị cờ
+ít hơn `mean`, và recall của `median` không thấp hơn mô hình có recall thấp nhất trong `model0..4`. Không đạt thì không
+merge; xét phương án thay thế.
 
 ## 3. V2: phương án, chưa viết mã
 
 Nguyên nhân chưa xác định. Giả thuyết theo mã:
 
 1. StrayNet không biết vị trí ô: tích chập bất biến tịnh tiến, lấy max toàn ảnh, vùng nhìn nhỏ (vài chục pixel ảnh
-   gốc). Dấu trong ô và ngoài ô trông giống nhau.
+   gốc). Dấu trong ô, dấu ngoài ô và chữ in trên thẻ khó phân biệt.
 2. CLAHE + Otsu rồi max-pool 4×4 có thể biến nhiễu nền thành điểm mực.
+
+Thẻ in sẵn nhiều chữ ngoài ô (tiêu đề, họ tên, ngày sinh, số căn cước giả lập, tên ứng viên, chữ ký), và phần thông tin
+cử tri đổi theo từng phiếu. Xóa riêng ruột ô không đủ.
 
 | Phương án | Nội dung | Được | Mất |
 |---|---|---|---|
-| A (đề xuất) | Xóa mực bên trong 5 ô trước khi đưa vào StrayNet; chỉ còn mực ngoài ô | Bài toán đơn giản hơn nhiều; vẫn giữ phần dấu lấn ra ngoài | Phụ thuộc vị trí ô: chạy `predict.py` không kèm `--layout` sẽ sai hơn |
-| B | Thêm hai kênh tọa độ vào đầu vào | Không phụ thuộc layout | Mạng vẫn phải tự học vị trí ô từ khoảng 1400 ảnh mỗi fold |
+| A (đề xuất) | StrayNet chỉ nhìn vùng quanh cột ô (dải trái, khe giữa ô, vùng ghi thêm), đã xóa ruột ô và chữ in cố định | Bỏ được phần lớn chữ in; bài toán nhỏ hơn | Phụ thuộc layout (`predict.py` chạy không kèm `--layout` sẽ sai hơn); dấu ngoài vùng này bị bỏ sót |
+| B | Thêm hai kênh tọa độ vào đầu vào | Không phụ thuộc layout | Mạng vẫn phải tự học vị trí từ khoảng 1400 ảnh mỗi fold |
 | C | Lọc nhiễu trước max-pool | Rẻ | Có thể xóa nét mảnh 3 đến 5 px |
 
-Kiểm giả thuyết 2 không cần huấn luyện: đếm mực ngoài ô trên phiếu `valid` của Train.
+Trước khi chọn A phải rà hết vị trí bộ sinh đặt dấu ngoài ô (chưa rà). Không phương án nào sửa `draw_ballot_template`;
+chỉ xử lý đầu vào. Kiểm giả thuyết 2 không cần huấn luyện: đếm mực ở vùng trống không có chữ in trên phiếu `valid` của
+Train.
 
 ## 4. Kiểm chứng và phép cần có
 
