@@ -340,7 +340,8 @@ class TestDecision(unittest.TestCase):
 
     def test_select_tau_is_blocked_until_policy_and_oof_approval(self):
         from decision import PolicyNotApprovedError, select_tau
-        with self.assertRaises(PolicyNotApprovedError):
+        from test_training_gates import closed
+        with closed(), self.assertRaises(PolicyNotApprovedError):
             select_tau(np.array([0, 1]), np.array([0, 1]),
                        np.array([0.99, 0.99]), np.array([0.99, 0.99]), step=0.01)
 

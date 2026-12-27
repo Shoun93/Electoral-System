@@ -12,7 +12,7 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 
 import decision                                                              # noqa: E402
 from decision import PolicyNotApprovedError                                  # noqa: E402
-from test_training_gates import FLAGS, forbidden, opened                     # noqa: E402
+from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
 
 N = 120
 Y = np.arange(N) // 2 % 5
@@ -165,8 +165,8 @@ class TestRefusals(unittest.TestCase):
         for flag in FLAGS:
             with self.subTest(flag), forbidden((decision, "_validate_group_folds"), (decision, "_as_1d")):
                 self.refused(PolicyNotApprovedError, config={flag: False})
-        with forbidden((decision, "_as_1d")), self.assertRaises(PolicyNotApprovedError):
-            decision.nested_group_oof(F, Y, GROUPS, HAS_STRAY, None)          # shipped configuration
+        with closed(), forbidden((decision, "_as_1d")), self.assertRaises(PolicyNotApprovedError):
+            decision.nested_group_oof(F, Y, GROUPS, HAS_STRAY, None)          # all flags closed
 
     def test_missing_policy_values_refused(self):
         for key in ("invalid_labels", "nfr10_target", "coverage_min", "selective_risk_max"):

@@ -287,7 +287,8 @@ class TestPreflight(PipelineCase):
         self.assert_refused_first(main.privacy.PrivacyPolicyError, data=data)
 
     def test_policy_gate_stays_first(self):
-        with mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):
+        shut = mock.patch.dict(main.CFG["decision"], acceptance_policy_approved=False)
+        with shut, mock.patch.object(sec, "require_env_key") as key, self.assertRaises(main.PolicyNotApprovedError):
             main.main()
         key.assert_not_called()
 

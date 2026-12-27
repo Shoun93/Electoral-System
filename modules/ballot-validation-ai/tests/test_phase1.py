@@ -5,6 +5,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from decision import PolicyNotApprovedError, feasible, is_pending, screening_report, select_tau
 from preprocess import check_group_disjoint, split_train_val
+from test_training_gates import closed
 
 def fixture(n_groups=20, n_test_groups=4):
     groups, labels, splits = [], [], []
@@ -76,7 +77,7 @@ class TestDecisionMetrics(unittest.TestCase):
         with self.assertRaises(ValueError): is_pending(np.array([0.9]),np.array([0.9]),1.2,0.8)
     def test_acceptance_and_oof_gated(self):
         self.assertFalse(feasible({"coverage":1.0,"selective_risk":0.0}))
-        with self.assertRaises(PolicyNotApprovedError):
+        with closed(), self.assertRaises(PolicyNotApprovedError):
             select_tau(np.array([0,1]),np.array([0,1]),np.array([0.9,0.9]),np.array([0.9,0.9]))
 
 class TestCache(unittest.TestCase):

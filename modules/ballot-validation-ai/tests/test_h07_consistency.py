@@ -23,7 +23,7 @@ import main                                                                  # n
 import predict                                                               # noqa: E402
 import stray_cnn                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
-from test_training_gates import forbidden, opened                            # noqa: E402
+from test_training_gates import closed, forbidden, opened                            # noqa: E402
 from test_wiring import PipelineCase, PredictCase                            # noqa: E402
 
 GROUPS = np.array([f"g{i // 2}" for i in range(20)])
@@ -118,7 +118,7 @@ class TestFoldsAndSeeds(unittest.TestCase):
                      np.zeros((20, 5, 1, 1)), np.zeros((20, 5)), k=2, groups=GROUPS, strat=Y)),
                  "oof_stray": (stray_cnn, lambda: stray_cnn.oof_stray(np.zeros((20, 1, 1)), Y, GROUPS, k=2, epochs=1))}
         for name, (module, call) in calls.items():
-            with self.subTest(name), forbidden((module, "_validate_group_folds")), \
+            with self.subTest(name), closed(), forbidden((module, "_validate_group_folds")), \
                     self.assertRaises(decision.PolicyNotApprovedError):
                 call()
 

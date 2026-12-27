@@ -21,7 +21,7 @@ import train_cnn                                                             # n
 from decision import PolicyNotApprovedError                                  # noqa: E402
 from preprocess import split_train_val                                       # noqa: E402
 from stray_cnn import StrayNet                                               # noqa: E402
-from test_training_gates import FLAGS, forbidden, opened                     # noqa: E402
+from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
 from test_wiring import PipelineCase                                         # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 
@@ -293,7 +293,7 @@ class TestSelectFinal(unittest.TestCase):
                     forbidden((decision, "_search_grid"), (decision, "_as_1d")), \
                     self.assertRaises(PolicyNotApprovedError):
                 decision.select_final(*self.args, seed=1)
-        with forbidden((decision, "_search_grid")), self.assertRaises(PolicyNotApprovedError):
+        with closed(), forbidden((decision, "_search_grid")), self.assertRaises(PolicyNotApprovedError):
             decision.select_final(*self.args, seed=1)
 
     def test_it_is_the_best_of_the_recall_targets_over_all_rows(self):
