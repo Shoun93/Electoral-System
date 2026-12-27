@@ -229,6 +229,78 @@ class TestWrites(TempCase):
             self.assertEqual(stat.S_IMODE(os.stat(self.path(target)).st_mode), 0o600)
 
 
+def refused(winerror):
+    """PermissionError như Windows ném ra; gán thuộc tính để Linux cũng có winerror."""
+    error = PermissionError(13, "Access is denied")
+    error.winerror = winerror
+    return error
+
+
+class TestReplaceRetry(TempCase):
+    def setUp(self):
+        super().setUp()
+        with open(self.path("reg"), "wb") as f:
+            f.write(b"old\r\n")
+        patch = mock.patch("time.sleep")
+        self.sleep = patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, overwrite=True, name="reg"):
+        sec._atomic_write_restricted(self.path(name), b"new", overwrite=overwrite)
+
+    def unchanged(self):
+        self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"old\r\n"))
+
+    def test_transient_refusal_is_retried(self):
+        real = os.replace
+        for winerror in (5, 32):
+            with self.subTest(winerror=winerror):
+                errors = [refused(winerror), refused(winerror)]
+
+                def replace(src, dst):
+                    if errors:
+                        raise errors.pop()
+                    real(src, dst)
+                with mock.patch("os.replace", side_effect=replace) as spy:
+                    self.write()
+                self.assertEqual(spy.call_count, 3)
+                self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"new"))
+
+    def test_lasting_refusal_gives_up_with_the_same_error(self):
+        error = refused(5)
+        with mock.patch("os.replace", side_effect=error) as spy, self.assertRaises(PermissionError) as ctx:
+            self.write()
+        self.assertIs(ctx.exception, error)
+        self.assertTrue(2 < spy.call_count <= 10, spy.call_count)
+        self.assertEqual(self.sleep.call_count, spy.call_count - 1)
+        self.assertTrue(0.5 <= sum(c.args[0] for c in self.sleep.call_args_list) <= 1.5)
+        self.unchanged()
+
+    def test_other_errors_are_not_retried(self):
+        for error in (OSError("disk"), PermissionError(13, "no winerror"), refused(33)):
+            with self.subTest(error=repr(error)):
+                with mock.patch("os.replace", side_effect=error) as spy, self.assertRaises(OSError) as ctx:
+                    self.write()
+                self.assertIs(ctx.exception, error)
+                self.assertEqual((spy.call_count, self.sleep.call_count), (1, 0))
+                self.unchanged()
+
+    def test_no_overwrite_is_never_retried(self):
+        with mock.patch("os.link", side_effect=refused(5)) as spy, self.assertRaises(PermissionError):
+            self.write(overwrite=False, name="key")
+        self.assertEqual((spy.call_count, self.sleep.call_count), (1, 0))
+        self.unchanged()
+
+    @unittest.skipUnless(os.name == "nt", "khóa chia sẻ của Windows")
+    def test_real_reader_that_lets_go(self):
+        reader = open(self.path("reg"), "rb")                 # không cho xóa/thay khi đang mở
+        self.addCleanup(reader.close)
+        self.sleep.side_effect = lambda _: self.sleep.call_count < 2 or reader.close()
+        self.write()
+        self.assertEqual(self.sleep.call_count, 2)
+        self.assertEqual((os.listdir(self.dir), self.read("reg")), (["reg"], b"new"))
+
+
 class TestRegistryWriters(TempCase):
     def setUp(self):
         super().setUp()

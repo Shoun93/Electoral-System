@@ -15,11 +15,13 @@ import contextlib
 import hashlib
 import os
 import secrets as _py_secrets
+import time
 
 from cryptography.fernet import Fernet
 
 ENV_KEY_VAR = "BALLOT_SALT_KEY"
 ENV_SECRETS_DIR_VAR = "BALLOT_SECRETS_DIR"
+_REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.3)    # giây, tổng khoảng 1 giây
 
 
 class SecretHandlingError(RuntimeError):
@@ -101,12 +103,25 @@ def key_fingerprint(key_bytes):
     return hashlib.sha256(key_bytes).hexdigest()[:16]
 
 
+def _replace(src, dst):
+    """os.replace, thử lại khi Windows từ chối tạm thời; hết lượt thì lỗi cuối được ném nguyên vẹn."""
+    for delay in _REPLACE_RETRY_DELAYS:
+        try:
+            return os.replace(src, dst)
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32):     # POSIX không có winerror: không thử lại
+                raise
+        time.sleep(delay)
+    os.replace(src, dst)
+
+
 def _atomic_write_restricted(out_path, data_bytes, overwrite=False):
     """Hàm ghi nguyên tử duy nhất: file tạm 0600 tên ngẫu nhiên, fsync, đặt vào đích, fsync thư mục (POSIX).
 
     overwrite=False: đích đã tồn tại thì FileExistsError, không ghi đè. Thư mục cha phải riêng tư (0700).
     Lỗi trước khi đặt vào đích thì file cũ còn nguyên; fsync thư mục lỗi thì file mới vẫn nằm ở đích.
-    Windows: os.link cần hệ file có hard link (NTFS), và không fsync thư mục."""
+    Windows: os.link cần hệ file có hard link (NTFS), và không fsync thư mục.
+    Riêng khi overwrite=True, os.replace bị Windows từ chối (WinError 5 hoặc 32) được thử lại trong khoảng 1 giây."""
     parent = os.path.dirname(os.path.abspath(out_path))
     ensure_private_dir(parent)
     tmp_path = f"{out_path}.tmp.{_py_secrets.token_hex(6)}"
@@ -120,7 +135,7 @@ def _atomic_write_restricted(out_path, data_bytes, overwrite=False):
             fh.flush()
             os.fsync(fh.fileno())
         if overwrite:
-            os.replace(tmp_path, out_path)
+            _replace(tmp_path, out_path)
         else:
             os.link(tmp_path, out_path)     # khác os.replace: báo lỗi nếu đích đã tồn tại
     finally:
