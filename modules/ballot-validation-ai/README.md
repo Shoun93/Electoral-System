@@ -2,9 +2,10 @@
 
 Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu theo ô + C4.5,
 kèm đánh giá selective classification và hash-chain cục bộ.
-`main.py` đã nối phép chọn nested group-aware OOF; phép chọn vẫn khóa và **chưa từng chạy** trên dữ liệu của dự án.
+`main.py` đã nối phép chọn nested group-aware OOF. Một lượt đầy đủ trên dữ liệu giả lập (2026-12-27) hoàn tất và
+**KHÔNG ĐẠT coverage**: [hồ sơ lượt chạy](../../docs/evidence/RUN_BD03_2026-12-27.md).
 
-> **Trạng thái:** đã có Phase 1 safeguards; pipeline huấn luyện đang khóa (mục 4),
+> **Trạng thái:** đã có Phase 1 safeguards; ba cờ huấn luyện đã mở trên `main` (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
 > đã được nghiệm thu. Observed Test đã được sử dụng trong quá trình phát triển,
 > chỉ được báo cáo mô tả, không dùng để chọn mô hình/ngưỡng hoặc nghiệm thu.
@@ -18,7 +19,7 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
 - src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
-  (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật; đang khóa).
+  (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật).
 - src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
   input.npz thư_mục_ngoài_git`); không huấn luyện, không đọc ảnh, không ghi đè.
 - src/evaluate.py: báo cáo phân lớp, cận trên Clopper–Pearson, Invalid → Valid Auto.
@@ -52,7 +53,7 @@ lượt đã dùng để chọn, không phải ước lượng (`oof_predictions
   `PENDING_REVIEW`, `legal_label` vẫn `LEGAL_UNRESOLVED`. Không suy diễn blank là INVALID hoặc PENDING_REVIEW.
 
 Chính sách kỹ thuật D-18, **PM quyết định ngày 2026-12-26 cho dữ liệu giả lập; không phải kết luận pháp lý, không phải
-nghiệm thu mô hình**. Trong `configs/config.yaml` **mới có `selective_risk_max: 0.02`**; `invalid_labels`, `nfr10_target`, `coverage_min` là null và các cờ đóng (người có thẩm quyền điền trên nhánh chạy).
+nghiệm thu mô hình**. Từ 2026-12-27 (PR #95) `configs/config.yaml` trên `main` điền đủ bốn giá trị dưới đây và mở ba cờ.
 
 | Mục | Giá trị |
 |---|---|
@@ -95,29 +96,21 @@ và khi đẩy vào `main`.
 
 ## 4. Điều kiện để chạy pipeline huấn luyện
 
-Lệnh python main.py hiện **fail-closed có chủ đích**. Nó chỉ chạy khi đồng thời:
+**Trên `main`, `python main.py` huấn luyện thật.** Ngày 2026-12-27 PM thu hồi quyết định giữ ba cờ `false` trên
+`main`; PR #95 điền chính sách D-18 (mục 2) và mở `acceptance_policy_approved`, `oof_selection_authorized`,
+`nested_oof_selection_implemented`. Cổng chặn vẫn còn trong mã: đóng một trong ba cờ thì `main.py` dừng với
+`PolicyNotApprovedError` trước khi đọc dữ liệu. Không dùng Coverage 0.80/0.34. Flat OOF grid search (`grid_search`)
+vẫn từ chối chạy.
 
-1. Chính sách D-18 (mục 2) được người có thẩm quyền điền vào `configs/config.yaml` và mở cờ
-   `acceptance_policy_approved`. Chính sách đã được PM quyết định; file cấu hình mới có `selective_risk_max: 0.02`, ba mục còn lại là null.
-2. Không dùng Coverage 0.80/0.34.
-3. PM cấp văn bản cho phép huấn luyện và OOF (chưa cấp).
-4. Nested group-aware OOF selection được triển khai và kiểm tra, và người có thẩm quyền mở cờ
-   `nested_oof_selection_implemented`. `main.py` đã gọi `nested_group_oof` rồi `select_final`; mới kiểm bằng hàm giả và
-   mảng tổng hợp, **chưa chạy trên dữ liệu của dự án**. Ba cờ đều `false`, nên `main()` dừng ngay đầu,
-   trước khi đọc dữ liệu. Flat OOF grid search (`grid_search`) vẫn từ chối chạy vì dùng cùng OOF predictions để chọn
-   và báo cáo sẽ gây selection optimism.
-
-Chưa đáp ứng các điều kiện trên thì không chạy training, OOF, inference hay
-đánh giá trên Observed Test. Module không tự động sinh hoặc thay đổi dataset.
+Kết quả của mọi lượt là đánh giá kỹ thuật trên dữ liệu giả lập, không phải nghiệm thu mô hình. Mỗi lượt đọc
+Observed Test thêm một lần: không chạy nhiều lượt rồi chọn lượt đẹp nhất. Module không tự động sinh hoặc thay đổi dataset.
 
 Invalid → Valid Auto trong metrics.json là `BLOCKED_POLICY_NOT_APPROVED` khi chưa có nhãn INVALID;
 khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_label`.
 
-### Thứ tự của một lượt chạy được phê duyệt sau này (**NOT RUN**)
+### Thứ tự của một lượt chạy
 
-1. Còn thiếu trước khi chạy: văn bản của PM cho phép huấn luyện và OOF; người được chỉ định chạy; cổng CUDA đạt nếu
-   chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0. Người có thẩm quyền điền chính sách D-18 (mục 2) và mở ba cờ trong
-   `configs/config.yaml` trên nhánh chạy.
+1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
    (MarkCNN, StrayNet); 5 fold ngoài, mỗi fold huấn luyện lại hai CNN trên phần Train của fold; `select_final`; sau đó
@@ -182,11 +175,7 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 - Thời hạn lưu, sao lưu và cách hủy các file này chưa được quy định `[Legal confirmation needed]` (PD-32).
   Trước khi có quyết định: chỉ dùng dữ liệu giả lập, không sao chép ra nơi khác, không tự xóa.
 
-### Lệnh cho một lượt chạy được phê duyệt (**NOT RUN**)
-
-**Lượt chạy đang bị khóa.** Nó cần văn bản cho phép của PM, ghi tên người vận hành. Ba cờ và các giá trị D-18 chỉ được
-đặt trên nhánh chạy của người vận hành đó (mục 4). Các lệnh dưới đây không mở khóa: chạy chúng trên nhánh chưa được mở
-thì `main.py` dừng với `PolicyNotApprovedError`.
+### Lệnh cho một lượt chạy
 
 Cài thư viện theo bước 2 của [README gốc](../../README.md). Chạy từ thư mục gốc kho, trong môi trường đã kích hoạt.
 
