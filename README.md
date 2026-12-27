@@ -220,6 +220,7 @@ modules/ballot-validation-ai/
 ├── configs/config.yaml     # siêu tham số và đường dẫn; 3 cờ phê duyệt đã mở, ngưỡng R03/R10 null (chưa duyệt); cache.schema_version: 2 không được đọc
 ├── requirements.txt        # cận dưới thư viện Python (không khóa phiên bản)
 ├── requirements.lock       # khóa phiên bản + SHA-256 cho CI và Dockerfile (chưa gồm torch)
+├── requirements-torch.lock # khóa torch bản CPU + SHA-256 (Python 3.11, Linux và Windows x86-64)
 ├── src/
 │   ├── config.py           # đọc config (đường dẫn tính theo vị trí file)
 │   ├── preprocess.py       # nhị phân hóa, crop ô, tạo data/processed/dataset.npz
@@ -401,7 +402,7 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 - `docs/release/RELEASE_NOTES.md`: bản nháp release notes, trạng thái nghiệm thu và rủi ro WP-07.
 - `docs/audit/phase1_status.md`: trạng thái safeguard Phase 1 và các quyết định PM còn treo.
 - `docs/audit/ballotcnn_stall_2026-12-26.md`: chẩn đoán hiện tượng `BallotCNN` dừng học.
-- `docs/audit/supply_chain_pins_pending.md`: các hash/digest chuỗi cung ứng còn thiếu.
+- `docs/audit/supply_chain_pins_pending.md`: hash torch và digest base image đã ghim, cách thay, và phần còn NOT RUN.
 - `docs/design/ledger_b03_b04_prep.md`: thiết kế các hàm chuẩn bị B03/B04/Q3.22 (`b03prep`).
 - `docs/stride.md`: phân tích STRIDE tầng sổ cái.
 - `modules/blockchain-ledger/README.md`: chi tiết blockchain.
