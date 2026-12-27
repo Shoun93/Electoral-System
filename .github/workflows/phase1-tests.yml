@@ -102,8 +102,6 @@ jobs:
           python -m pip freeze
       - name: Run unit tests
         env:
-          # The code writes Vietnamese text without naming an encoding; the Windows default is not UTF-8.
-          PYTHONUTF8: "1"
           # Temporary folders on the drive of the checkout, so that relative paths to them exist.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}

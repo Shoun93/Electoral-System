@@ -349,7 +349,7 @@ class TestModelIntegrity(TempDirCase):
                 self.edit_manifest(self.make_run(f"run-block-{i}"), edit)
                 self.assert_refused_before_load()
         with self.subTest("manifest hỏng"):
-            with open(os.path.join(self.make_run("run-bad"), "manifest.json"), "w") as f:
+            with open(os.path.join(self.make_run("run-bad"), "manifest.json"), "w", encoding="utf-8") as f:
                 f.write("{")
             self.assert_refused_before_load()
         with self.subTest("không có manifest"):

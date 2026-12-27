@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import manifest as mf                                          # noqa: E402
+import platform_support                                      # noqa: E402,F401  stdout UTF-8
 from monitor import check_drift, log_run                       # noqa: E402
 
 MARK = "SECRET-CONTENT-MARK"

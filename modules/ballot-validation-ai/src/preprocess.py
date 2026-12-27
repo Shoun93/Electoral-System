@@ -11,7 +11,11 @@ import importlib.util
 import json
 import os
 import stat
+import struct
+import tempfile
 import warnings
+import zipfile
+import zlib
 
 import cv2
 import numpy as np
@@ -42,11 +46,30 @@ def image_path(raw_dir, name):
     return path
 
 
+def _tiff_values_fit(path, limit):
+    """Nhiều thẻ TIFF cùng trỏ vào một vùng làm bộ giải mã chép vùng đó nhiều lần (vài MiB thành hơn 1 GiB)."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+        if head[:2] not in (b"II", b"MM"):
+            return True                                  # không phải TIFF
+        order = "<" if head[:2] == b"II" else ">"
+        magic, offset = struct.unpack(order + "HI", head[2:])
+        if magic != 42:                                  # BigTIFF: không nhận
+            return False
+        f.seek(offset)
+        count = struct.unpack(order + "H", f.read(2))[0]
+        sizes = {3: 2, 4: 4, 5: 8, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4}       # các loại còn lại: 1 byte
+        tags = struct.iter_unpack(order + "HHI4x", f.read(12 * count))
+        return sum(sizes.get(kind, 1) * n for _, kind, n in tags) <= limit
+
+
 def read_gray(path):
     """Ảnh xám, hoặc None nếu không đọc được hay vượt giới hạn. Không in đường dẫn như cv2.imread."""
     try:
         info = os.stat(path)
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_IMAGE_BYTES:
+            return None
+        if not _tiff_values_fit(path, 2 * info.st_size):
             return None
         # Chỉ đọc header. Giới hạn formats vì Pillow giải mã một số định dạng (ICO) ngay khi mở.
         with warnings.catch_warnings():
@@ -133,9 +156,12 @@ def build_processed():
     out = abspath(CFG["data"]["processed_npz"])
     key = dataset_key()
     if os.path.exists(out):
-        with np.load(out, allow_pickle=False) as d:
-            if "source_key" in d.files and str(d["source_key"]) == key:
-                return out
+        try:
+            with np.load(out, allow_pickle=False) as d:
+                if "source_key" in d.files and str(d["source_key"]) == key:
+                    return out
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as e:
+            print(f"Cache tiền xử lý không đọc được ({type(e).__name__}): dựng lại.", flush=True)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     labels = CFG["labels"]
     with open(abspath(CFG["data"]["labels_csv"]), encoding="utf-8") as stream:
@@ -158,23 +184,33 @@ def build_processed():
         F.append(extract_features(binary, lay))
         X.append(to_cnn_input(binary))
         C.append(crop_boxes(binary, boxes))
-        marked = {int(c) for c in row["o_co_danh_dau"].split("|") if c != ""}
+        try:
+            marked = {int(c) for c in row["o_co_danh_dau"].split("|") if c != ""}
+        except ValueError:                               # lỗi của int() in cả giá trị ô
+            raise ValueError(f"o_co_danh_dau không hợp lệ ở dòng {number} của manifest") from None
         if any(index < 0 or index >= len(boxes) for index in marked):
             raise ValueError(f"Chỉ số ô đánh dấu ngoài phạm vi ở dòng {number} của manifest")
         M.append([int(k in marked) for k in range(len(boxes))])
         if row["label"] not in labels:
-            raise ValueError(f"Nhãn không được khai báo: {row['label']}")
+            raise ValueError(f"Nhãn không được khai báo ở dòng {number} của manifest")
         y.append(labels.index(row["label"]))
         split.append(row["split"])
         files.append(row["file"])
         groups.append(row["group_id"])
     if not rows:
         raise ValueError("Manifest dữ liệu rỗng")
-    np.savez_compressed(out, X=np.stack(X), F=np.asarray(F, dtype=np.float32),
-                        C=np.stack(C), M=np.asarray(M, dtype=np.int64),
-                        y=np.asarray(y), split=np.asarray(split), files=np.asarray(files),
-                        groups=np.asarray(groups), feature_names=np.asarray(FEATURE_NAMES),
-                        source_key=np.asarray(key))
+    handle, partial = tempfile.mkstemp(dir=os.path.dirname(out), suffix=".npz")    # đuôi .npz: numpy giữ tên
+    os.close(handle)
+    try:
+        np.savez_compressed(partial, X=np.stack(X), F=np.asarray(F, dtype=np.float32),
+                            C=np.stack(C), M=np.asarray(M, dtype=np.int64),
+                            y=np.asarray(y), split=np.asarray(split), files=np.asarray(files),
+                            groups=np.asarray(groups), feature_names=np.asarray(FEATURE_NAMES),
+                            source_key=np.asarray(key))
+        os.replace(partial, out)                 # bị ngắt giữa chừng thì không để lại cache dở
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
     print(f"Tiền xử lý {len(rows)} phiếu → {out}")
     return out
 
@@ -211,8 +247,7 @@ def check_group_disjoint(train_groups, val_groups):
     val = _validated_group_ids(val_groups, "val_groups")
     overlap = set(train.tolist()) & set(val.tolist())
     if overlap:
-        examples = sorted(overlap)[:5]
-        raise ValueError(f"Group overlap Train/Validation: {len(overlap)} group, ví dụ {examples}")
+        raise ValueError(f"Group overlap Train/Validation: {len(overlap)} group")
     return 0
 
 
@@ -236,7 +271,7 @@ def split_train_val(data, seed=42):
     split = split.astype(str)
     unknown = sorted(set(split.tolist()) - {"train", "test"})
     if unknown:
-        raise ValueError(f"Giá trị split không hợp lệ: {unknown}")
+        raise ValueError(f"Cột split có {len(unknown)} giá trị khác train và test")
     tr_idx = np.flatnonzero(split == "train")
     te_idx = np.flatnonzero(split == "test")
     if len(tr_idx) == 0 or len(te_idx) == 0:
@@ -247,8 +282,7 @@ def split_train_val(data, seed=42):
     train_test_overlap = set(groups[tr_idx]) & set(groups[te_idx])
     if train_test_overlap:
         raise ValueError(
-            f"Group leakage Train/Test: {len(train_test_overlap)} group, "
-            f"ví dụ {sorted(train_test_overlap)[:5]}"
+            f"Group leakage Train/Test: {len(train_test_overlap)} group"
         )
 
     val_fraction = CFG["data"]["val_fraction"]

@@ -1,7 +1,13 @@
 """Điều kiện nền tảng cho test (WP-O). Trên Linux không test nào bị bỏ qua và không trường hợp nào bị bớt."""
 import os
+import sys
 import tempfile
 import unittest
+
+# Windows: output chuyển hướng dùng mã của hệ thống, không in được tiếng Việt mà mã được test in ra.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors=_stream.errors)
 
 
 def _can_symlink():

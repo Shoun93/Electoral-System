@@ -58,6 +58,18 @@ class TestConsoleEncoding(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertIn(text, out)
 
+    def test_tools_print_vietnamese(self):
+        repo = os.path.dirname(os.path.dirname(MODULE))
+        code, out, err = run(os.path.join(repo, "tools", "paper", "plot_results.py"), "--help")
+        self.assertEqual(code, 0, err)
+        code, _, err = run(os.path.join(repo, "tools", "evidence", "run_msr.py"))
+        self.assertEqual(code, 1, err)
+        self.assertIn("bằng chứng", err)
+        tool = os.path.join(repo, "modules", "blockchain-ledger", "tools", "reconcile_ledger.py")
+        code, _, err = run(tool, __file__, "khong-ghi.json", "--max-bytes", "1")
+        self.assertEqual(code, 2, err)
+        self.assertIn("export lớn hơn", err)
+
     def test_usage_of_privacy_on_stderr(self):
         code, _, err = run(os.path.join("src", "privacy.py"))
         self.assertEqual(code, 1, err)

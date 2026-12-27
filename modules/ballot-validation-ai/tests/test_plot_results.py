@@ -105,7 +105,7 @@ class TestReaders(unittest.TestCase):
     def test_importing_and_checking_do_not_load_matplotlib(self):
         code = "import sys; sys.modules['matplotlib'] = None; sys.path.insert(0, sys.argv[1]); import plot_results"
         done = subprocess.run([sys.executable, "-c", code, os.path.dirname(plot_results.__file__)],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
         with mock.patch.dict(sys.modules, {"matplotlib": None, "matplotlib.pyplot": None}):
             self.load("history", HISTORY)

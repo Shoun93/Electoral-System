@@ -42,6 +42,7 @@ Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md
 | WP-L (sau RC1) | Thứ tự D-18b (B2) khi trượt giới hạn; dòng `ĐẠT`/`KHÔNG ĐẠT` trong `metrics.json` và trên màn hình | Mảng tổng hợp và mô hình giả. **Vẫn khóa; chưa chạy** |
 | WP-O (sau RC1) | `.gitattributes` (checkout dùng LF); CI kiểm `SHA256SUMS` đủ file và đúng hash; job `node-tests` và `windows-tests`; test bỏ phần symlink, FIFO hoặc bash khi Windows không có | Unit test trên Windows: xem job `windows-tests` của pull request. **Pipeline và `main.py` trên Windows: NOT RUN.** Trên Windows còn bỏ các test quyền POSIX, bốn test script bash và test font khi không có DejaVu. W-1 đến W-3 phát hiện ở gói này, sửa ở WP-P (mục 10) |
 | WP-P (sau RC1) | Sửa W-1 (`predict.py` đóng file rồi mới xóa file dở), W-2 (từ chối tên đã có, kể cả symlink trỏ vào chỗ chưa có file), W-3 (các script đặt stdout, stderr là UTF-8) | Unit và chạy script con dưới cp1252 trên Linux; trên Windows xem job `windows-tests` của pull request. **Pipeline và `main.py` trên Windows: NOT RUN** (test chỉ chạy `main.py` đến chỗ từ chối) |
+| WP-Q (sau RC1) | Sửa trước khi chạy trên máy thật: thử hard link và đầu vào trước khi vào sổ Test; `predict.py` cảnh báo khi ngưỡng trượt D-18 hoặc khi dùng ô mặc định, ảnh khác cỡ luôn `PENDING_REVIEW`; cache tiền xử lý ghi nguyên tử và tự dựng lại khi hỏng; `main.py` in thời gian từng bước và ghi traceback (không kèm thông báo) vào `log.txt`; giới hạn tag TIFF; thông báo lỗi không in giá trị ô manifest; tài liệu cài đặt, khóa và Docker (mục 10) | Unit và mô hình giả trên Linux; trên Windows xem job `windows-tests` của pull request. **Lượt chạy thật, Docker, Fabric, GPU: NOT RUN.** Ba cờ giữ `false` |
 
 ### Bản ứng viên RC1 (2026-12-26): NOT release-ready, chỉ dữ liệu giả lập
 
@@ -261,7 +262,7 @@ PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md
 - **A:** chấp nhận phần rủi ro còn lại theo mục 2 của gói. **T:** vẫn phải xử lý tiếp, việc đã có trong kế hoạch.
 - Điều kiện: chỉ dữ liệu giả lập. Không triển khai lên kênh Fabric nào. Chỉ có hiệu lực cho RC của Tuyến A.
 - Hết hiệu lực khi một trong ba việc bắt đầu: dùng dữ liệu thật, triển khai Fabric, hoặc Tuyến B.
-- Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-J, WP-K, WP-L và WP-P đổi `main.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
+- Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-J, WP-K, WP-L, WP-P và WP-Q đổi `main.py`, `predict.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
 - Triển khai Fabric làm chữ ký hết hiệu lực, nên PM yêu cầu chỉ chạy đo trên Fabric sau khi chốt RC1. Chữ ký có hiệu lực cho ứng viên Tuyến A theo các điều kiện của gói, và hết hiệu lực khi bắt đầu triển khai Fabric, dùng dữ liệu thật hoặc sang Tuyến B; mã đổi thì phải xem lại các mục bị ảnh hưởng.
 - Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 
@@ -289,20 +290,23 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 
 - `main` không được đưa lên kênh nào nếu chưa có lệnh riêng của PM. Khi được phép: dùng **kênh mới**, chaincode `--sequence 1`. Không nâng cấp kênh có dữ liệu cũ.
 - `modules/blockchain-ledger/network/deploy.sh` chưa từng được chạy kiểm chứng. Ví dụ `RecordBallot` sai cú pháp ở cuối script đã được thay bằng lời nhắc đọc README (#44).
-- Ảnh chỉ được đọc qua một hàm (`read_gray` trong `src/preprocess.py`, #65): từ chối file hơn 20 MiB hoặc hơn 50 triệu pixel (giới hạn kỹ thuật, không phải quy tắc về phiếu), chỉ nhận PNG, JPEG, BMP, TIFF, không in đường dẫn. `predict.py` không còn đọc WebP, GIF, PGM, JPEG 2000. Còn lại: một TIFF nhỏ có rất nhiều tag vẫn có thể dùng khoảng 2 GiB (ghi nhận khi rà soát, không có test); một số thông báo lỗi vẫn in giá trị một ô của manifest (ví dụ nhãn lạ); pipeline và `main.py` trên Windows: NOT RUN.
-- **Windows, W-1 đến W-3: đã sửa ở WP-P.** Phần còn lại:
-  - W-2: trên Windows còn một khoảng nhỏ giữa lúc kiểm tên và lúc mở file.
-  - Unit test và `tools/evidence/run_msr.py` vẫn cần `PYTHONUTF8=1` (`tools/` không thuộc gói). Mã gọi trực tiếp hàm của thư viện cũng không tự đặt encoding.
-  - `reconcile_ledger.py` mở file report bằng mode `x` mà không kiểm tên trước, nên trên Windows có thể ghi xuyên qua symlink. Suy từ mã, chưa quan sát; chưa sửa.
+- Ảnh chỉ được đọc qua một hàm (`read_gray` trong `src/preprocess.py`, #65): từ chối file hơn 20 MiB hoặc hơn 50 triệu pixel (giới hạn kỹ thuật, không phải quy tắc về phiếu), chỉ nhận PNG, JPEG, BMP, TIFF, không in đường dẫn. `predict.py` không còn đọc WebP, GIF, PGM, JPEG 2000. Từ WP-Q: TIFF có tổng dung lượng giá trị tag của IFD đầu lớn hơn 2 lần cỡ file, hoặc BigTIFF, bị từ chối; thông báo lỗi khi đọc manifest nêu số dòng, không in giá trị ô. Pipeline và `main.py` trên Windows: NOT RUN.
+- **Đã sửa ở WP-Q:**
+  - `main.py` thử hard link ở `results_dir` và `BALLOT_SECRETS_DIR`, kiểm thư mục ảnh và manifest không rỗng, trước khi vào sổ Observed Test và trước khi đọc dữ liệu.
+  - Cache `dataset.npz` ghi qua file tạm rồi đổi tên; cache đọc không được thì dựng lại và in một dòng.
+  - `predict.py`: một dòng cảnh báo khi run không đạt giới hạn D-18 (hoặc không ghi trạng thái), một dòng khi dùng ô mặc định; ảnh khác cỡ 1200 x 850 vẫn được xử lý nhưng luôn `PENDING_REVIEW` (chỉ siết định tuyến, không có nghĩa nghiệp vụ hay pháp lý).
+  - `main.py`: dòng thời gian cho từng bước, ensemble và fold ngoài; lỗi không bắt được ghi loại lỗi và dòng mã vào `log.txt`, không ghi thông báo (A02); cảnh báo khi không đọc được commit Git; cột `n_strays` được kiểm ngay sau khi đọc dữ liệu.
+  - Unit test và `run_msr.py`, `reconcile_ledger.py`, `plot_results.py` không còn cần `PYTHONUTF8=1`; job `windows-tests` bỏ biến này. `reconcile_ledger.py` kiểm tên report trước khi mở.
+- **Windows, W-1 đến W-3: đã sửa ở WP-P.** Phần còn lại: với W-2 và report của `reconcile_ledger.py`, trên Windows còn một khoảng nhỏ giữa lúc kiểm tên và lúc mở file. Mã gọi trực tiếp hàm của thư viện không tự đặt encoding cho stdout.
 - Bản clone trên Windows tạo trước WP-O không tự đổi sang LF (`git status` vẫn sạch): hãy clone lại.
 - Trên Windows không có DejaVu, `dataset/generate_dataset.py` dùng Times New Roman, nên ảnh khác ảnh sinh bằng DejaVu, trừ khi chỉ `--font-dir` tới thư mục có font DejaVu.
-- **`results_dir` phải nằm trên hệ thống file hỗ trợ hard link**, như `BALLOT_SECRETS_DIR`. Nếu không, run dừng khi ghi `hashchain.json`, **sau khi đã huấn luyện**. Lúc đó kho mở cam kết đã được ghi, lượt đọc Observed Test đã vào sổ, và thư mục run còn dở. Thư mục run và thư mục cha mới tạo có quyền riêng tư (0700). Tiến trình bị giết giữa link và unlink để lại file `*.tmp.*`; nếu file đó nằm trong thư mục run thì `export_shareable` từ chối run đó. NFS, mất điện: NOT RUN; pipeline trên Windows: NOT RUN, quyền 0700 không được kiểm trên Windows.
+- **`results_dir` và `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link.** Từ WP-Q `main.py` thử trước khi chạy. Thư mục run và thư mục cha mới tạo có quyền riêng tư (0700). Tiến trình bị giết giữa link và unlink để lại file `*.tmp.*`; nếu file đó nằm trong thư mục run thì `export_shareable` từ chối run đó. NFS, mất điện: NOT RUN; pipeline trên Windows: NOT RUN, quyền 0700 không được kiểm trên Windows.
 - `network/deploy_ccaas.sh` (CCaaS) và client đo, kịch bản lỗi trong `benchmark/`: **NOT RUN trên Fabric**. Kết nối peer–chaincode không TLS, chỉ cho dữ liệu tổng hợp. `addOrg3.sh` phải chạy bên trong thư mục `addOrg3/`. Chỉ cấu hình Raft; không khẳng định BFT hay PBFT.
 - `dataset/generate_dataset.py` (phiên bản 3.0) từ chối thư mục `data/` đã có nội dung. Dữ liệu 3.0 không so sánh được với 2.0.
 - `dataset/generate_valid.py`: seed mặc định 1042, từ chối thư mục đích không rỗng, `samples.jsonl` ghi `image_sha256` của từng ảnh.
 - Kho không theo dõi file tạm nào trong `demo/`, `tools/` hay `scripts/`; `tools/evidence/` là công cụ của I02.
 - Các tuyên bố PASS cũ trong `README.md`, `docs/stride.md` và `docs/audit` được đính chính ngày 2026-12-23 (D-008, B-021).
-- Lệnh Docker trong `README.md` và README sổ cái đã sửa đường mount sang `electoral-local/`, nhưng **chưa từng được chạy**; README cũng nêu `BALLOT_SALT_KEY`, `BALLOT_SECRETS_DIR` và việc chọn peer endorsement. `Dockerfile` khai user 10001 và tạo sẵn `/electoral-local` với `results`, `processed`, `secrets` quyền 0700. Thư mục được mount sẽ thay các thư mục này, nên nó vẫn phải cho user đó ghi được, các thư mục con thuộc user đó với quyền 0700; lệnh trong README chưa bảo đảm điều này. Image không chứa `data/`, và user đó không ghi được vào thư mục module, nên một lượt chạy được phê duyệt còn phải mount dữ liệu giả lập. Pipeline đang khóa nên lệnh hiện không tạo ra kết quả nào.
+- Lệnh Docker (từ WP-Q: một chỗ, [README gốc](../../README.md) mục 3; volume có tên cho `/electoral-local`, `data/` mount chỉ đọc, hai biến truyền theo tên) **chưa từng được chạy**. Image chỉ chạy CPU, không có `git` nên run không ghi commit, không chứa `data/`. Pipeline đang khóa nên lệnh hiện không tạo ra kết quả nào.
 - File mô hình của các lượt chạy cũ (`.joblib`) không đọc được nữa.
 
 ### Chuỗi cung ứng (A-020, A-021, D-004 đến D-006)

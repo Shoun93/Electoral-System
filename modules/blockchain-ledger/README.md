@@ -244,16 +244,7 @@ Nguồn (mã và tài liệu trên GitHub, Fabric `v3.1.5`; fabric-samples ở c
 
 ## Chạy trên Docker
 
-Pipeline (Python) chạy trong container:
-
-```bash
-# từ thư mục gốc repo electoral-system
-docker build -t ballot-ai .
-mkdir -p ../electoral-local
-docker run --rm -v "$PWD/../electoral-local:/electoral-local" ballot-ai
-```
-
-Lệnh trên chưa được kiểm chứng. Pipeline hiện dừng ở khóa phê duyệt. Một lần chạy đã được phê duyệt còn cần `BALLOT_SALT_KEY` và `BALLOT_SECRETS_DIR` ([README module AI](../ballot-validation-ai/README.md), mục 5), lệnh trên chưa truyền hai biến này. `BALLOT_SECRETS_DIR` phải trỏ tới một thư mục được mount và nằm ngoài Git work tree, nếu không kho mở cam kết sẽ mất khi container bị xóa (`--rm`). Cả thư mục này và `results_dir` cần hệ thống file có hard link ([release notes](../../docs/release/RELEASE_NOTES.md) mục 10).
+Pipeline AI (Python) chạy trong container: lệnh và giới hạn ở [README gốc](../../README.md#3-chạy-bằng-docker), mục 3 (**NOT RUN**).
 
 Mạng Fabric dùng `test-network` của fabric-samples (cần Docker, Go và Fabric binary):
 

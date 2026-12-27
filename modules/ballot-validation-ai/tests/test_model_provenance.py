@@ -320,9 +320,11 @@ class TestRunProvenance(PipelineCase):
 
     def test_ac4_thresholds_file_of_a_run(self):
         run = self.run_main()
-        sel = read_json(run, "metrics.json")["hybrid_selective_observed_test"]
+        metrics = read_json(run, "metrics.json")
+        sel = metrics["hybrid_selective_observed_test"]
         th = read_json(run, "thresholds.json")
-        self.assertEqual(th, {k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")})
+        self.assertEqual(th, {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")},
+                              "limits": metrics["final_selection_used_for_selection_not_an_estimate"]["limits"]})
         self.assertEqual(th["threshold_source"], "OOF_TRAIN_ONLY")
         artifacts = read_json(run, "manifest.json")["artifacts"]
         for name in FILES:

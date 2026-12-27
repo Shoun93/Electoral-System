@@ -62,7 +62,8 @@ def lib_versions(names):
 
 def git_info():
     def run(args):
-        return subprocess.run(["git", *args], cwd=MODULE_DIR, capture_output=True, text=True, timeout=30)
+        return subprocess.run(["git", *args], cwd=MODULE_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=30)
     try:
         commit = run(["rev-parse", "HEAD"]).stdout.strip() or None
         dirty = bool(run(["status", "--porcelain"]).stdout.strip()) if commit else None

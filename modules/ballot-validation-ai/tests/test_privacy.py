@@ -93,7 +93,7 @@ class FakeRunCase(PipelineCase):
         for name in self.names:
             with open(os.path.join(self.raw, name), "wb") as f:
                 f.write(name[::-1].encode())
-        with open(self.cfg["data"]["labels_csv"], "w") as f:
+        with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for name, i in zip(self.names, order)))
         self.load_dataset.return_value = {
             "X": np.zeros((n, 2, 2), np.float32), "F": np.column_stack([self.conf, label, np.zeros((n, 6))]),
@@ -369,7 +369,7 @@ class TestExport(FakeRunCase):
             self.assert_not_exported()
         rewrite(good, relock=True)
         extra = os.path.join(self.run_dir, "extra.csv")
-        with self.subTest("file chưa phân loại"), open(extra, "w"):
+        with self.subTest("file chưa phân loại"), open(extra, "w", encoding="utf-8"):
             self.assert_not_exported()
         os.unlink(extra)
         out = self.export()
@@ -541,6 +541,10 @@ class TestPredictPrivacy(PredictCase):
                         self.assertEqual(self.console(left, label, *argv, typed=typed),
                                          self.console(right, label, *argv, typed=typed))
 
+    # WP-Q: không có --layout thì có thêm một dòng cố định, giống nhau cho mọi nhãn.
+    DEFAULT_BOXES = ("CẢNH BÁO: dùng ô mặc định (không có --layout, hoặc --layout thiếu mục). Ảnh sinh ra bị xoay "
+                     "tới 3 độ nên ô có thể lệch: dùng --layout boxes.json.\n")
+
     def quiet(self, processed, unreadable=0, names=0, interactive=False):
         """Toàn bộ màn hình khi không có cờ: chỉ số ảnh và các trạng thái cố định."""
         hint = "  Gợi ý                : ảnh phải là file ảnh đọc được và đúng cỡ được hỗ trợ\n" if unreadable else ""
@@ -554,9 +558,10 @@ class TestPredictPrivacy(PredictCase):
     def test_console_without_flag_is_the_same_for_every_label_and_mark_count(self):
         image = os.path.join(self.raw, "0.png")
         prompt = "Nhập đường dẫn ảnh (hoặc kéo-thả file vào đây), Enter để kiểm tra; để trống để thoát.\n"
-        cases = (("file", [image], (), self.quiet(1)), ("folder", [self.raw], (), self.quiet(40)),
-                 ("annotate", [image, "--annotate"], (), self.quiet(1, names=1)),
-                 ("interactive", [], (image, image), prompt + self.quiet(1, interactive=True) * 2))
+        boxes = self.DEFAULT_BOXES
+        cases = (("file", [image], (), boxes + self.quiet(1)), ("folder", [self.raw], (), boxes + self.quiet(40)),
+                 ("annotate", [image, "--annotate"], (), boxes + self.quiet(1, names=1)),
+                 ("interactive", [], (image, image), prompt + boxes + self.quiet(1, interactive=True) * 2))
         for label in range(5):
             for n in (0, 1, 3, 5):
                 for name, argv, typed, expected in cases:
@@ -565,10 +570,10 @@ class TestPredictPrivacy(PredictCase):
 
     def test_console_without_flag_counts_unreadable_images(self):
         bad = os.path.join(self.raw, "bad.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.quiet(41, unreadable=1))
-        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.quiet(1, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, self.raw), self.DEFAULT_BOXES + self.quiet(41, unreadable=1))
+        self.assertEqual(self.console([.99, 0, 0, 0, 0], 0, bad), self.DEFAULT_BOXES + self.quiet(1, unreadable=1))
 
     def test_csv_without_an_input_is_refused_before_loading(self):
         with mock.patch("builtins.input", return_value=""), self.assertRaises(SystemExit) as caught:
@@ -609,7 +614,7 @@ class TestPredictPrivacy(PredictCase):
 
     def test_unreadable_image_is_not_named(self):
         bad = os.path.join(self.raw, "TEN_RIENG.png")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("x")
         broken = os.path.join(self.raw, "TEN_RIENG_2.png")
         images = [bad]

@@ -106,7 +106,7 @@ class TestDeployScriptWithFakes(unittest.TestCase):
         for path, text in [(f, "") for f in files] + [("bin/peer", FAKE_PEER), ("path/docker", FAKE_DOCKER)]:
             full = os.path.join(self.root, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w") as f:
+            with open(full, "w", encoding="utf-8") as f:
                 f.write(text)
             os.chmod(full, 0o755)
 
@@ -114,10 +114,10 @@ class TestDeployScriptWithFakes(unittest.TestCase):
         env = dict(os.environ, S=self.root, FABRIC_SAMPLES=self.root,
                    PATH=os.path.join(self.root, "path") + os.pathsep + os.environ["PATH"])
         return subprocess.run(["bash", os.path.join(LEDGER, "network/deploy_ccaas.sh"), *args], env=env,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def lines(self, name="log"):
-        with open(os.path.join(self.root, name)) as f:
+        with open(os.path.join(self.root, name), encoding="utf-8") as f:
             return f.read().splitlines()
 
     def count(self, needle):
@@ -131,14 +131,14 @@ class TestDeployScriptWithFakes(unittest.TestCase):
         self.assertEqual(self.count("--sequence 3 "), 4)
         self.assertEqual(self.count("CHAINCODE_SERVER_ADDRESS=0.0.0.0:9999"), 3)
         self.assertEqual(self.lines("names"), ["metadata.json", "code.tar.gz"] * 3)
-        with open(os.path.join(self.root, "connections")) as f:
+        with open(os.path.join(self.root, "connections"), encoding="utf-8") as f:
             for n in (1, 2, 3):
                 f.seek(0)
                 self.assertIn(f"ballot-ccaas-org{n}-seq3:9999", f.read())
 
     def test_rerun_after_a_partial_run_and_after_a_commit(self):
         flag = os.path.join(self.root, "fail-commit")
-        open(flag, "w").close()
+        open(flag, "w", encoding="utf-8").close()
         self.assertNotEqual(self.deploy().returncode, 0)
         os.remove(flag)
         for _ in range(2):  # sau lần dở dang, rồi sau khi đã commit
@@ -149,18 +149,18 @@ class TestDeployScriptWithFakes(unittest.TestCase):
         self.assertEqual(self.count("docker start "), 6)
 
     def test_other_approval_error_and_other_container_stop_the_script(self):
-        with open(os.path.join(self.root, "bin/peer"), "w") as f:
+        with open(os.path.join(self.root, "bin/peer"), "w", encoding="utf-8") as f:
             f.write(FAKE_PEER.replace("with unchanged content", "for another reason").replace("[[ -e $f ]]", "true"))
         result = self.deploy()
         self.assertEqual((result.returncode, self.count("chaincode commit ")), (1, 0))
-        with open(os.path.join(self.root, "ballot-ccaas-org1-seq1"), "w") as f:
+        with open(os.path.join(self.root, "ballot-ccaas-org1-seq1"), "w", encoding="utf-8") as f:
             f.write("CORE_CHAINCODE_ID_NAME=other")
         result = self.deploy()
         self.assertEqual(result.returncode, 1)
         self.assertIn("another image or package ID", result.stderr)
 
     def test_committed_definition_with_different_parameters_stops_the_script(self):
-        with open(os.path.join(self.root, "bin/peer"), "w") as f:
+        with open(os.path.join(self.root, "bin/peer"), "w", encoding="utf-8") as f:
             f.write(FAKE_PEER.replace(
                 "uncommitted sequence ($seq) for namespace ballot with unchanged content",
                 "the current committed sequence ($seq) for namespace ballot with different parameters"
