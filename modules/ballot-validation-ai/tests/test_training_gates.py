@@ -32,6 +32,11 @@ def opened(**override):
     return mock.patch.dict(decision.CFG, {"decision": d})
 
 
+def closed():
+    """All three flags shut, in memory only: the gate tests must not depend on what config.yaml ships."""
+    return opened(**dict.fromkeys(FLAGS, False))
+
+
 @contextlib.contextmanager
 def forbidden(*targets):
     """Replace every (object, name) with a mock and assert that none was called."""
@@ -72,10 +77,10 @@ CASES = {
 }
 
 
-class TestShippedConfigRefuses(unittest.TestCase):
+class TestClosedFlagsRefuse(unittest.TestCase):
     def test_t_oof_01_t_oof_05_direct_calls_refused(self):
         for name, (call, targets) in CASES.items():
-            with self.subTest(name), forbidden(*targets), self.assertRaises(PolicyNotApprovedError):
+            with self.subTest(name), closed(), forbidden(*targets), self.assertRaises(PolicyNotApprovedError):
                 call()
 
 
@@ -185,7 +190,7 @@ class TestBooleanPolicyNumbers(unittest.TestCase):
 MISSING = object()
 APPROVED = dict(decision.CFG["decision"], **dict.fromkeys(FLAGS, True), invalid_labels=[1, 2, 3, 4],
                 nfr10_target=0.9, coverage_min=0.1)                          # test values only
-UNAPPROVED = [("shipped configuration", None)]
+UNAPPROVED = [("all flags closed", dict.fromkeys(FLAGS, False))]
 UNAPPROVED += [(f, {f: v}) for f in FLAGS for v in (MISSING, False, None, "false", "true", 1)]
 UNAPPROVED += [(k, {k: v}) for k, bad in (("nfr10_target", 1.5), ("coverage_min", -0.1), ("selective_risk_max", 2))
                for v in (MISSING, None, bad)]
