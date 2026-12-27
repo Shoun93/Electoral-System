@@ -93,6 +93,14 @@ python -m pip check
 cd ../..                                        # về gốc repo
 ```
 
+Máy Linux hoặc WSL2 có GPU NVIDIA: thay dòng cài torch bản CPU bằng dòng dưới (cài kèm các phụ thuộc của torch, không kiểm hash), rồi kiểm tra torch thấy GPU và chạy cổng CUDA. **Cổng phải đạt trước mọi lượt chạy được phê duyệt.** Các lệnh này **NOT RUN** khi soạn (máy không có GPU).
+
+```bash
+python -m pip install torch==2.16.0
+python -c "import torch; print(torch.cuda.is_available())"    # phải in True
+(cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
+```
+
 Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`, torch bản CPU từ chỉ mục của PyTorch (hash của torch chưa được ghim). Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. **Chưa chạy**: dòng torch và `pip check` (máy soạn không tới được chỉ mục PyTorch), và toàn bộ trên WSL2. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.

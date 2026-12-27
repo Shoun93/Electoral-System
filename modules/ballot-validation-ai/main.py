@@ -150,8 +150,8 @@ def _require_hard_links(folder):
             f.write(secrets.token_bytes(16))
         os.link(probe, probe + ".link")
     except OSError as e:
-        raise sec.SecretPathError(f"Không tạo được hard link trong {folder} ({type(e).__name__}). "
-                                  "Chọn thư mục trên hệ thống file có hard link.") from e
+        raise sec.SecretPathError(f"Không tạo được hard link trong {folder} ({type(e).__name__}): thiếu quyền ghi, "
+                                  "hoặc hệ thống file không có hard link.") from e
     finally:
         for path in (probe, probe + ".link"):
             with contextlib.suppress(FileNotFoundError):
@@ -210,7 +210,7 @@ def main():
         run_dir = mf.create_run_dir(results_dir, run_id)
         with _private_tmp(run_dir), mf.tee_log(os.path.join(run_dir, "log.txt")), _deterministic():
             try:
-                print(f"[run] {run_id} → {run_dir}\n[run] {privacy.EVALUATION_LABEL}")
+                print(f"[run] {run_id} → {run_dir}\n[run] {privacy.EVALUATION_LABEL}\n[run] thiết bị: {DEVICE}", flush=True)
                 _run(run_id, run_dir, results_dir)
             except BaseException as error:
                 _log_traceback(error)

@@ -14,6 +14,7 @@ from unittest import mock
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from test_wiring import PipelineCase, PredictCase, main, predict, tree
 
@@ -120,6 +121,13 @@ class TestTiffTags(unittest.TestCase):
         with mock.patch.object(preprocess.Image, "open", side_effect=AssertionError("decoded")) as opened:
             self.assertIsNone(self.read(many_tags(50, b"x" * 65536)))
         opened.assert_not_called()
+
+    def test_bigtiff_is_refused(self):
+        # BigTIFF 8 x 8 xám hợp lệ: Pillow đọc được, nên chỉ phép kiểm này chặn nó.
+        data = io.BytesIO()
+        Image.new("L", (8, 8), 128).save(data, "TIFF", big_tiff=True)
+        self.assertEqual(data.getvalue()[2:4], b"+\0")
+        self.assertIsNone(self.read(data.getvalue()))
 
     def test_ordinary_tiff_still_loads(self):
         image = np.arange(64 * 48, dtype=np.uint8).reshape(48, 64)
@@ -311,6 +319,17 @@ class TestRunLog(PipelineCase):
         self.assertRegex(text, r'File "main\.py", line \d+, in _run\n    \S')
         self.assertNotIn("phieu-bi-mat", text)
         self.assertNotIn(self.env["BALLOT_SALT_KEY"], text)
+
+    def test_the_device_is_said_at_the_start(self):
+        self.run_main()
+        self.assertIn(f"[run] thiết bị: {main.DEVICE}\n", self.log())
+
+    def test_an_interrupt_is_logged_and_still_reaches_the_caller(self):
+        self.load_dataset.side_effect = KeyboardInterrupt
+        self.run_main(KeyboardInterrupt)
+        text = self.log()
+        self.assertIn("Traceback", text)
+        self.assertTrue(text.endswith("KeyboardInterrupt\n"), text)
 
     def test_a_missing_commit_is_said_once(self):
         for commit, count in ((None, 1), ("a" * 40, 0)):

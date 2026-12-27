@@ -198,6 +198,7 @@ mkdir -p -m 700 "$HOME/ballot-key"
 (set -C; umask 077; python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > "$HOME/ballot-key/salt.key")
 ```
 
+Nếu lệnh tạo khóa báo lỗi (ví dụ thiếu `cryptography`), một file `salt.key` rỗng còn lại và `set -C` từ chối lần chạy lại: xóa file rỗng đó trước.
 Mất file khóa thì không mở được kho của các lượt đã chạy: sao lưu ở nơi an toàn, không đặt cùng kho.
 
 Đặt hai biến, sinh dữ liệu đúng chỗ `config.yaml` đọc (`data/` trong module), rồi chạy:
