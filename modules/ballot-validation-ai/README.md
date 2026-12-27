@@ -131,12 +131,14 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
   `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, cổng CUDA phải đạt
   (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì):
   `python -m unittest tests.cuda_gate -v`
-  File này **không thuộc bộ test của CI** và là **NOT RUN** cho tới khi chủ dự án chạy trên máy GPU. Không có CUDA thì
-  lệnh kết thúc bằng FAILED (mã thoát khác 0).
+  File này **không thuộc bộ test của CI**. Không có CUDA thì lệnh kết thúc bằng FAILED (mã thoát khác 0).
   Trong chế độ tất định của `main.py`, cổng chạy một lượt forward/backward của `BallotCNN` và MarkCNN (có `augment`) và
   `stray_cnn._fit` với Adam giả; riêng StrayNet còn so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3
-  tương đối và 1e-5 tuyệt đối) và so hai lần chạy GPU. Dung sai là đề xuất, chưa đo trên GPU: nếu trượt với khoảng cách
-  nhỏ thì phải **đo lại và giải thích**, không lặng lẽ nới dung sai.
+  tương đối và 1e-5 tuyệt đối) và so hai lần chạy GPU. Dung sai là đề xuất: nếu trượt với khoảng cách
+  nhỏ thì phải **đo lại và giải thích**, không lặng lẽ nới dung sai. `src/train_cnn.py` tắt TF32 (PyTorch mặc định bật cho
+  tích chập), để GPU tính đủ float32 như CPU. Đo ngày 2026-12-28 trên RTX 4050 Laptop (WSL2, driver 576.80) với torch
+  `2.13.0+cu129` (bản thay thế, không phải bản ghim): trước khi tắt TF32 cổng đạt 5/6, sau khi tắt đạt 6/6, dung sai không
+  đổi. Với `torch==2.16.0` bản ghim (`+cu132`): **NOT RUN**, driver phải từ 580 trở lên.
 - CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
   cuối. Khóa cache của cả hai ensemble chứa `cpu` hoặc `cuda`: cache của lượt chạy CPU không được dùng trong lượt chạy
   CUDA và ngược lại. Khóa **không** chứa loại GPU hay phiên bản CUDA/torch.
@@ -179,6 +181,7 @@ Trước khi đọc dữ liệu, `main.py` kiểm tra các điều kiện sau v�
 ### Lệnh cho một lượt chạy
 
 Cài thư viện theo bước 2 của [README gốc](../../README.md). Chạy từ thư mục gốc kho, trong môi trường đã kích hoạt.
+Trên Google Colab (NOT RUN): mục [Chạy trên Google Colab](../../README.md#chạy-trên-google-colab) của README gốc.
 
 Tạo khóa **một lần**. Khóa nằm trong file 0600 ngoài Git (hoặc trong trình quản lý mật khẩu của người vận hành); lịch sử
 shell chỉ ghi lệnh, không ghi khóa. `set -C` không cho ghi đè khóa đã có.
