@@ -21,6 +21,7 @@ import main                                                                  # n
 import predict                                                               # noqa: E402
 import preprocess                                                            # noqa: E402
 import secrets_store as sec                                                  # noqa: E402
+import train_cnn                                                             # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
 from decision import confidences, is_pending, review_by_mark_count, screening_report  # noqa: E402
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
@@ -393,7 +394,7 @@ class TestPredictOutputs(PredictCase):
                 with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
                     predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
                                                          predict_proba=lambda H: np.eye(5)[[0]]),
-                                        ([MarkCNN()], [StrayNet()]),
+                                        ([MarkCNN().to(train_cnn.DEVICE)], [StrayNet()]),       # như _load_ensemble
                                         {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
                 self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
