@@ -104,8 +104,9 @@ Sau đó thay dòng cài torch bản CPU bằng các lệnh dưới (cài kèm p
 
 ```bash
 python -m pip uninstall -y torch     # chỉ cần khi đã cài bản CPU
-python -m pip install torch==2.16.0                                                              # driver từ 580
-python -m pip install torch==2.13.0+cu129 --index-url https://download.pytorch.org/whl/cu129     # driver dưới 580
+python -m pip install torch==2.16.0  # driver từ 580
+# Driver dưới 580: KHÔNG chạy dòng trên, chạy dòng dưới (bỏ dấu # ở đầu):
+# python -m pip install torch==2.13.0+cu129 --index-url https://download.pytorch.org/whl/cu129
 python -c "import torch; print(torch.cuda.is_available())"    # phải in True
 (cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
 ```
@@ -115,7 +116,7 @@ Nếu in `False` thì **dừng**: `main.py` sẽ huấn luyện trên CPU mà kh
 Đã đo ngày 2026-12-28 (RTX 4050 Laptop, WSL2 Ubuntu 24.04, driver 576.80):
 
 - `pip install torch==2.16.0` cài được bản `2.16.0+cu132` (CUDA 13.2). `is_available()` in `False`, kèm cảnh báo "The NVIDIA driver on your system is too old (found version 12090)". torch 2.16.0 không có bản CUDA 12.x; các bản CUDA đều là 13.x nên đều cần driver từ 580.
-- Với torch `2.13.0+cu129`, cài mới trên commit `54e18c9`: `pip check` đạt, `is_available()` in `True`, cổng CUDA đạt 6/6 (dung sai không đổi), unit test đạt 633/633. `main.py` thật: **NOT RUN**.
+- Với torch `2.13.0+cu129`, cài mới trên commit `54e18c9` (đo ngày 2026-12-29): `pip check` đạt, `is_available()` in `True`, cổng CUDA đạt 6/6 (dung sai không đổi), unit test đạt 633/633. `main.py` thật: **NOT RUN**.
 - Cổng với `2.16.0+cu132` trên GPU: **NOT RUN** (driver phải từ 580 trở lên).
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
