@@ -518,7 +518,7 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 - **Raft** không chịu được nút độc hại. Chỉ PBFT mới có khả năng đó, và PBFT chưa làm.
 - **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, mã băm định danh của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
-- Chưa có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có, NOT RUN).
+- Đã có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
 - **Chuỗi cung ứng còn mở:** hash của `torch==2.16.0+cpu` và digest của ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) đã ghim ngày 2026-12-27. Còn lại: `docker build` **NOT RUN**; kiểm lỗ hổng của module Go **NOT RUN**; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ). Image ghim digest không tự nhận bản vá bảo mật của base image, phải thay digest có chủ ý. Chi tiết và cách thay: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
 
