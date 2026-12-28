@@ -95,13 +95,18 @@ cd ../..                                        # về gốc repo
 
 Đây là cách CI và `Dockerfile` cài: phiên bản và hash theo `requirements.lock`; torch bản CPU theo `requirements-torch.lock` (có hash), lấy từ chỉ mục của PyTorch. Hash của torch chỉ có cho Python 3.11 trên Linux x86-64 và Windows x86-64. Đã chạy trên Linux khi soạn: tạo môi trường Python 3.11 bằng `uv` và cài từ `requirements.lock`. Ngày 2026-12-27 `pip download --require-hashes` trên hai wheel torch đã tải về: hash đúng thì đạt, hash sai thì bị từ chối. Ngày 2026-12-28, trên WSL2 Ubuntu 24.04 với Python 3.11.18 từ `uv`, commit `234755f`, đã chạy: hai lệnh cài từ file khóa (torch bản CPU), `pip check` ("No broken requirements found."), lệnh kiểm tra import, `SHA256SUMS`, sinh 2500 ảnh (`VALIDATION: PASS`, 3 phút 58 giây) và unit test (631 test, OK, 1 bỏ qua). **Chưa chạy trên WSL2**: `main.py`, `predict.py` với run thật, Docker, Fabric. `requirements.txt` chỉ có cận dưới và kéo torch trước bản CPU, nên không dùng ở đây.
 
-Máy Linux hoặc WSL2 có GPU NVIDIA: trước khi cài, chạy `nvidia-smi`. Dòng "Driver Version" phải từ **580** trở lên, vì chương trình CUDA 13.x cần driver từ 580 ([NVIDIA](https://docs.nvidia.com/deploy/cuda-compatibility/)). Với WSL2, cập nhật driver trên Windows, không cài trong Ubuntu.
+Máy Linux hoặc WSL2 có GPU NVIDIA: trước khi cài, chạy `nvidia-smi` và xem dòng "Driver Version" để chọn bản torch:
 
-Sau đó thay dòng cài torch bản CPU bằng các lệnh dưới (cài kèm phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**). Nếu môi trường đã có torch bản CPU, `pip install torch==2.16.0` không đổi gì: gỡ trước.
+- **Từ 580 trở lên:** torch `2.16.0`, cùng phiên bản với CI (CUDA 13.x cần driver từ 580, theo [NVIDIA](https://docs.nvidia.com/deploy/cuda-compatibility/)). Với WSL2, cập nhật driver trên Windows, không cài trong Ubuntu.
+- **Dưới 580:** torch `2.13.0+cu129` (CUDA 12.9). Mới đo với driver 576.80. Đây không phải phiên bản của CI: văn bản cho phép chạy phải ghi rõ phiên bản torch, và không so sánh lượt chạy ở hai phiên bản như cùng một môi trường. `manifest.json` của run ghi phiên bản đã dùng. Khóa cache không chứa phiên bản torch: hai phiên bản không được dùng chung `electoral-local/results/cache/`.
+
+Sau đó thay dòng cài torch bản CPU bằng các lệnh dưới (cài kèm phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**). Nếu môi trường đã có torch bản CPU, `pip install torch==2.16.0` không đổi gì: gỡ trước. Chỉ chạy **một** trong hai dòng `pip install torch`.
 
 ```bash
 python -m pip uninstall -y torch     # chỉ cần khi đã cài bản CPU
-python -m pip install torch==2.16.0
+python -m pip install torch==2.16.0  # driver từ 580
+# Driver dưới 580: KHÔNG chạy dòng trên, chạy dòng dưới (bỏ dấu # ở đầu):
+# python -m pip install torch==2.13.0+cu129 --index-url https://download.pytorch.org/whl/cu129
 python -c "import torch; print(torch.cuda.is_available())"    # phải in True
 (cd modules/ballot-validation-ai && python -m unittest tests.cuda_gate -v)
 ```
@@ -111,7 +116,7 @@ Nếu in `False` thì **dừng**: `main.py` sẽ huấn luyện trên CPU mà kh
 Đã đo ngày 2026-12-28 (RTX 4050 Laptop, WSL2 Ubuntu 24.04, driver 576.80):
 
 - `pip install torch==2.16.0` cài được bản `2.16.0+cu132` (CUDA 13.2). `is_available()` in `False`, kèm cảnh báo "The NVIDIA driver on your system is too old (found version 12090)". torch 2.16.0 không có bản CUDA 12.x; các bản CUDA đều là 13.x nên đều cần driver từ 580.
-- Cổng CUDA đạt 6/6 với torch `2.13.0+cu129` (bản thay thế hợp driver này, không phải bản ghim), dung sai không đổi.
+- Với torch `2.13.0+cu129`, cài mới trên commit `54e18c9` (đo ngày 2026-12-29): `pip check` đạt, `is_available()` in `True`, cổng CUDA đạt 6/6 (dung sai không đổi), unit test đạt 633/633. `main.py` thật: **NOT RUN**.
 - Cổng với `2.16.0+cu132` trên GPU: **NOT RUN** (driver phải từ 580 trở lên).
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
@@ -173,7 +178,7 @@ Tập Test đã được dùng nhiều lần để khám phá. Không dùng số
 
 **NOT RUN trên Colab.** Phần này viết theo danh sách gói Google công bố ngày 2026-12-24 ([backend-info](https://github.com/googlecolab/backend-info)).
 
-- Chọn runtime có GPU. Trong `nvidia-smi`, "Driver Version" phải từ 580 trở lên (bước 2).
+- Chọn runtime có GPU. Xem "Driver Version" trong `nvidia-smi`: nếu dưới 580, hoặc muốn cùng phiên bản với máy dùng driver cũ, thay dòng cài torch ở ô a) bằng `!/content/es311/bin/python -m pip install torch==2.13.0+cu129 --index-url https://download.pytorch.org/whl/cu129` (bước 2).
 - Colab dùng Python 3.13, nhưng file khóa chỉ có hash cho Python 3.11: tạo môi trường 3.11 bằng `uv`.
 - Colab không có sẵn font DejaVu; thiếu font thì `dataset/generate_dataset.py` dừng.
 - `!export` chỉ sống trong dòng lệnh của nó: đặt biến bằng `os.environ` trong ô Python.
