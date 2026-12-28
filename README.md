@@ -98,7 +98,7 @@ cd ../..                                        # về gốc repo
 Máy Linux hoặc WSL2 có GPU NVIDIA: trước khi cài, chạy `nvidia-smi` và xem dòng "Driver Version" để chọn bản torch:
 
 - **Từ 580 trở lên:** torch `2.16.0`, cùng phiên bản với CI (CUDA 13.x cần driver từ 580, theo [NVIDIA](https://docs.nvidia.com/deploy/cuda-compatibility/)). Với WSL2, cập nhật driver trên Windows, không cài trong Ubuntu.
-- **Dưới 580:** torch `2.13.0+cu129` (CUDA 12.9). Mới đo với driver 576.80. Đây không phải phiên bản của CI: văn bản cho phép chạy phải ghi rõ phiên bản torch, và không so sánh lượt chạy ở hai phiên bản như cùng một môi trường. `manifest.json` của run ghi phiên bản đã dùng.
+- **Dưới 580:** torch `2.13.0+cu129` (CUDA 12.9). Mới đo với driver 576.80. Đây không phải phiên bản của CI: văn bản cho phép chạy phải ghi rõ phiên bản torch, và không so sánh lượt chạy ở hai phiên bản như cùng một môi trường. `manifest.json` của run ghi phiên bản đã dùng. Khóa cache không chứa phiên bản torch: hai phiên bản không được dùng chung `electoral-local/results/cache/`.
 
 Sau đó thay dòng cài torch bản CPU bằng các lệnh dưới (cài kèm phụ thuộc của torch; chỉ ghim phiên bản, **không ghim hash**). Nếu môi trường đã có torch bản CPU, `pip install torch==2.16.0` không đổi gì: gỡ trước. Chỉ chạy **một** trong hai dòng `pip install torch`.
 
