@@ -2,15 +2,15 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Trên dữ liệu hiện tại (3.0), một lượt ngày 2026-12-27 **KHÔNG ĐẠT coverage** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Trên dữ liệu hiện tại (3.0), một lượt ngày 2026-12-27 **KHÔNG ĐẠT coverage** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)); lượt mới nhất, 2026-12-29, **KHÔNG ĐẠT** coverage và selective risk ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-29.md)). Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-29, vẫn **KHÔNG ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-29.md)). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
-| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt 2026-12-27 trên dữ liệu giả lập không đạt coverage | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
+| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2026-12-29, dữ liệu giả lập) không đạt coverage và selective risk ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
@@ -116,7 +116,7 @@ Nếu in `False` thì **dừng**: `main.py` sẽ huấn luyện trên CPU mà kh
 Đã đo ngày 2026-12-28 (RTX 4050 Laptop, WSL2 Ubuntu 24.04, driver 576.80):
 
 - `pip install torch==2.16.0` cài được bản `2.16.0+cu132` (CUDA 13.2). `is_available()` in `False`, kèm cảnh báo "The NVIDIA driver on your system is too old (found version 12090)". torch 2.16.0 không có bản CUDA 12.x; các bản CUDA đều là 13.x nên đều cần driver từ 580.
-- Với torch `2.13.0+cu129`, cài mới trên commit `54e18c9` (đo ngày 2026-12-29): `pip check` đạt, `is_available()` in `True`, cổng CUDA đạt 6/6 (dung sai không đổi), unit test đạt 633/633. `main.py` thật: **NOT RUN**.
+- Với torch `2.13.0+cu129`, cài mới trên commit `54e18c9` (đo ngày 2026-12-29): `pip check` đạt, `is_available()` in `True`, cổng CUDA đạt 6/6 (dung sai không đổi), unit test đạt 633/633. `main.py` thật đã chạy với torch này ngày 2026-12-29, trên commit `13f0adc` ([hồ sơ](docs/evidence/RUN_2026-12-29.md)).
 - Cổng với `2.16.0+cu132` trên GPU: **NOT RUN** (driver phải từ 580 trở lên).
 
 Kiểm tra: `python -c "import torch, sklearn, cv2; print('ok')"` in ra `ok`.
@@ -432,7 +432,19 @@ Tỷ lệ cờ trên Test của lượt BD-03 chưa đo.
 
 #### Lượt 2026-12-28 (dữ liệu 3.0, seed 42, GPU)
 
-Commit `050cce4`, vẫn dùng StrayNet: **KHÔNG ĐẠT coverage** (cấu hình cuối trên OOF Train 0.18; fold ngoài 0.1109; Observed Test 0.0, chỉ mô tả). StrayNet gắn cờ 78.9% phiếu Train trong khi 20% có dấu ngoài ô: [hồ sơ](docs/evidence/RUN_2026-12-28.md). Sau lượt này StrayNet được thay bằng một luật xử lý ảnh ([thiết kế, mục 6](docs/design/stray_flag_fix.md)). Coverage của mã mới: **NOT RUN**.
+Commit `050cce4`, vẫn dùng StrayNet: **KHÔNG ĐẠT coverage** (cấu hình cuối trên OOF Train 0.18; fold ngoài 0.1109; Observed Test 0.0, chỉ mô tả). StrayNet gắn cờ 78.9% phiếu Train trong khi 20% có dấu ngoài ô: [hồ sơ](docs/evidence/RUN_2026-12-28.md). Sau lượt này StrayNet được thay bằng một luật xử lý ảnh ([thiết kế, mục 6](docs/design/stray_flag_fix.md)). Kết quả của mã mới: mục dưới.
+
+#### Lượt 2026-12-29 (dữ liệu 3.0, seed 20261229, GPU, luật dấu ngoài ô)
+
+Commit `13f0adc`, 23 phút: **KHÔNG ĐẠT** ở ước lượng quy trình ([hồ sơ](docs/evidence/RUN_2026-12-29.md)).
+
+| Đánh giá | Coverage (≥ 0.72) | Selective risk (≤ 0.02) | Interception (≥ 0.98) |
+|---|---|---|---|
+| Fold ngoài (ước lượng quy trình) | **0.6394** | **0.0286** | 0.999 |
+| Cấu hình cuối trên OOF Train (dùng để chọn, lạc quan) | 0.7377 | 0.0194 | 0.9924 |
+| Observed Test (chỉ mô tả) | 0.728 | 0.0165 | 0.9933 |
+
+Đã đo thử hai đặc trưng mới cho C4.5 và **không dùng**: số đẹp hơn là nhờ cách bộ sinh vẽ nét gạch ([phép đo](docs/audit/c45_feature_trial_2026-12-29.md)).
 
 ### MLOps tối thiểu
 

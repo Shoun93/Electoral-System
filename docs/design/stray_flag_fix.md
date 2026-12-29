@@ -119,7 +119,7 @@ máy <máy>, dữ liệu giả lập seed <seed>, hạn <ngày>, chính sách D-
 
 1. Ngày 2026-12-29 PM cho phép làm phương án D: thay cờ StrayNet bằng luật đã đo ở W1, sửa `main.py`, `predict.py`,
    `configs/config.yaml`, không huấn luyện. Mục 6 mô tả bản đã làm; mục 2 và 3 giữ lại làm lịch sử.
-2. Còn chờ PM: seed dữ liệu và thời hạn cho lượt chạy mới.
+2. PM đã chạy lượt mới ngày 2026-12-29 với dữ liệu seed 20261229: [hồ sơ](../evidence/RUN_2026-12-29.md).
 
 ## 6. Phương án D đã làm: `src/stray_rule.py`
 
@@ -154,4 +154,8 @@ Recall của luật 0.870, báo nhầm 0.007. Đọc bảng này:
 - Luật thấy 0/22 dấu `partial_20` (W1: 1/81). Đây là giới hạn đã biết của luật.
 - Ngay cả cờ hoàn hảo cũng để lại lỗi, chủ yếu `erased` và `multi_mark` bị đoán lẫn nhau. Phần đó không thuộc cờ này.
 
-**Chưa kiểm:** lượt `main.py` đầy đủ với luật (**NOT RUN**); ảnh quét thật; các giới hạn ở mục 4 của phép đo W1.
+**Lượt đầy đủ 2026-12-29 với luật:** cờ không còn là nguyên nhân chính (recall 312/350, báo nhầm 6/1400 trên Train), nhưng ước
+lượng fold ngoài vẫn **KHÔNG ĐẠT** coverage và selective risk ([hồ sơ](../evidence/RUN_2026-12-29.md)). Đưa cờ vào C4.5 đã
+được đo thử và không dùng ([phép đo](../audit/c45_feature_trial_2026-12-29.md)).
+
+**Chưa kiểm:** ảnh quét thật; các giới hạn ở mục 4 của phép đo W1.

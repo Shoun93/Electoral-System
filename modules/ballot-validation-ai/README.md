@@ -3,7 +3,8 @@
 Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu theo ô + C4.5,
 kèm đánh giá selective classification và hash-chain cục bộ.
 `main.py` đã nối phép chọn nested group-aware OOF. Một lượt đầy đủ trên dữ liệu giả lập (2026-12-27) hoàn tất và
-**KHÔNG ĐẠT coverage**: [hồ sơ lượt chạy](../../docs/evidence/RUN_BD03_2026-12-27.md).
+**KHÔNG ĐẠT coverage**: [hồ sơ lượt chạy](../../docs/evidence/RUN_BD03_2026-12-27.md). Lượt mới nhất (2026-12-29, với luật dấu
+ngoài ô) vẫn **KHÔNG ĐẠT** ở ước lượng fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-29.md).
 
 > **Trạng thái:** đã có Phase 1 safeguards; ba cờ huấn luyện đã mở trên `main` (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
@@ -145,8 +146,8 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 - Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
   `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
   Phép chọn gồm 6 lần (5 fold ngoài và 1 lần cuối).
-- Lượt 2026-12-28 (RTX 4050 Laptop, còn StrayNet) mất 4 giờ 59 phút, phần lớn là huấn luyện StrayNet. Suy từ thời gian
-  từng bước của lượt đó, mã hiện tại cần khoảng một giờ: **ước tính, chưa đo**.
+- Lượt 2026-12-28 (RTX 4050 Laptop, còn StrayNet) mất 4 giờ 59 phút, phần lớn là huấn luyện StrayNet. Lượt
+  2026-12-29 (mã `13f0adc`, không còn StrayNet) mất 23 phút trên cùng máy.
 
 ## 5. Khóa, đường dẫn và file nội bộ
 
