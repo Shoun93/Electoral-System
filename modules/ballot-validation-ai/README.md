@@ -112,7 +112,7 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 
 ### Thứ tự của một lượt chạy
 
-1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0.
+1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 4.0.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; cờ dấu ngoài ô của Train; baseline, C4.5 thủ công, `BallotCNN`; ensemble cuối
    MarkCNN; 5 fold ngoài, mỗi fold huấn luyện lại MarkCNN trên phần Train của fold;
