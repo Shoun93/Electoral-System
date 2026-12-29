@@ -21,8 +21,8 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 
 import main                                                                  # noqa: E402
 import preprocess                                                            # noqa: E402
-import stray_cnn                                                             # noqa: E402
-from test_wiring import PipelineCase                                         # noqa: E402
+import stray_rule                                                            # noqa: E402
+from test_wiring import PipelineCase, fake_template                          # noqa: E402
 from platform_support import SYMLINKS
 
 BOX = [10, 10, 40, 40]
@@ -103,7 +103,7 @@ class TestPathGuard(Folders):
         callers = {"image_path": lambda n: preprocess.image_path(self.raw, n),
                    "dataset_key": lambda n: preprocess.dataset_key(),
                    "build_processed": lambda n: preprocess.build_processed(),
-                   "load_inputs": lambda n: stray_cnn.load_inputs(np.array([n]), self.raw)}
+                   "stray_flags": lambda n: stray_rule.stray_flags(np.array([n]), self.raw, {}, None)}
         for name in self.bad:
             for caller, call in callers.items():
                 with self.subTest(caller, name=name), self.manifest(name), self.outside_never_read(), \
@@ -130,7 +130,8 @@ class TestPathGuard(Folders):
                 self.assertIsNotNone(preprocess.read_gray(preprocess.image_path(self.raw, name)))
                 self.assertEqual(len(preprocess.dataset_key()), 64)
                 preprocess.build_processed()
-                self.assertEqual(len(stray_cnn.load_inputs([name], self.raw)), 1)
+                layouts = {name: {"boxes": fake_template().boxes}}
+                self.assertEqual(len(stray_rule.stray_flags([name], self.raw, layouts, fake_template())), 1)
 
 
 class TestPipelineGuard(PipelineCase):
@@ -235,7 +236,7 @@ class TestReadGray(Folders):
     def test_stop_error_gives_the_row_not_the_name(self):
         write(os.path.join(self.raw, f"{SECRET}.png"), b"")
         calls = {"build_processed": preprocess.build_processed,
-                 "load_inputs": lambda: stray_cnn.load_inputs([f"{SECRET}.png"], self.raw)}
+                 "stray_flags": lambda: stray_rule.stray_flags([f"{SECRET}.png"], self.raw, {}, None)}
         for caller, call in calls.items():
             with self.subTest(caller), self.manifest(f"{SECRET}.png"), self.assertRaises(ValueError) as caught:
                 call()

@@ -470,13 +470,13 @@ class TestPipelineFiles(PipelineCase):
         found = sorted(os.path.relpath(p, self.dir).replace(os.sep, "/").replace(run_id, "RUN")
                        for top in (self.results, self.secrets) for p in tree(top)[1])
         run = ["detections.jsonl", "fabric_batch.json", "hashchain.json", "log.txt", "manifest.json", "metrics.json",
-               "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "oof_predictions.csv",
+               "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_template.npz", "oof_predictions.csv",
                "predictions.csv", "thresholds.json",
                "ablation_outer_oof.npz", "ablation_observed_test.npz"]
         self.assertEqual(found, sorted(
             ["results/TEST_OBSERVED.json", "results/latest_run.txt", "results/metrics_log.json",
-             "results/cache/mark_cnn.pt", "results/cache/mark_probs.npz", "results/cache/stray_cnn.pt",
-             "results/cache/stray_probs.npz", "secrets_outside_repo/RUN/ballot_salts_SECRET_LOCAL_ONLY.enc",
+             "results/cache/mark_cnn.pt", "results/cache/mark_probs.npz",
+             "secrets_outside_repo/RUN/ballot_salts_SECRET_LOCAL_ONLY.enc",
              "secrets_outside_repo/keys/RUN.dek.json"] + [f"results/runs/RUN/{n}" for n in run]))
 
 

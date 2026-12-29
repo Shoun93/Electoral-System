@@ -343,6 +343,14 @@ def grid_search(H, y, groups, p_marks, grid=None, extra=None, seed=42):
     )
 
 
+def _as_flag(values, rows):
+    """The stray rule's flag per row as bool. Only 0/1 or bool: a score would silently become "flagged"."""
+    flag = _as_1d("stray_flag", values)
+    if len(flag) != rows or not np.isin(flag, (0, 1)).all():
+        raise ValueError(f"stray_flag must hold one 0/1 value for each of the {rows} rows")
+    return flag.astype(bool)
+
+
 def _search_grid(H, y, groups, p_marks, grid, extra, seed, k=None):
     """Chọn min_leaf, cf, leaf_min_n và hai ngưỡng tin cậy trên OOF của đúng các dòng được đưa vào."""
     best = None
@@ -364,58 +372,41 @@ def _search_grid(H, y, groups, p_marks, grid, extra, seed, k=None):
     return best
 
 
-def _select_over_targets(H, y, groups, p_marks, stray, has_stray, grid, recall_targets, seed, k=None):
-    """Với mỗi recall mục tiêu: ngưỡng cờ dấu ngoài ô rồi _search_grid; giữ cấu hình có rank cao nhất."""
-    from stray_cnn import stray_threshold           # import trễ: stray_cnn import module này
-
-    best = None
-    for target in recall_targets:
-        tau_stray = stray_threshold(stray, has_stray, target)
-        candidate = _search_grid(H, y, groups, p_marks, grid, stray >= tau_stray, seed, k=k)
-        candidate.update(recall_target=target, tau_stray=tau_stray)
-        if best is None or rank(candidate["oof"]) > rank(best["oof"]):
-            best = candidate
-    if best is None:
-        raise ValueError("Selection grid is empty")
-    return best
-
-
-def select_final(H, y, groups, p_marks, stray, has_stray, seed=42):
+def select_final(H, y, groups, p_marks, stray_flag, seed=42):
     """The deployed configuration: the procedure of one outer fold, run once on all training rows.
 
     Its "oof" report chose the configuration, so it is optimistic: used for selection, not an estimate.
     The only estimate is the pooled report of nested_group_oof.
     """
     _require_oof_authorized()
-    stray, has_stray = _as_1d("stray", stray, float), _as_1d("has_stray", has_stray, bool)
-    best = _select_over_targets(H, y, groups, p_marks, stray, has_stray, CFG["decision"],
-                                CFG["stray_cnn"]["recall_targets"], seed)
-    return dict(best, use=SELECTION_ONLY)
+    flag = _as_flag(stray_flag, len(_as_1d("y", y)))
+    return dict(_search_grid(H, y, groups, p_marks, CFG["decision"], flag, seed), use=SELECTION_ONLY)
 
 
 def _checked_stage1(output, n_train, n_held):
-    """(p_marks_train, p_marks_held, stray_train, stray_held): đúng số dòng, hữu hạn, trong [0, 1]."""
+    """(p_marks_train, p_marks_held): đúng số dòng, hữu hạn, trong [0, 1]."""
     output = tuple(np.asarray(a, dtype=float) for a in output)
-    shapes = ((n_train, 5), (n_held, 5), (n_train,), (n_held,))          # 5 ô đánh dấu
+    shapes = ((n_train, 5), (n_held, 5))          # 5 ô đánh dấu
     if len(output) != len(shapes) or any(
             a.shape != shape or not np.isfinite(a).all() or (a < 0).any() or (a > 1).any()
             for a, shape in zip(output, shapes)):
-        raise ValueError(f"stage1 must return four finite probability arrays in [0, 1] with shapes {shapes}")
+        raise ValueError(f"stage1 must return two finite probability arrays in [0, 1] with shapes {shapes}")
     return output
 
 
-def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None, grid=None,
-                     recall_targets=None, seed=42):
+def nested_group_oof(F, y, groups, stray_flag, stage1, k_outer=None, k_inner=None, grid=None, seed=42):
     """Nested group-aware selection. Locked: needs the approved policy and all three flags.
 
-    stage1(train_idx, held_idx) -> (p_marks_train, p_marks_held, stray_train, stray_held): inner OOF
-    probabilities for the training rows, and predictions of mark and stray models trained on the training
-    rows only for the held rows. The caller must use labels of train_idx only and must split the inner OOF of
-    both models by groups[train_idx]; this function passes indices and can verify neither, only shapes and range.
-    F are the 8 structural features (nothing learned), has_stray the stray labels per row.
-    For each outer fold the stray threshold, C4.5 parameters and all thresholds come from the outer
-    training rows. Labels of held rows are used only to stratify the outer split, in the class check and for
-    the pooled report; no choice inside a fold reads them.
+    stage1(train_idx, held_idx) -> (p_marks_train, p_marks_held): inner OOF mark probabilities for the
+    training rows, and predictions of mark models trained on the training rows only for the held rows. The
+    caller must use labels of train_idx only and must split the inner OOF by groups[train_idx]; this function
+    passes indices and can verify neither, only shapes and range.
+    F are the 8 structural features (nothing learned). stray_flag is the image rule's flag per row
+    (stray_rule.has_stray): the rule is not fitted, so it cannot leak across folds. Nothing is chosen for it; it
+    only sends rows to PENDING_REVIEW, in the inner search as for the held rows.
+    For each outer fold the C4.5 parameters and all thresholds come from the outer training rows. Labels of
+    held rows are used only to stratify the outer split, in the class check and for the pooled report; no
+    choice inside a fold reads them.
 
     Limits: the report estimates the selection procedure, not one final model (every outer fold may choose
     differently). Inside one outer fold C4.5 is trained on inner OOF probabilities whose models saw other
@@ -428,35 +419,29 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
     k_outer = d["cv_folds"] if k_outer is None else k_outer
     k_inner = d["cv_folds"] if k_inner is None else k_inner
     grid = d if grid is None else grid
-    recall_targets = CFG["stray_cnn"]["recall_targets"] if recall_targets is None else recall_targets
-    if not all(len(values) for values in (grid["grid_min_leaf"], grid["grid_cf"], grid["grid_leaf_min_n"],
-                                          recall_targets)):
+    if not all(len(values) for values in (grid["grid_min_leaf"], grid["grid_cf"], grid["grid_leaf_min_n"])):
         raise ValueError("Selection grid is empty")
     F, y = np.asarray(F, dtype=float), _as_1d("y", y)
-    groups, has_stray = _as_1d("groups", groups, object), _as_1d("has_stray", has_stray)
-    if F.ndim != 2 or not len(F) == len(y) == len(groups) == len(has_stray):
-        raise ValueError("F, y, groups and has_stray must have consistent sample dimensions")
+    groups = _as_1d("groups", groups, object)
+    if F.ndim != 2 or not len(F) == len(y) == len(groups):
+        raise ValueError("F, y and groups must have consistent sample dimensions")
     if not np.issubdtype(y.dtype, np.integer) or set(y.tolist()) != set(range(len(CFG["labels"]))):
         raise ValueError("y must hold integer class indices and every class")
-    if not np.isin(has_stray, (0, 1)).all():
-        raise ValueError("has_stray must be boolean")
-    has_stray = has_stray.astype(bool)
+    stray_flag = _as_flag(stray_flag, len(y))
     # Mọi fold ngoài và trong được dựng trước, để dữ liệu thiếu bị từ chối trước khi gọi stage1.
     outer = _validate_group_folds(y, groups, k_outer, seed=seed)
     for train_idx, _ in outer:
         _validate_group_folds(y[train_idx], groups[train_idx], k_inner, seed=seed)
-        if not has_stray[train_idx].any():
-            raise ValueError("an outer training part has no stray sample")
     pred, pending = np.full(len(y), -1, dtype=int), np.zeros(len(y), dtype=bool)
     folds = []
     for fold, (train_idx, held_idx) in enumerate(outer):
-        p_train, p_held, stray_train, stray_held = _checked_stage1(
+        p_train, p_held = _checked_stage1(
             stage1(train_idx.copy(), held_idx.copy()), len(train_idx), len(held_idx))
         H_train = hybrid_features(F[train_idx], p_train)
         H = np.empty((len(y), H_train.shape[1]))
         H[train_idx], H[held_idx] = H_train, hybrid_features(F[held_idx], p_held)
-        best = _select_over_targets(H_train, y[train_idx], groups[train_idx], p_train, stray_train,
-                                    has_stray[train_idx], grid, recall_targets, seed, k=k_inner)
+        best = _search_grid(H_train, y[train_idx], groups[train_idx], p_train, grid, stray_flag[train_idx], seed,
+                            k=k_inner)
         best.update(fold=fold, inner_oof=best.pop("oof"))
         proba, leaf_n = oof_c45(H, y, groups, {"min_leaf": best["min_leaf"], "cf": best["cf"]},
                                 splits=[(train_idx, held_idx)])
@@ -464,7 +449,7 @@ def nested_group_oof(F, y, groups, has_stray, stage1, k_outer=None, k_inner=None
         pred[held_idx] = proba[held_idx].argmax(1)
         pending[held_idx] = is_pending(
             cc, cd, best["tau_cnn"], best["tau_c45"], leaf_n=leaf_n[held_idx], leaf_min_n=best["leaf_min_n"],
-            extra=(stray_held >= best["tau_stray"]) | review_by_mark_count(pred[held_idx], p_held))
+            extra=stray_flag[held_idx] | review_by_mark_count(pred[held_idx], p_held))
         folds.append(best)
     report = screening_report(y, pred, pending, invalid_labels=d["invalid_labels"])
     report["selective_risk_cp_upper_note"] = (

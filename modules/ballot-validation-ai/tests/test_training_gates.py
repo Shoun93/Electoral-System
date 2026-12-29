@@ -16,7 +16,6 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 import baselines                                                             # noqa: E402
 import decision                                                              # noqa: E402
 import main                                                                  # noqa: E402
-import stray_cnn                                                             # noqa: E402
 import train_c45                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
 from decision import PolicyNotApprovedError                                  # noqa: E402
@@ -55,7 +54,6 @@ def forbidden(*targets):
 # Arrays are built here, before any patch: np.zeros is itself one of the forbidden targets.
 F, Y = np.zeros((10, 8)), np.arange(10) % 5
 X, C, M = np.zeros((10, 8, 8), np.float32), np.zeros((10, 5, 4, 4)), np.zeros((10, 5))
-S = np.zeros((10, 4, 4), np.float32)
 MARK_REAL = ((train_cnn, "MarkCNN"), (train_cnn.torch.optim, "Adam"), (train_cnn.torch, "manual_seed"))
 CASES = {
     "train_cnn": (lambda: train_cnn.train_cnn(X, Y, X, Y),
@@ -64,8 +62,6 @@ CASES = {
     "oof_mark_probs": (lambda: train_cnn.oof_mark_probs(C, M, groups=Y, strat=Y, k=2),
                        MARK_REAL + ((train_cnn, "_fit_mark_cnn"), (train_cnn, "predict_marks"),
                                     (train_cnn.np, "zeros"))),
-    "oof_stray": (lambda: stray_cnn.oof_stray(S, Y % 2, Y, k=2, epochs=1),
-                  ((stray_cnn, "_fit"), (stray_cnn, "predict"), (stray_cnn, "StrayNet"), (stray_cnn.np, "zeros"))),
     "train_c45": (lambda: train_c45.train_c45(F, Y, F, Y, save=False),
                   ((train_c45, "C45Classifier"), (train_c45.json, "dump"))),
     "oof_c45": (lambda: decision.oof_c45(F, Y, Y, {"min_leaf": 3, "cf": 0.25}, k=2),
@@ -133,25 +129,6 @@ class TestOofWithFakes(unittest.TestCase):
                                                  return_models=True)
         self.assertEqual(models, ["fake", "fake"])
         self.check_splits(trained, held, 2)
-
-    def test_t_oof_02_oof_stray_splits_by_group(self):
-        X = np.arange(20, dtype=np.float32)[:, None, None]
-        trained, held = [], []
-
-        def fit(crops, labels, seed, epochs):
-            trained.append(crops[:, 0, 0].astype(int).tolist())
-            return "fake"
-
-        def predict(model, crops):
-            held.append(crops[:, 0, 0].astype(int).tolist())
-            return np.zeros(len(crops))
-
-        with opened(), forbidden((stray_cnn, "StrayNet"), (stray_cnn.torch.optim, "Adam")), \
-                mock.patch.object(stray_cnn, "_fit", fit), mock.patch.object(stray_cnn, "predict", predict):
-            _, models = stray_cnn.oof_stray(X, self.Y, self.GROUPS, k=2, epochs=1)
-        self.assertEqual(models, ["fake", "fake"])
-        self.check_splits(trained, held, 2)
-
 
 class TestBooleanPolicyNumbers(unittest.TestCase):
     """WP-03: a boolean is not a policy number. All values are synthetic test values, not a policy proposal."""
@@ -287,8 +264,8 @@ class TestTrainingGate(unittest.TestCase):
         gate = "_require_oof_authorized"
         src = "modules/ballot-validation-ai/src/"
         gated = {src + p for p in ("train_cnn.py:train_cnn", "train_cnn.py:oof_mark_probs", "train_c45.py:train_c45",
-                                   "baselines.py:train_baselines", "decision.py:oof_c45", "stray_cnn.py:oof_stray")}
-        helpers = {src + "train_cnn.py:_fit_mark_cnn", src + "stray_cnn.py:_fit"}   # accepted without a gate
+                                   "baselines.py:train_baselines", "decision.py:oof_c45")}
+        helpers = {src + "train_cnn.py:_fit_mark_cnn"}   # accepted without a gate
         found, not_first, replaced = set(), [], []
         root = pathlib.Path(__file__).resolve().parents[3]
         for path in sorted(root.rglob("*.py")):

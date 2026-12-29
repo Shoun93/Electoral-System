@@ -62,7 +62,7 @@ BATCH_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 # Danh sách trường đóng của hashchain.json.
 BALLOT_BLOCK_FIELDS = frozenset({"type", "commit"})
-ANCHOR_HASH_FIELDS = frozenset(f"{n}_sha256" for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest"))
+ANCHOR_HASH_FIELDS = frozenset(f"{n}_sha256" for n in ("hybrid_c45", "mark_cnn", "stray_template", "manifest"))
 ANCHOR_BLOCK_FIELDS = ANCHOR_HASH_FIELDS | {"type", "evaluation_label"}
 BLOCK_KEYS = frozenset({"index", "timestamp", "data", "prev_hash", "nonce", "difficulty", "hash"})   # Block.to_dict
 

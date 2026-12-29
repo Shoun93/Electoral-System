@@ -15,8 +15,9 @@ from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from baselines import train_baselines
 from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
-from stray_cnn import load_inputs, oof_stray, predict_ensemble
-from evaluate import blank_report, invalid_to_valid_report, mark_box_report, summarize
+from stray_rule import RULE_VERSION, build_template, save_template, stray_flags
+from evaluate import (blank_report, invalid_to_valid_report, mark_box_report, stray_rule_report,
+                      summarize)
 from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, limits_status,
                       nested_group_oof, oof_c45, review_by_mark_count, screening_report, select_final)
 from hashchain import HashChain, sha256_file
@@ -252,6 +253,15 @@ def _run(run_id, run_dir, results_dir):
                "rule_status": {"status": RULE_STATUS, "owner": RULE_OWNER}}
     expected_rows = {"tr": len(tr), "va": len(va), "te": len(te)}
 
+    # Cờ dấu ngoài ô là luật xử lý ảnh, không học gì. Tính trước khi huấn luyện để sai font thì dừng ngay; của Test
+    # chỉ được tính sau khi đã chọn xong cấu hình.
+    with _stage("luật dấu ngoài ô"):
+        template = build_template()
+        sec._atomic_write_restricted(os.path.join(models_dir, "stray_template.npz"), save_template(template))
+        with open(abspath(CFG["data"]["boxes_json"]), encoding="utf-8") as stream:
+            layouts = json.load(stream)
+        flag_tr = stray_flags(files[tr], raw_dir, layouts, template, rows=tr)
+
     with _stage("baseline và C4.5 đối chứng"):
         baselines = train_baselines(F[tr], y[tr])
         c45_manual = train_c45(F[tr], y[tr], F[va], y[va], save=False)
@@ -280,24 +290,6 @@ def _run(run_id, run_dir, results_dir):
     p_marks_tr, p_marks_va, p_marks_te = marks["tr"], marks["va"], marks["te"]
     shutil.copyfile(mark_ckpt, os.path.join(models_dir, "mark_cnn.pt"))
 
-    # CNN phát hiện dấu ngoài ô. n_strays chỉ làm nhãn huấn luyện, không làm đặc trưng.
-    stray_folds = int(CFG["stray_cnn"]["folds"])
-    with _stage("ensemble CNN dấu ngoài ô"):
-        XS_tr = load_inputs(files[tr], raw_dir)        # một lần, cho ensemble cuối và các fold ngoài
-        def compute_stray():
-            computed.add("stray")
-            s_tr_, models = oof_stray(XS_tr, has_stray[tr].astype(int), groups[tr], seed=seed, k=stray_folds)
-            return {"tr": s_tr_[:, None], "va": predict_ensemble(models, load_inputs(files[va], raw_dir))[:, None],
-                    "te": predict_ensemble(models, load_inputs(files[te], raw_dir))[:, None]}, models
-        stray_inputs = {"source": np.asarray(source_key), "split": data["split"], "train": tr, "val": va, "test": te,
-                        "has_stray": has_stray,
-                        "train_code": np.asarray([_file_sha256(abspath(f"src/{name}.py")) for name in ("stray_cnn", "decision")])}
-        stray_cfg = {"epochs": CFG["stray_cnn"]["epochs"], "device": DEVICE}
-        stray, stray_ckpt = _cached_ensemble(cache_dir, "stray", stray_inputs, stray_cfg, seed, stray_folds,
-                                             expected_rows, compute_stray)
-    s_tr, s_te = stray["tr"][:, 0], stray["te"][:, 0]
-    shutil.copyfile(stray_ckpt, os.path.join(models_dir, "stray_cnn.pt"))
-
     H_tr = hybrid_features(F[tr], p_marks_tr)
     H_va = hybrid_features(F[va], p_marks_va)
     H_te = hybrid_features(F[te], p_marks_te)
@@ -309,18 +301,19 @@ def _run(run_id, run_dir, results_dir):
             rows = tr[train_idx]
             p_fit, mark_models = oof_mark_probs(C[rows], M[rows], groups=groups[rows], strat=y[rows], k=folds, seed=seed,
                                                 return_models=True)
-            s_fit, stray_models = oof_stray(XS_tr[train_idx], has_stray[rows].astype(int), groups[rows], seed=seed,
-                                            k=stray_folds)
-            return (p_fit, predict_marks_ensemble(mark_models, C[tr[held_idx]]),
-                    s_fit, predict_ensemble(stray_models, XS_tr[held_idx]))
+            return p_fit, predict_marks_ensemble(mark_models, C[tr[held_idx]])
 
     with _stage("chọn cấu hình"):
-        nested = nested_group_oof(F[tr], y[tr], groups[tr], has_stray[tr], stage1, seed=seed)
+        nested = nested_group_oof(F[tr], y[tr], groups[tr], flag_tr, stage1, seed=seed)
         # c45_manual trên đúng các fold ngoài đó, tham số cố định của config: mọi dòng được dự đoán một lần.
         manual_oof = oof_c45(F[tr], y[tr], groups[tr], {k: CFG["c45"][k] for k in ("min_leaf", "cf")}, seed=seed,
                              splits=nested["splits"])[0].argmax(1)
-        best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, s_tr, has_stray[tr], seed=seed)   # khóa trước Test
+        best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, flag_tr, seed=seed)             # khóa trước Test
     # Từ đây mới được đọc nhãn Test.
+    flag_te = stray_flags(files[te], raw_dir, layouts, template, rows=te)
+    # n_strays chỉ để báo cáo, không vào quyết định nào.
+    metrics["stray_rule_train"] = stray_rule_report(has_stray[tr], flag_tr)
+    metrics["stray_rule_observed_test"] = stray_rule_report(has_stray[te], flag_te)
     test_preds = {}
     for name, model in baselines.items():
         test_preds[name] = model.predict(F[te])
@@ -330,7 +323,6 @@ def _run(run_id, run_dir, results_dir):
     test_preds["ballot_cnn"], _ = predict_cnn(cnn_full, X[te])
     metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], test_preds["ballot_cnn"])
     metrics["mark_cnn_box_accuracy_observed_test"] = round(float(((p_marks_te > 0.5).astype(int) == M[te]).mean()), 4)
-    flag_tr, flag_te = s_tr >= best["tau_stray"], s_te >= best["tau_stray"]
     invalid_labels = CFG["decision"]["invalid_labels"]
 
     proba_oof, leaf_oof = oof_c45(H_tr, y[tr], groups[tr], {"min_leaf": best["min_leaf"], "cf": best["cf"]},
@@ -353,13 +345,13 @@ def _run(run_id, run_dir, results_dir):
                          extra=flag_te | review_by_mark_count(pred_h, p_marks_te))
     sel = screening_report(y[te], pred_h, pend_te, invalid_labels=invalid_labels)
     sel.update(tau_cnn=best["tau_cnn"], tau_c45=best["tau_c45"], leaf_min_n=best["leaf_min_n"],
-               tau_stray=best["tau_stray"], recall_target=best["recall_target"],
                min_leaf=best["min_leaf"], cf=best["cf"], threshold_source="OOF_TRAIN_ONLY",
                evaluation_partition="OBSERVED_TEST_DESCRIPTIVE_ONLY", acceptance_status="NOT_AN_ACCEPTANCE_RESULT")
     metrics["hybrid_selective_observed_test"] = sel
     # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
     mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
-        {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")},
+        {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "threshold_source")},
+         "stray_rule_version": RULE_VERSION,
          "limits": limits_status(best["oof"])}))       # predict.py cảnh báo khi không đạt
     metrics["nested_outer_estimate"] = {
         "description": "estimate of the selection procedure (outer folds), not of the deployed model",
@@ -369,7 +361,7 @@ def _run(run_id, run_dir, results_dir):
         for fold in nested["folds"]]
     metrics["final_selection_used_for_selection_not_an_estimate"] = {
         "use": SELECTION_ONLY, "report": best["oof"], "limits": limits_status(best["oof"]),
-        **{k: best[k] for k in ("min_leaf", "cf", "leaf_min_n", "tau_cnn", "tau_c45", "tau_stray", "recall_target")}}
+        **{k: best[k] for k in ("min_leaf", "cf", "leaf_min_n", "tau_cnn", "tau_c45")}}
     metrics["invalid_to_valid_outer_oof"] = dict(
         invalid_to_valid_report(y[tr], nested["pred"], nested["pending"], invalid_labels),
         note="Clopper–Pearson bound assumes independent rows; rows share groups and folds use different models")
@@ -388,6 +380,9 @@ def _run(run_id, run_dir, results_dir):
     missing = sum(not fold["limits"]["met"] for fold in metrics["nested_outer_folds"])
     print(f"[D-18] số fold ngoài chọn cấu hình trượt giới hạn: {missing}/{len(nested['folds'])}")
     print(f"[Observed Test — descriptive only] {sel}")
+    r = metrics["stray_rule_train"]
+    print(f"[dấu ngoài ô] Train: recall={r['recall']} ({r['n_flagged_with_stray']}/{r['n_with_stray']}), "
+          f"báo nhầm={r['false_alarm']} ({r['n_flagged_without_stray']}/{r['n_without_stray']})")
 
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
     # A02: không cột tên file; mỗi file theo bản ghi có một thứ tự ngẫu nhiên riêng.
@@ -414,7 +409,7 @@ def _run(run_id, run_dir, results_dir):
     chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
                       **{f"{n}_sha256": sha256_file(os.path.join(models_dir, f))
                          for n, f in (("hybrid_c45", "hybrid_c45.json"), ("mark_cnn", "mark_cnn.pt"),
-                                      ("stray_cnn", "stray_cnn.pt"))},
+                                      ("stray_template", "stray_template.npz"))},
                       "manifest_sha256": sha256_file(labels_path)})
     image_sha = [sha256_file(image_path(raw_dir, str(files[i]))) for i in te]
     pred_label = ["PENDING_REVIEW" if pend_te[k] else labels[pred_h[k]] for k in range(len(te))]
@@ -451,7 +446,7 @@ def _run(run_id, run_dir, results_dir):
 
     names = ["predictions.csv", "oof_predictions.csv", "detections.jsonl", "fabric_batch.json", "hashchain.json",
              "metrics.json", "thresholds.json",
-             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "models/cnn_best.pt",
+             "models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_template.npz", "models/cnn_best.pt",
              "ablation_outer_oof.npz", "ablation_observed_test.npz", "cnn_history.json"]
     paths = {name: os.path.join(run_dir, name) for name in names}
     paths = {name: path for name, path in paths.items() if os.path.exists(path)}
@@ -465,8 +460,7 @@ def _run(run_id, run_dir, results_dir):
         "compute": {"device": DEVICE, "deterministic": torch.are_deterministic_algorithms_enabled(),
                     "cuda_version": torch.version.cuda, "num_threads": torch.get_num_threads(),
                     # "deterministic" chỉ nói về run này, không nói về run đã tạo ra cache.
-                    "mark_ensemble_from_cache": "mark" not in computed,
-                    "stray_ensemble_from_cache": "stray" not in computed},
+                    "mark_ensemble_from_cache": "mark" not in computed},
         "registry_anchor": mf.registry_anchor(results_dir),
         "data_origin": CFG["data"]["origin"], "evaluation_label": privacy.EVALUATION_LABEL,
         "opening_store_sha256": store_sha256,

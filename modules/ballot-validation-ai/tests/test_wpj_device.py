@@ -1,4 +1,4 @@
-"""WP-J: StrayNet chạy trên cùng DEVICE với các mạng khác. Không phép thử nào huấn luyện: Adam là hàm giả và không
+"""WP-J: mạng chạy trên DEVICE của train_cnn (thử qua MarkCNN). Không phép thử nào huấn luyện: Adam là hàm giả và không
 có bước cập nhật trọng số. Ba phép thử CUDA nằm ở cuda_gate.py.
 """
 import inspect
@@ -14,9 +14,12 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 import numpy as np                                                            # noqa: E402
 import torch                                                                  # noqa: E402
 
+import cache                                                                 # noqa: E402
+import decision                                                              # noqa: E402
 import main                                                                  # noqa: E402
 import predict                                                               # noqa: E402
-import stray_cnn                                                             # noqa: E402
+import preprocess                                                            # noqa: E402
+import stray_rule                                                            # noqa: E402
 import train_cnn                                                             # noqa: E402
 from test_wiring import PipelineCase                                         # noqa: E402
 
@@ -42,14 +45,14 @@ class FakeAdam:
 
 
 def recorded_fit(device):
-    """Chạy vòng _fit (2 epoch) với DEVICE giả định; trả về mọi thứ đã đi qua mạng, hàm loss và randperm."""
+    """Chạy vòng _fit_mark_cnn (2 epoch) với DEVICE giả định; trả về mọi thứ đã đi qua mạng, hàm loss và randperm."""
     seen = {"start": None, "inputs": [], "loss": [], "perms": [], "moved": []}
-    real_net, real_loss, real_randperm, real_to = stray_cnn.StrayNet, torch.nn.BCEWithLogitsLoss, torch.randperm, \
+    real_net, real_loss, real_randperm, real_to = train_cnn.MarkCNN, torch.nn.BCEWithLogitsLoss, torch.randperm, \
         torch.Tensor.to
 
     class Net(real_net):
-        def __init__(self):
-            super().__init__()
+        def __init__(self, size=48):
+            super().__init__(size)
             seen["start"] = {k: v.clone() for k, v in self.state_dict().items()}
 
         def forward(self, x):
@@ -58,7 +61,7 @@ def recorded_fit(device):
 
     class Loss(real_loss):
         def forward(self, out, target):
-            seen["loss"].append((self.pos_weight.device.type, out.device.type, target.device.type))
+            seen["loss"].append((out.device.type, target.device.type))
             return super().forward(out, target)
 
     def randperm(*args, **kwargs):
@@ -71,47 +74,48 @@ def recorded_fit(device):
         return real_to(tensor, *args, **kwargs)
 
     y = np.arange(N) % 3 == 0
-    with mock.patch.object(stray_cnn, "DEVICE", device, create=True), mock.patch.object(stray_cnn, "StrayNet", Net), \
-            mock.patch.object(stray_cnn.torch.optim, "Adam", FakeAdam), \
-            mock.patch.object(stray_cnn.nn, "BCEWithLogitsLoss", Loss), \
+    with mock.patch.object(train_cnn, "DEVICE", device), mock.patch.object(train_cnn, "MarkCNN", Net), \
+            mock.patch.object(train_cnn.torch.optim, "Adam", FakeAdam), \
+            mock.patch.object(train_cnn.nn, "BCEWithLogitsLoss", Loss), \
+            mock.patch.object(train_cnn, "augment", lambda x, **k: x), \
             mock.patch.object(torch, "randperm", randperm), mock.patch.object(torch.Tensor, "to", to):
-        stray_cnn._fit(pictures(), y.astype(int), SEED, epochs=2, bs=BS)
+        train_cnn._fit_mark_cnn(pictures(), y.astype(int), {"epochs": 2, "lr": 1e-3, "batch_size": BS}, SEED)
     return seen
 
 
 class PlacementTests(unittest.TestCase):
-    def test_device_is_the_one_of_the_other_networks(self):
-        self.assertIs(stray_cnn.DEVICE, train_cnn.DEVICE)
-        self.assertNotIn("is_available", inspect.getsource(stray_cnn))        # không dò GPU lần thứ hai
+    def test_the_device_is_probed_in_one_place(self):
+        for module in (decision, preprocess, stray_rule, cache):
+            self.assertNotIn("is_available", inspect.getsource(module), module.__name__)
 
     def test_tf32_is_off(self):
         # PyTorch bật TF32 cho tích chập theo mặc định; cờ đọc và đặt được cả trên bản CPU.
         self.assertFalse(torch.backends.cudnn.allow_tf32)
         self.assertFalse(torch.backends.cuda.matmul.allow_tf32)
 
-    def test_fit_puts_model_weight_pictures_and_labels_on_the_device(self):
+    def test_fit_puts_model_pictures_and_labels_on_the_device(self):
         # "meta" là thiết bị không có dữ liệu: thiếu một lệnh chuyển thì thiết bị ghi lại vẫn là "cpu" hoặc torch báo lỗi.
         seen = recorded_fit("meta")
         self.assertEqual(FakeAdam.devices, {"meta"})
         self.assertEqual(seen["inputs"], [("meta", n) for n in (4, 4, 2)] * 2)
-        self.assertEqual(seen["loss"], [("meta",) * 3] * 6)
+        self.assertEqual(seen["loss"], [("meta",) * 2] * 6)
         self.assertEqual(seen["moved"], [4, 4, 2] * 2)                     # chỉ từng batch, không phải cả tập
 
-    def test_start_weights_and_batch_order_do_not_depend_on_the_device(self):
+    def test_start_weights_and_first_batch_order_do_not_depend_on_the_device(self):
+        # Chỉ epoch đầu: dropout của MarkCNN lấy số ngẫu nhiên từ bộ sinh của thiết bị, nên trên CPU nó đổi thứ tự sau.
         torch.manual_seed(SEED)
-        start = stray_cnn.StrayNet().state_dict()
-        perms = [torch.randperm(N), torch.randperm(N)]
+        start = train_cnn.MarkCNN(8).state_dict()
+        first = torch.randperm(N)
         for device in ("cpu", "meta"):
             with self.subTest(device=device):
                 seen = recorded_fit(device)
                 self.assertTrue(all(torch.equal(seen["start"][k], v) for k, v in start.items()))
-                self.assertEqual([p.tolist() for p in seen["perms"]], [p.tolist() for p in perms])
+                self.assertEqual(seen["perms"][0].tolist(), first.tolist())
 
-    def test_predict_follows_the_device_of_its_model(self):
+    def test_predict_marks_moves_to_the_device_and_returns_to_the_cpu(self):
         class Fake(torch.nn.Module):
             def __init__(self):
                 super().__init__()
-                self.weight = torch.nn.Parameter(torch.empty(1, device="meta"))
                 self.seen = []
 
             def forward(self, x):
@@ -125,12 +129,21 @@ class PlacementTests(unittest.TestCase):
             returned.append(len(tensor))
             return real_cpu(tensor)
 
-        with mock.patch.object(stray_cnn, "DEVICE", "cpu", create=True), \
-                mock.patch.object(torch.Tensor, "cpu", cpu):           # mô hình quyết định, không phải DEVICE
-            out = stray_cnn.predict(model, pictures(), bs=BS)
+        crops = np.zeros((2, 5, 8, 8), np.float32)
+        real_to, moved = torch.Tensor.to, []
+
+        def to(tensor, *args, **kwargs):
+            if args[:1] == ("meta",):                                  # ghi lại, không chuyển: meta không có dữ liệu
+                moved.append(len(tensor))
+                return tensor
+            return real_to(tensor, *args, **kwargs)
+
+        with mock.patch.object(train_cnn, "DEVICE", "meta"), mock.patch.object(torch.Tensor, "to", to), \
+                mock.patch.object(torch.Tensor, "cpu", cpu):
+            out = train_cnn.predict_marks(model, crops, batch_size=BS)
+        self.assertEqual(moved, [4, 4, 2])
         self.assertEqual(returned, [4, 4, 2])                          # kết quả GPU phải về CPU trước .numpy()
-        self.assertEqual(model.seen, [("meta", 4), ("meta", 4), ("meta", 2)])
-        self.assertEqual((out.dtype, out.tolist()), (np.float32, [0.5] * N))
+        self.assertEqual((out.shape, out.tolist()), ((2, 5), [[0.5] * 5] * 2))
 
 
 class CacheDeviceTests(PipelineCase):
@@ -142,7 +155,7 @@ class CacheDeviceTests(PipelineCase):
                 with mock.patch.object(main, "DEVICE", device):
                     main.main()
                 computed.append(self.calls[before:])
-        both = ["mark", "stray"]
+        both = ["mark"]
         self.assertEqual(computed, [both, [], both, [], both])
 
 
@@ -151,12 +164,12 @@ class CheckpointTests(unittest.TestCase):
         # Giả lập: ghi nhãn thiết bị "cuda:0" vào file như khi state_dict nằm trên GPU.
         buffer = io.BytesIO()
         with mock.patch.object(torch.serialization, "location_tag", lambda storage: "cuda:0"):
-            torch.save([stray_cnn.StrayNet().state_dict()], buffer)
+            torch.save([train_cnn.MarkCNN().state_dict()], buffer)
         if not torch.cuda.is_available():                              # nhãn giả có tác dụng thật
             with self.assertRaises(RuntimeError):
                 torch.load(io.BytesIO(buffer.getvalue()), weights_only=True)
-        with mock.patch.object(predict, "DEVICE", "cuda"):
-            models = predict._load_ensemble(predict.StrayNet, buffer.getvalue(), "stray_cnn.pt")
+        with mock.patch.object(predict, "DEVICE", "cpu"):              # máy nạp không có GPU
+            models = predict._load_ensemble(predict.MarkCNN, buffer.getvalue(), "mark_cnn.pt")
         self.assertEqual({p.device.type for p in models[0].parameters()}, {"cpu"})
 
 
