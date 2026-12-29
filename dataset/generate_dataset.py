@@ -18,7 +18,8 @@ Cách chạy (từ thư mục gốc repo):
 
 <out>/data đã có thư mục con chứa nội dung thì bị từ chối trước khi ghi (không ghi đè).
 Muốn ảnh giống từng điểm ảnh phải cùng font, seed, Pillow và numpy (ghi trong metadata/rules.json).
-Phiên bản 3.0: dữ liệu và kết quả đo của phiên bản 2.0 KHÔNG so sánh được với bản này.
+Phiên bản 4.0: dữ liệu và kết quả đo của phiên bản 3.0 KHÔNG so sánh được với bản này
+(nét gạch có nhiều kiểu, thêm hai hình dấu "hand_x" và "long_tick").
 
 Đầu ra (dưới <out>/data/):
   raw/ballot_vXXXXX.png          ảnh phiếu (grayscale 1200×850)
@@ -83,12 +84,18 @@ STRAY_MIN_W = 120.0      # dấu ngoài ô có mực ≥ ngưỡng này → dấ
 SPECK_MAX_W = 30.0       # chấm nhỏ dưới ngưỡng này → bỏ qua
 STRIKE_INK = 0.18        # ô bị gạch nếu mực gạch phủ ≥18% diện tích ô
 STRIKE_COUNT = 4         # ≥4 ô bị gạch → erased
-ORDER_VERSION = "3.0"
+ORDER_VERSION = "4.0"
 STRAY_OTHER_MAX = 0.20   # quy tắc vẽ (không phải ngưỡng oracle): dấu sai ở mức boundary không để quá 20% mực sang ô khác
 
 DIFFS = ["easy", "medium", "hard", "boundary"]
 DIFF_RATIO = [0.20, 0.30, 0.30, 0.20]
-SHAPES = ["tick", "check", "x", "slash", "hand", "double"]
+SHAPES = ["tick", "check", "x", "slash", "hand", "double", "hand_x", "long_tick"]
+# Kiểu gạch -> khoảng độ vượt mép ô (px) của đầu nét. Ô 36 px, cách nhau 7 px nên không quá 6.
+STRIKE_EXT = {"x": (0, 6), "diagonal": (0, 6), "line": (-4, 6), "lines": (-4, 6), "scribble": (-6, 2)}
+STRIKE_STYLES = tuple(STRIKE_EXT)
+# Hai kiểu một nét dùng cửa sổ mực thấp hơn, để nét không dày thành băng đen. STRIKE_INK vẫn quyết định nhãn.
+# Hạn chế: STRIKE_INK và cửa sổ từ 0,20 làm nét đơn dày từ khoảng 7 px (phiếu bầu 3-6 px), nên độ dày vẫn gợi ý nét gạch.
+THIN_STYLES, THIN_FILL = ("line", "diagonal"), (.20, .30)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "ballot-validation-ai"))
@@ -390,6 +397,11 @@ def _shape_polys(shape, b, s, dx, dy, rng, hand=0.0):
     if shape == "double":
         p = _tick_pts(b, s, dx, dy)
         return [p, [(x + 2.0, y + 1.0) for x, y in p]]
+    if shape == "hand_x":        # chữ X run tay: rung từng đầu nét
+        return [[(x + rng.uniform(-hand, hand), y + rng.uniform(-hand, hand)) for x, y in pl]
+                for pl in _shape_polys("x", b, s, dx, dy, rng)]
+    if shape == "long_tick":     # dấu tích đuôi dài lên góc trên phải, vẫn trong ô
+        return [[(cx + (u - .5) * bw + dx, cy + (v - .5) * bh + dy) for u, v in ((.12, .6), (.36, .86), (.97, .03))]]
     raise ValueError(shape)
 
 
@@ -399,10 +411,35 @@ def _line_spec(polys, width, alpha, hint, box=None, shape=None, s=1.0, dx=0.0, d
             "s": float(s), "dx": float(dx), "dy": float(dy)}
 
 
-def _strike_spec(b, idx, width, alpha=1.0, ext=4):
+def _strike_polys(style, b, rng):
+    """Hình học một nét gạch. Quy ước vẽ (không phải quy định pháp lý): "x" và "diagonal" luôn chạm tới mép ô,
+    còn dấu bầu "x"/"slash" nằm trong ô. Chữ X nhỏ gọn trong ô là phiếu bầu nên không bao giờ vẽ làm nét gạch."""
     x1, y1, x2, y2 = b
-    polys = [[(x1 - ext, y1 - ext), (x2 + ext, y2 + ext)], [(x1 - ext, y2 + ext), (x2 + ext, y1 - ext)]]
-    return _line_spec(polys, width, alpha, "erase", idx, "x")
+    lo, hi = STRIKE_EXT[style]
+    ext = rng.uniform(lo, hi)
+
+    def end():      # độ vượt của một đầu nét: rung quanh ext, không ra khỏi khoảng
+        return min(hi, max(lo, ext + rng.uniform(-1.5, 1.5)))
+
+    if style in ("x", "diagonal"):
+        down = [(x1 - end(), y1 - end()), (x2 + end(), y2 + end())]
+        up = [(x1 - end(), y2 + end()), (x2 + end(), y1 - end())]
+        if style == "x":
+            return [down, up]
+        return [down if rng.random() < 0.5 else up]
+    if style in ("line", "lines"):
+        cy = (y1 + y2) / 2
+        rows = (0,) if style == "line" else ((-7, 7), (-10, 0, 10))[int(rng.integers(2))]
+        return [[(x1 - end(), cy + r + rng.uniform(-3, 3)), (x2 + end(), cy + r + rng.uniform(-3, 3))] for r in rows]
+    n, up = int(rng.integers(5, 9)), int(rng.integers(2))   # scribble: một đường dích dắc
+    xs = np.linspace(x1 - end(), x2 + end(), n)
+    xs[1:-1] += rng.uniform(-2, 2, n - 2)
+    return [[(x, y1 - end() if (k + up) % 2 else y2 + end()) for k, x in enumerate(xs)]]
+
+
+def _pick_style(rng):
+    """Một phiếu một kiểu gạch (một người viết), chọn đều."""
+    return STRIKE_STYLES[int(rng.integers(len(STRIKE_STYLES)))]
 
 
 def _text_spec(text, pos, size, angle, alpha, bold):
@@ -427,6 +464,21 @@ def _search_width(make, b, lo, hi):
             f = _ink_in(m["mask"], b) / _area(b)
             if lo <= f <= hi:
                 return m
+            if f < lo:      # alpha thấp hơn chỉ ít mực hơn
+                break
+    raise Ambiguous("không đạt tỉ lệ gạch")
+
+
+def _strike(b, idx, style, rng, lo, hi):
+    """Gạch ô b, mực trong ô thuộc [lo, hi]. Không đạt thì vẽ lại CÙNG kiểu, để kiểu khó không hiếm đi."""
+    if style in THIN_STYLES and lo > THIN_FILL[0]:
+        lo, hi = THIN_FILL
+    for _ in range(20):
+        polys = _strike_polys(style, b, rng)   # rút ngẫu nhiên ngoài vòng dò độ rộng
+        try:
+            return _search_width(lambda w, a: _line_spec(polys, w, a, "erase", idx, style), b, lo, hi)
+        except Ambiguous:
+            pass
     raise Ambiguous("không đạt tỉ lệ gạch")
 
 
@@ -529,7 +581,7 @@ def _correct(ms, idxs, boxes, rng):
     if not idxs or rng.random() >= 0.4:
         return False
     j = idxs[-1]
-    ms.append(_search_width(lambda w, a: _strike_spec(boxes[j], j, w, alpha=a), boxes[j], .35, .6))
+    ms.append(_strike(boxes[j], j, _pick_style(rng), rng, .35, .6))
     return True
 
 
@@ -640,12 +692,12 @@ def _b_multi(diff, anchor, boxes, rng):
 
 
 def _b_erased(diff, anchor, boxes, rng):
-    ms = []
+    ms, style = [], _pick_style(rng)
     if diff == "easy":
         for i in range(NC):
             if rng.random() < 0.5:
                 ms.append(_vote(diff, boxes[i], i, rng))
-            ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .35, .6))
+            ms.append(_strike(boxes[i], i, style, rng, .35, .6))
         ms.append(_render(_line_spec([[(boxes[0][0] - 20, boxes[0][1] - 10), (boxes[-1][2] + 20, boxes[-1][3] + 10)]],
                                      4, 0.9, "erase")))
         return ms, "erased_easy_full_cross"
@@ -653,23 +705,22 @@ def _b_erased(diff, anchor, boxes, rng):
         for i in range(NC):
             if rng.random() < 0.6:
                 ms.append(_vote(diff, boxes[i], i, rng))
-            ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .25, .4))
+            ms.append(_strike(boxes[i], i, style, rng, .25, .4))
         return ms, "erased_medium_residual"
     if diff == "hard":
         for i in range(NC):
             if rng.random() < 0.6:
                 ms.append(_vote(diff, boxes[i], i, rng))
-            ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .3, .6))
+            ms.append(_strike(boxes[i], i, style, rng, .3, .6))
             if i in (1, 3):
-                ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a, ext=6),
-                                        boxes[i], .3, .6))
+                ms.append(_strike(boxes[i], i, style, rng, .3, .6))
         return ms, "erased_hard_uneven"
     if diff == "boundary":
         free = int(rng.integers(NC)) if rng.random() < 0.5 else None      # ô không bị gạch (nếu có)
         # Ô này để trống: có dấu tích thì phiếu đọc như "gạch sửa, còn chọn một", là câu hỏi pháp lý, không phải của bộ sinh.
         for i in range(NC):
             if i != free:
-                ms.append(_search_width(lambda w, a, i=i: _strike_spec(boxes[i], i, w, alpha=a), boxes[i], .2, .25))
+                ms.append(_strike(boxes[i], i, style, rng, .2, .25))
         old = anchor if anchor != free else _neighbor(anchor)
         ms.append(_vote(diff, boxes[old], old, rng))
         return ms, "erased_boundary_light"

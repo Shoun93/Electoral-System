@@ -81,7 +81,9 @@ def _quiet(func, *args, **kwargs):
 class TestSameStrokes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = {(label, d): _samples(label, d)[1] for d in gd.DIFFS for label in ("valid", "wrong_mark")}
+        # hard: "slash" chỉ khoảng 1% số nét, nên 100 phiếu thì hai vai có đủ cùng bộ hình hay không là may rủi.
+        cls.data = {(label, d): _samples(label, d, 600 if d == "hard" else N)[1]
+                    for d in gd.DIFFS for label in ("valid", "wrong_mark")}
 
     def test_width_alpha_and_shape_do_not_tell_stray_from_vote(self):
         for diff in gd.DIFFS:
@@ -202,6 +204,96 @@ class TestShiftsAndErasure(unittest.TestCase):
         self.assertIn('hint="erase"', gd.oracle.__doc__)
 
 
+def _strikes(marks):
+    """Spec của các nét gạch theo ô (không tính đường kẻ cả phiếu ở erased_easy)."""
+    return [m["spec"] for m in marks if m["spec"]["hint"] == "erase" and m["spec"]["box"] is not None]
+
+
+def _outside_ink(spec, box):
+    """Mực nằm ngoài ô, tính cả đường viền là trong ô (PIL vẽ viền tới x2, y2)."""
+    mark = gd._render(spec)
+    return mark["weight"] - gd._ink_in(mark["mask"], (box[0], box[1], box[2] + 1, box[3] + 1))
+
+
+class TestStrikeStyles(unittest.TestCase):
+    WINDOWS = {"easy": (.35, .6), "medium": (.25, .4), "hard": (.3, .6), "boundary": (.2, .25)}
+
+    @classmethod
+    def setUpClass(cls):
+        runs = {d: _samples("erased", d, 80) for d in gd.DIFFS}
+        cls.boxes = runs["easy"][0]
+        cls.erased = {d: run[1] for d, run in runs.items()}
+
+    def test_every_style_appears_at_every_level_with_a_fair_share(self):
+        pooled = collections.Counter()
+        for diff, samples in self.erased.items():
+            counts = collections.Counter(_strikes(marks)[0]["shape"] for marks, _, _ in samples)
+            pooled += counts
+            with self.subTest(diff):
+                self.assertEqual(set(counts), set(gd.STRIKE_STYLES))
+                self.assertTrue(all(0.07 <= c / len(samples) <= 0.35 for c in counts.values()), counts)
+        for style, count in pooled.items():   # 320 phiếu: lệch quá 1/5 ± 0.07 là kiểu bị loại âm thầm
+            self.assertTrue(0.13 <= count / sum(pooled.values()) <= 0.27, (style, pooled))
+
+    def test_one_sheet_has_one_style(self):
+        for diff, samples in self.erased.items():
+            with self.subTest(diff):
+                self.assertEqual({len({s["shape"] for s in _strikes(marks)}) for marks, _, _ in samples}, {1})
+
+    def test_style_does_not_tell_the_label(self):
+        groups = [[s["shape"] for marks, _, res in _samples(label, "hard", 300)[1] if res["struck"]
+                   for s in _strikes(marks)] for label in ("valid", "wrong_mark")]
+        groups.append([_strikes(marks)[0]["shape"] for d in gd.DIFFS for marks, _, _ in self.erased[d]])
+        for group in groups:
+            self.assertGreater(len(group), 90)
+            self.assertEqual(set(group), set(gd.STRIKE_STYLES))
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            self.assertLessEqual(_one_split(groups[i], groups[j]), 0.60, (i, j))
+
+    def test_counting_boxes_crossed_at_the_edge_no_longer_finds_every_erased_sheet(self):
+        crossed = [len({s["box"] for s in _strikes(marks) if _outside_ink(s, self.boxes[s["box"]]) > 2})
+                   for samples in self.erased.values() for marks, _, _ in samples]
+        self.assertGreater(np.mean([c < 4 for c in crossed]), 0.20)
+        self.assertGreater(np.mean([c >= 4 for c in crossed]), 0.20)
+
+    def test_crosses_reach_the_box_edge_and_small_vote_shapes_stay_inside(self):
+        crosses = [s for samples in self.erased.values() for marks, _, _ in samples for s in _strikes(marks)
+                   if s["shape"] in ("x", "diagonal")]
+        self.assertGreater(len(crosses), 100)
+        for spec in crosses:
+            x1, y1, x2, y2 = self.boxes[spec["box"]]
+            for x, y in (p for pl in spec["polylines"] for p in (pl[0], pl[-1])):
+                self.assertTrue((x <= x1 or x >= x2) and (y <= y1 or y >= y2), (spec, x, y))
+                self.assertTrue(x1 - 6 <= x <= x2 + 6 and y1 - 6 <= y <= y2 + 6, (spec, x, y))
+        for label in ("valid", "wrong_mark"):
+            boxes, samples = _samples(label, "medium", 60)
+            seen = set()
+            for role in ("vote", "stray"):
+                for spec in _strokes(samples, role):
+                    seen.add((role, spec["shape"]))
+                    if role == "vote" and spec["shape"] in ("x", "hand_x", "slash"):
+                        x1, y1, x2, y2 = boxes[spec["box"]]
+                        for x, y in (p for pl in spec["polylines"] for p in pl):
+                            self.assertTrue(x1 < x - spec["dx"] < x2 and y1 < y - spec["dy"] < y2, spec)
+            role = "vote" if label == "valid" else "stray"
+            self.assertLessEqual({(role, "hand_x"), (role, "long_tick")}, seen)
+
+    def test_single_strikes_fill_the_level_window(self):
+        widest = {"line": 11, "diagonal": 8}     # một nét: cửa sổ thấp hơn, bề rộng còn giống nét bút
+        corrected = _samples("valid", "hard", 40)[1]
+        for diff, window, samples in [(d, self.WINDOWS[d], self.erased[d]) for d in gd.DIFFS] \
+                + [("corrected", (.35, .6), corrected)]:
+            for marks, _, res in samples:
+                for spec in _strikes(marks):
+                    box = self.boxes[spec["box"]]
+                    fill = gd._ink_in(gd._render(spec)["mask"], box) / gd._area(box)
+                    low, high = (.20, .30) if spec["shape"] in widest and window[0] > .20 else window
+                    self.assertTrue(low <= fill <= high, (diff, spec, fill))
+                    self.assertLessEqual(spec["width"], widest.get(spec["shape"], 14), (diff, spec))
+                for i in res["struck"]:
+                    self.assertGreaterEqual(res["struck_ink"][i], gd.STRIKE_INK)
+
+
 class TestRunContract(unittest.TestCase):
     def test_template_is_byte_identical(self):
         source = inspect.getsource(gd.draw_ballot_template).encode("utf-8")
@@ -216,7 +308,7 @@ class TestRunContract(unittest.TestCase):
             self.assertEqual(files, _files(second))
             with open(os.path.join(first, "data", "metadata", "rules.json"), encoding="utf-8") as stream:
                 rules = json.load(stream)
-            self.assertEqual(rules["version"], "3.0")
+            self.assertEqual(rules["version"], "4.0")
             self.assertEqual((rules["pillow"], rules["numpy"]), (PIL.__version__, np.__version__))
             for weight, bold in (("regular", False), ("bold", True)):
                 with open(gd.get_font(20, bold).path, "rb") as stream:

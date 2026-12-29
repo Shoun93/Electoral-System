@@ -31,7 +31,7 @@ Electoral-System/
 ├── .dockerignore
 ├── KND – Hệ thống Bầu cử Điện tử.html  # bản thiết kế giao diện cũ ngoài phạm vi (xem docs/release/RELEASE_NOTES.md)
 ├── dataset/
-│   ├── generate_dataset.py             # sinh phiếu giả lập v3.0 (bộ dữ liệu của pipeline)
+│   ├── generate_dataset.py             # sinh phiếu giả lập v4.0 (bộ dữ liệu của pipeline)
 │   └── generate_valid.py               # thêm phiếu nhãn valid: seed 1042, thư mục đích phải rỗng, ghi image_sha256
 ├── docs/
 │   ├── audit/                          # kiểm toán, chẩn đoán BallotCNN, chuỗi cung ứng còn mở
@@ -375,7 +375,7 @@ python main.py                              # huấn luyện thật, cần văn 
 | `wrong_mark` | dấu đặt ngoài ô, hoặc ghi thêm tên ngoài danh sách |
 | `multi_mark` | chọn 4–5 đại biểu |
 
-Bộ sinh ở phiên bản 3.0: phiếu bầu và dấu ngoài ô dùng chung độ rộng, độ đậm và hình nét. Dữ liệu và số đo của phiên bản 2.0 không so sánh được với phiên bản này.
+Bộ sinh ở phiên bản 4.0: phiếu bầu và dấu ngoài ô dùng chung độ rộng, độ đậm và hình nét; nét gạch có nhiều kiểu, mỗi phiếu một kiểu. Dữ liệu và số đo của phiên bản 2.0 và 3.0 (gồm các lượt ghi ở dưới) không so sánh được với phiên bản này.
 
 Đây là nhãn kỹ thuật của bộ sinh. Số 1 và 3 chưa được phê duyệt làm quy tắc bầu cử (A-008) `[Legal confirmation needed]`.
 
