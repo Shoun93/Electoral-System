@@ -17,15 +17,14 @@ from test_training_gates import FLAGS, closed, forbidden, opened                
 N = 120
 Y = np.arange(N) // 2 % 5
 GROUPS = np.array([f"g{i // 2}" for i in range(N)])
-HAS_STRAY = Y == 3
 RNG = np.random.default_rng(0)
 NOISY = np.where(RNG.random(N) < 0.2, (Y + 1) % 5, Y)          # what the fake classifier "sees"
 # column 0 carries the row number, so every fake can record which rows it received
 F = np.column_stack([np.arange(N), NOISY, RNG.random(N), np.zeros((N, 5))]).astype(float)
 P = np.clip(RNG.random((N, 5)), 0, 1)
-STRAY = np.clip(HAS_STRAY * 0.5 + RNG.random(N) * 0.5, 0, 1)
+FLAG = RNG.random(N) < 0.2                                    # the stray rule's flag per row
 GRID = {"grid_min_leaf": [3, 5], "grid_cf": [0.25], "grid_leaf_min_n": [0, 5]}
-KW = dict(k_outer=3, k_inner=2, grid=GRID, recall_targets=[0.8, 0.99], seed=7)
+KW = dict(k_outer=3, k_inner=2, grid=GRID, seed=7)
 
 
 class FakeC45:
@@ -50,15 +49,15 @@ class FakeC45:
 def stage1_fake(calls):
     def stage1(train_idx, held_idx):
         calls.append((train_idx.copy(), held_idx.copy()))
-        return P[train_idx], P[held_idx], STRAY[train_idx], STRAY[held_idx]
+        return P[train_idx], P[held_idx]
     return stage1
 
 
-def run(y=Y, has_stray=HAS_STRAY, stage1=None, groups=GROUPS, config=None, **override):
+def run(y=Y, flag=FLAG, stage1=None, groups=GROUPS, config=None, **override):
     FakeC45.fits = []
     calls = []
     with opened(tau_step=0.25, **(config or {})), mock.patch.object(decision, "C45Classifier", FakeC45):
-        out = decision.nested_group_oof(F, y, groups, has_stray, stage1 or stage1_fake(calls), **dict(KW, **override))
+        out = decision.nested_group_oof(F, y, groups, flag, stage1 or stage1_fake(calls), **dict(KW, **override))
     return out, calls, list(FakeC45.fits)
 
 
@@ -103,15 +102,17 @@ class TestIsolation(unittest.TestCase):
         outer = decision._validate_group_folds(Y, GROUPS, 3, seed=7)
         real = decision._validate_group_folds
         for number, (_, held) in enumerate(outer):
-            y, stray = Y.copy(), HAS_STRAY.copy()
-            y[held], stray[held] = (y[held] + 1) % 5, ~stray[held]
+            y, flag = Y.copy(), FLAG.copy()
+            y[held], flag[held] = (y[held] + 1) % 5, ~flag[held]      # the flag routes its row, it chooses nothing
             # the outer split is stratified by y, so it is held fixed: only selection and fit are under test
             fixed = lambda yy, g, k, seed=42: outer if len(yy) == N else real(yy, g, k, seed=seed)
             with self.subTest(fold=number), mock.patch.object(decision, "_validate_group_folds", fixed):
-                out, _, _ = run(y=y, has_stray=stray)
+                out, _, _ = run(y=y, flag=flag)
                 self.assertEqual(out["folds"][number], base["folds"][number])
                 np.testing.assert_array_equal(out["pred"][held], base["pred"][held])
-                np.testing.assert_array_equal(out["pending"][held], base["pending"][held])
+                np.testing.assert_array_equal(out["pending"][held][flag[held]], True)
+                both = ~flag[held] & ~FLAG[held]
+                np.testing.assert_array_equal(out["pending"][held][both], base["pending"][held][both])
 
     def test_result_routing_report_and_determinism(self):
         out, calls, _ = run()
@@ -122,17 +123,32 @@ class TestIsolation(unittest.TestCase):
         self.assertEqual(out["report"]["n"], N)
         np.testing.assert_array_equal(out["pred"], NOISY)
         for chosen, (tr, held) in zip(out["folds"], calls):
-            self.assertIn(chosen["recall_target"], KW["recall_targets"])
-            self.assertEqual(chosen["tau_stray"], float(np.quantile(
-                STRAY[tr][HAS_STRAY[tr]], 1 - chosen["recall_target"], method="lower")))
+            self.assertFalse({"recall_target", "tau_stray"} & set(chosen))
             fake = FakeC45(6, chosen["min_leaf"], 0.25)
             cc, cd = decision.confidences(P[held], fake.predict_proba(F[held]))
             expected = decision.is_pending(
                 cc, cd, chosen["tau_cnn"], chosen["tau_c45"], leaf_n=fake.leaf_size(F[held]),
                 leaf_min_n=chosen["leaf_min_n"],
-                extra=(STRAY[held] >= chosen["tau_stray"]) | decision.review_by_mark_count(NOISY[held], P[held]))
+                extra=FLAG[held] | decision.review_by_mark_count(NOISY[held], P[held]))
             np.testing.assert_array_equal(out["pending"][held], expected)
 
+
+    def test_the_flag_of_a_held_row_sends_it_to_review(self):
+        none, _, _ = run(flag=np.zeros(N, int))
+        every, _, _ = run(flag=np.ones(N))                       # 0/1 as int or float is a flag too
+        self.assertTrue(every["pending"].all())
+        self.assertFalse(none["pending"].all())
+        out, calls, _ = run()
+        for _, held in calls:
+            self.assertTrue(out["pending"][held][FLAG[held]].all())
+
+    def test_the_inner_search_of_a_fold_gets_the_flags_of_its_training_rows(self):
+        with mock.patch.object(decision, "_search_grid", wraps=decision._search_grid) as search:
+            _, calls, _ = run()
+        self.assertEqual(len(search.call_args_list), len(calls))
+        for call, (train, _) in zip(search.call_args_list, calls):
+            self.assertTrue(FLAG[train].any())
+            np.testing.assert_array_equal(call.args[5], FLAG[train])
 
     def test_the_seed_reaches_every_fold_maker(self):
         seeds = []
@@ -166,7 +182,7 @@ class TestRefusals(unittest.TestCase):
             with self.subTest(flag), forbidden((decision, "_validate_group_folds"), (decision, "_as_1d")):
                 self.refused(PolicyNotApprovedError, config={flag: False})
         with closed(), forbidden((decision, "_as_1d")), self.assertRaises(PolicyNotApprovedError):
-            decision.nested_group_oof(F, Y, GROUPS, HAS_STRAY, None)          # all flags closed
+            decision.nested_group_oof(F, Y, GROUPS, FLAG, None)          # all flags closed
 
     def test_missing_policy_values_refused(self):
         for key in ("invalid_labels", "nfr10_target", "coverage_min", "selective_risk_max"):
@@ -180,16 +196,17 @@ class TestRefusals(unittest.TestCase):
         cases = {"groups missing": dict(groups=None), "blank group": dict(groups=[""] + list(GROUPS[1:])),
                  "too few outer groups": dict(k_outer=61), "too few inner groups": dict(k_inner=50),
                  "class absent": dict(y=np.where(Y == 4, 0, Y)), "class missing in training": dict(y=rare),
-                 "no stray positive": dict(has_stray=np.zeros(N, bool))}
+                 "flag too short": dict(flag=FLAG[:-1]), "flag 2-D": dict(flag=FLAG[:, None]),
+                 "flag not 0/1": dict(flag=np.where(FLAG, 2, 0)), "flag score": dict(flag=FLAG * 0.5),
+                 "flag nan": dict(flag=np.where(FLAG, np.nan, 0)), "flag text": dict(flag=FLAG.astype(str))}
         cases.update({f"empty {key}": dict(grid=dict(GRID, **{key: []})) for key in GRID})
-        cases["empty recall targets"] = dict(recall_targets=[])
         for name, kwargs in cases.items():
             with self.subTest(name):
                 self.refused(ValueError, **kwargs)
 
     def test_stage1_output_is_checked(self):
-        good = lambda tr, held: [P[tr], P[held], STRAY[tr], STRAY[held]]
-        for position in range(4):
+        good = lambda tr, held: [P[tr], P[held]]
+        for position in range(2):
             for name, change in (("rows", lambda a: a[:-1]), ("nan", lambda a: np.full_like(a, np.nan)),
                                  ("range", lambda a: a + 2)):
                 def stage1(tr, held):

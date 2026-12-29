@@ -62,6 +62,18 @@ def blank_report(y, pred, pending, invalid_labels):
             **{f"rate_{name}": None if not n else round(k / n, 4) for name, k in counts.items()}}
 
 
+def stray_rule_report(has_stray, flags):
+    """Flag of the stray rule against the generator's labels. Reporting only; a rate with no denominator is None."""
+    truth, flag = np.asarray(has_stray, bool), np.asarray(flags, bool)
+    n, n_flagged = int(truth.sum()), int((truth & flag).sum())
+    m, m_flagged = int((~truth).sum()), int((~truth & flag).sum())
+    def rate(k, total):
+        return None if not total else round(k / total, 4)
+
+    return {"n_with_stray": n, "n_flagged_with_stray": n_flagged, "recall": rate(n_flagged, n),
+            "n_without_stray": m, "n_flagged_without_stray": m_flagged, "false_alarm": rate(m_flagged, m)}
+
+
 def mark_box_report(truth, p_marks, threshold=0.5):
     """D-18 (6A): CNN dấu chỉ báo ở mức ô "có dấu"; không quy đổi ra 5 nhãn."""
     truth, marked = np.asarray(truth).astype(bool), np.asarray(p_marks) > threshold

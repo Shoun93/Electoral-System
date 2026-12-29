@@ -17,8 +17,8 @@ kèm đánh giá selective classification và hash-chain cục bộ.
   kiểm tra group leakage giữa Train/Validation/Test.
 - src/feature_c45.py, src/c45.py: đặc trưng cấu trúc và bộ phân loại C4.5.
 - src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
-- src/stray_cnn.py: CNN phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW.
-  Ensemble lấy trung vị trên (cờ khi ít nhất một nửa số mô hình vượt ngưỡng); [thiết kế](../../docs/design/stray_flag_fix.md).
+- src/stray_rule.py: luật xử lý ảnh phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW. Không huấn luyện, không chọn ngưỡng.
+  Luật cần bản vẽ thẻ của bộ sinh, nên máy chạy `main.py` phải có đúng font đã dùng để sinh dữ liệu; [thiết kế](../../docs/design/stray_flag_fix.md).
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
   (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật).
 - src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py
@@ -113,9 +113,9 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 
 1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 3.0.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
-3. `python main.py`: đăng ký lượt đọc Observed Test; baseline, C4.5 thủ công, `BallotCNN`; hai ensemble cuối
-   (MarkCNN, StrayNet); 5 fold ngoài, mỗi fold huấn luyện lại hai CNN trên phần Train của fold; `select_final`; sau đó
-   mới đọc nhãn Test và ghi run.
+3. `python main.py`: đăng ký lượt đọc Observed Test; cờ dấu ngoài ô của Train; baseline, C4.5 thủ công, `BallotCNN`; ensemble cuối
+   MarkCNN; 5 fold ngoài, mỗi fold huấn luyện lại MarkCNN trên phần Train của fold;
+   `select_final`; sau đó mới tính cờ của Test, đọc nhãn Test và ghi run.
 4. Với mỗi file `ablation_*.npz`: `python src/ablation.py <run>/<file>.npz <thư_mục_mới_ngoài_git>`.
 5. Từ gốc kho: `pip install -r tools/paper/requirements.txt`, rồi
    `python tools/paper/plot_results.py report <thư_mục>/report.json --out <thư_mục_mới>` và
@@ -123,31 +123,30 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 
 ### Số lần huấn luyện và thời gian
 
-- Đếm theo mã, khi cache trống: **61 lượt huấn luyện mạng nơ-ron**. `BallotCNN` 1. MarkCNN 30: 5 fold của ensemble cuối
-  và 5 fold ngoài × 5 fold trong. StrayNet 30: chia như MarkCNN. Chưa tính các lần `fit` C4.5.
-- Cache chỉ giữ hai ensemble cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
-  MarkCNN, 25 StrayNet và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
-- StrayNet huấn luyện trên GPU khi máy có CUDA, cùng `DEVICE` với các mạng khác; chỉ từng batch được đưa lên GPU.
-  `predict.py` vẫn chạy StrayNet trên CPU. **Trước lượt chạy thật trên máy GPU**, cổng CUDA phải đạt
+- Đếm theo mã, khi cache trống: **31 lượt huấn luyện mạng nơ-ron**. `BallotCNN` 1. MarkCNN 30: 5 fold của ensemble cuối
+  và 5 fold ngoài × 5 fold trong. Chưa tính các lần `fit` C4.5.
+- Cache chỉ giữ ensemble MarkCNN cuối. Fold ngoài không có cache, nên run bị ngắt rồi chạy lại vẫn phải huấn luyện 25
+  MarkCNN và 1 `BallotCNN` (nếu cache đã có), và ghi thêm một lượt đọc Observed Test vào sổ.
+- **Trước lượt chạy thật trên máy GPU**, cổng CUDA phải đạt
   (chạy trong `modules/ballot-validation-ai`, không huấn luyện gì):
   `python -m unittest tests.cuda_gate -v`
   File này **không thuộc bộ test của CI**. Không có CUDA thì lệnh kết thúc bằng FAILED (mã thoát khác 0).
   Trong chế độ tất định của `main.py`, cổng chạy một lượt forward/backward của `BallotCNN` và MarkCNN (có `augment`) và
-  `stray_cnn._fit` với Adam giả; riêng StrayNet còn so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3
+  huấn luyện MarkCNN với Adam giả; riêng MarkCNN còn so CPU với GPU (xác suất, sai lệch tuyệt đối 1e-5; gradient, 1e-3
   tương đối và 1e-5 tuyệt đối) và so hai lần chạy GPU. Dung sai là đề xuất: nếu trượt với khoảng cách
   nhỏ thì phải **đo lại và giải thích**, không lặng lẽ nới dung sai. `src/train_cnn.py` tắt TF32 (PyTorch mặc định bật cho
   tích chập), để GPU tính đủ float32 như CPU. Đo ngày 2026-12-28 trên RTX 4050 Laptop (WSL2, driver 576.80) với torch
   `2.13.0+cu129` (bản thay thế, không phải bản ghim): trước khi tắt TF32 cổng đạt 5/6, sau khi tắt đạt 6/6, dung sai không
-  đổi. Với `torch==2.16.0` bản ghim (`+cu132`): **NOT RUN**, driver phải từ 580 trở lên.
+  đổi. Hai số đó đo với StrayNet. Sau khi StrayNet được thay,
+  cổng (nay so CPU với GPU trên MarkCNN) đạt 6/6 ngày 2026-12-29, cùng máy và cùng torch. Với `torch==2.16.0` bản ghim (`+cu132`): **NOT RUN**, driver phải từ 580 trở lên.
 - CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
-  cuối. Khóa cache của cả hai ensemble chứa `cpu` hoặc `cuda`: cache của lượt chạy CPU không được dùng trong lượt chạy
+  cuối. Khóa cache của ensemble chứa `cpu` hoặc `cuda`: cache của lượt chạy CPU không được dùng trong lượt chạy
   CUDA và ngược lại. Khóa **không** chứa loại GPU hay phiên bản CUDA/torch.
 - Đã đo: một lần `_search_grid` với lưới mặc định trên 1750 dòng mất 111 giây, `oof_c45` là hàm giả (numpy, không
   `fit`); người rà soát độc lập đo một `select_tau` mất 1,1 đến 1,5 giây, lần đo của người cài đặt ứng với 0,58 giây.
-  Phép chọn gồm 3 mục tiêu recall × 6 lần (5 fold ngoài và 1 lần cuối). Trên loại CPU này: **khoảng nửa giờ đến 1,5 giờ,
-  là ngoại suy, chưa tính bất kỳ huấn luyện nào**. Thời gian của toàn lượt chạy chưa đo.
-- Bộ nhớ (ước tính cho 1750 dòng Train): khoảng 450 MB cho ảnh dùng để phát hiện dấu ngoài ô, thêm khoảng 360 MB cho
-  mỗi fold ngoài.
+  Phép chọn gồm 6 lần (5 fold ngoài và 1 lần cuối).
+- Lượt 2026-12-28 (RTX 4050 Laptop, còn StrayNet) mất 4 giờ 59 phút, phần lớn là huấn luyện StrayNet. Suy từ thời gian
+  từng bước của lượt đó, mã hiện tại cần khoảng một giờ: **ước tính, chưa đo**.
 
 ## 5. Khóa, đường dẫn và file nội bộ
 

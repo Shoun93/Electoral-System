@@ -168,7 +168,7 @@ Mỗi lần chạy ghi vào `electoral-local/results/runs/<run_id>/`, cạnh th�
 | `ablation_outer_oof.npz`, `ablation_observed_test.npz` | Nhãn và dự đoán đầu vào cho `src/ablation.py` |
 | `cnn_history.json` | Lịch sử huấn luyện `BallotCNN` theo epoch |
 | `hashchain.json`, `fabric_batch.json` | Chuỗi khối cục bộ; danh sách cam kết đã sắp để đăng ký tập trên sổ cái (xem mục 2) |
-| `log.txt`, `models/` | Log và mô hình của run (`hybrid_c45.json`, `mark_cnn.pt`, `stray_cnn.pt`, `cnn_best.pt`) |
+| `log.txt`, `models/` | Log và mô hình của run (`hybrid_c45.json`, `mark_cnn.pt`, `cnn_best.pt`) và bản vẽ thẻ mà luật dấu ngoài ô dùng (`stray_template.npz`) |
 
 Ngoài thư mục run: `results/latest_run.txt` (run hoàn tất gần nhất), `results/TEST_OBSERVED.json` (sổ đăng ký lần đọc Test), `results/metrics_log.json`, `results/cache/`. Hai sổ có chuỗi băm và được neo trong manifest của mỗi lượt chạy hoàn tất; giới hạn ở [release notes](docs/release/RELEASE_NOTES.md) mục 6.
 
@@ -332,7 +332,7 @@ modules/ballot-validation-ai/
 │   ├── c45.py              # biến thể C4.5 (numpy), không phải Release 8
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
 │   ├── train_cnn.py        # CNN toàn ảnh (đối chứng, có LayerNorm(128)) và CNN phát hiện dấu theo ô
-│   ├── stray_cnn.py        # CNN phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
+│   ├── stray_rule.py       # luật xử lý ảnh phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
 │   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt, nested group-aware OOF
 │   ├── ablation.py         # báo cáo so sánh bộ phân loại trên mảng dự đoán có sẵn
 │   ├── cache.py            # cache xác suất CNN theo checksum (CACHE_SCHEMA_VERSION = 3)
@@ -426,9 +426,13 @@ StrayNet (cờ dấu ngoài ô), đo sau lượt chạy trên Validation với m
 | Cách gộp 5 mô hình | Tỷ lệ bị cờ | Recall | Báo nhầm |
 |---|---|---|---|
 | Trung bình điểm (dùng trong lượt BD-03) | 100% | 1.000 | 1.000 |
-| Trung vị (mã hiện tại, PR #98) | 68.0% | 1.000 | 0.600 |
+| Trung vị (PR #98, đã thay) | 68.0% | 1.000 | 0.600 |
 
-Tỷ lệ cờ trên Test chưa đo. Coverage chưa được đo lại sau PR #98.
+Tỷ lệ cờ trên Test của lượt BD-03 chưa đo.
+
+#### Lượt 2026-12-28 (dữ liệu 3.0, seed 42, GPU)
+
+Commit `050cce4`, vẫn dùng StrayNet: **KHÔNG ĐẠT coverage** (cấu hình cuối trên OOF Train 0.18; fold ngoài 0.1109; Observed Test 0.0, chỉ mô tả). StrayNet gắn cờ 78.9% phiếu Train trong khi 20% có dấu ngoài ô: [hồ sơ](docs/evidence/RUN_2026-12-28.md). Sau lượt này StrayNet được thay bằng một luật xử lý ảnh ([thiết kế, mục 6](docs/design/stray_flag_fix.md)). Coverage của mã mới: **NOT RUN**.
 
 ### MLOps tối thiểu
 

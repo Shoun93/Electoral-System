@@ -1,5 +1,6 @@
 """WP-H: main.py chọn cấu hình bằng nested group-aware OOF. Không huấn luyện, không OOF thật: C4.5 và mọi hàm
 huấn luyện là hàm giả ghi lại đầu vào, dữ liệu giả; khóa phê duyệt chỉ mở trong bộ nhớ của test."""
+import csv
 import io
 import json
 import os
@@ -20,7 +21,6 @@ import privacy                                                               # n
 import train_cnn                                                             # noqa: E402
 from decision import PolicyNotApprovedError                                  # noqa: E402
 from preprocess import split_train_val                                       # noqa: E402
-from stray_cnn import StrayNet                                               # noqa: E402
 from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
 from test_wiring import PipelineCase                                         # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
@@ -59,6 +59,9 @@ class NestedCase(PipelineCase):
         self.has_stray = np.arange(n) % 3 == 0
         with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{int(s)}\n" for name, s in zip(self.files, self.has_stray)))
+        with open(self.cfg["data"]["boxes_json"], "w", encoding="utf-8") as f:
+            json.dump({name: {"boxes": [[10, 10, 40, 40]] * 5} for name in self.files.tolist()}, f)
+        self.flagged = np.arange(n) % 4 == 0                      # what the rule says, not the label
         rows = np.arange(n)
         # nhóm có tên người và nhãn, để chứng minh không giá trị gốc nào còn lại trong file mảng nhãn
         self.data = {
@@ -71,25 +74,25 @@ class NestedCase(PipelineCase):
         self.load_dataset.return_value = self.data
         self.cfg["decision"].update(TINY)
         self.cfg["mark_cnn"] = dict(main.CFG["mark_cnn"], folds=2)
-        self.cfg["stray_cnn"] = dict(main.CFG["stray_cnn"], folds=2)
         self.cfg["hashchain"] = {"difficulty": 1}
         idx = split_train_val(self.data, seed=42)
         self.tr, self.va, self.te = idx["train"], idx["val"], idx["test"]
         for name in ("nested_group_oof", "select_final", "oof_c45", "grid_search"):
             self.stubs.pop(name, None)
-        self.trained, self.predicted, self.loaded, self.nested = [], [], [], []
+        self.trained, self.predicted, self.events, self.nested = [], [], [], []
         self.stubs.update(
-            load_inputs=self.fake_load, oof_mark_probs=self.fake_marks, oof_stray=self.fake_stray,
-            predict_marks_ensemble=self.fake_predict_marks, predict_ensemble=self.fake_predict_stray,
+            stray_flags=self.fake_flags, oof_mark_probs=self.fake_marks,
+            predict_marks_ensemble=self.fake_predict_marks,
             train_cnn=self.fake_train_cnn, nested_group_oof=self.watch_nested)
 
     def rows_of(self, names):
         return [int(os.path.splitext(str(name))[0].rsplit("_", 1)[1]) for name in names]
 
-    def fake_load(self, files, raw_dir):
-        rows = self.rows_of(files)
-        self.loaded.append(rows)
-        return np.full((len(rows), 2, 2), 0, np.float32) + np.array(rows, np.float32)[:, None, None]
+    def fake_flags(self, files, raw_dir, layouts, tpl, rows=None):
+        seen = self.rows_of(files)
+        assert seen == np.asarray(rows).tolist() and set(layouts) == set(self.files.tolist())
+        self.events.append(("flags", seen))
+        return self.flagged[seen]
 
     def fake_marks(self, C, M, groups=None, strat=None, **kwargs):
         rows = C[:, 0, 0, 0].astype(int)
@@ -98,22 +101,10 @@ class NestedCase(PipelineCase):
         model.rows = set(rows.tolist())
         return np.full(M.shape, 0.9) * [1, 1, 0, 0, 0], [model]
 
-    def fake_stray(self, X, labels, groups, **kwargs):
-        rows = X[:, 0, 0].astype(int)
-        self.trained.append(("stray", rows, None, np.asarray(labels), np.asarray(groups)))
-        model = StrayNet()
-        model.rows = set(rows.tolist())
-        return np.linspace(0.1, 0.9, len(X)), [model]
-
     def fake_predict_marks(self, models, C):
         rows = C[:, 0, 0, 0].astype(int) if len(C) else np.array([], int)
         self.predicted.append(("mark", set().union(*(m.rows for m in models)), rows))
         return np.full((len(C), 5), 0.9) * [1, 1, 0, 0, 0]
-
-    def fake_predict_stray(self, models, X):
-        rows = X[:, 0, 0].astype(int)
-        self.predicted.append(("stray", set().union(*(m.rows for m in models)), rows))
-        return np.full(len(X), 0.2)
 
     def fake_train_cnn(self, X_tr, y_tr, X_va, y_va, cfg=None, **kwargs):
         with open(cfg["history_path"], "w", encoding="utf-8") as f:
@@ -145,26 +136,72 @@ class TestIsolationInThePipeline(NestedCase):
         folds = [(set(self.tr[a].tolist()), set(self.tr[b].tolist())) for a, b in nested["splits"]]
         self.assertEqual(len(folds), 3)
         y, groups = self.data["y"], self.data["groups"]
-        stage1_calls = {"mark": [], "stray": []}
+        stage1_calls = {"mark": []}
         for kind, rows, marks, labels, seen_groups in self.trained:
             self.assertLessEqual(set(rows.tolist()), set(self.tr.tolist()), kind)
             np.testing.assert_array_equal(seen_groups, groups[rows])
-            np.testing.assert_array_equal(labels, y[rows] if kind == "mark" else self.has_stray[rows].astype(int))
-            if kind == "mark":
-                np.testing.assert_array_equal(marks, rows)
+            np.testing.assert_array_equal(labels, y[rows])
+            np.testing.assert_array_equal(marks, rows)
             if len(rows) < len(self.tr):
                 stage1_calls[kind].append(set(rows.tolist()))
         for kind, calls in stage1_calls.items():
             self.assertEqual(calls, [train for train, _ in folds], kind)
-        for kind in ("mark", "stray"):
+        for kind in ("mark",):
             held = [(seen, set(rows.tolist())) for k, seen, rows in self.predicted
                     if k == kind and len(seen) < len(self.tr)]
             self.assertEqual(held, folds, kind)
 
-    def test_stray_pictures_of_training_rows_are_loaded_once(self):
+    def test_the_rule_reads_test_rows_only_after_the_selection(self):
+        def final(*args, **kwargs):
+            np.testing.assert_array_equal(args[4], self.flagged[self.tr])
+            out = decision.select_final(*args, **kwargs)
+            self.events.append(("selected", None))
+            return out
+
+        with mock.patch.object(main, "select_final", final):
+            self.run_main()
+        self.assertEqual(self.events, [("flags", self.tr.tolist()), ("selected", None), ("flags", self.te.tolist())])
+        metrics = self.read_json("metrics.json")
+        for name, part in (("stray_rule_train", self.tr), ("stray_rule_observed_test", self.te)):
+            truth, flag = self.has_stray[part], self.flagged[part]
+            self.assertEqual(metrics[name], {
+                "n_with_stray": int(truth.sum()), "n_flagged_with_stray": int((truth & flag).sum()),
+                "recall": round(float(flag[truth].mean()), 4), "n_without_stray": int((~truth).sum()),
+                "n_flagged_without_stray": int((~truth & flag).sum()),
+                "false_alarm": round(float(flag[~truth].mean()), 4)}, name)
+        self.assertIn(f"recall={metrics['stray_rule_train']['recall']}", self.printed)
+
+    def test_a_flagged_test_row_goes_to_review(self):
+        self.flagged[:] = False
         self.run_main()
-        loaded = [row for rows in self.loaded for row in rows]
-        self.assertEqual(sorted(loaded), sorted(np.r_[self.tr, self.va, self.te].tolist()))
+        control = self.read_json("metrics.json")["hybrid_selective_observed_test"]
+        self.assertLess(control["n_pending"], len(self.te))          # đối chứng: không cờ thì có phiếu tự động
+        self.flagged[self.te] = True
+        self.run_main()
+        report = self.read_json("metrics.json")["hybrid_selective_observed_test"]
+        self.assertEqual((report["n_pending"], report["n_auto"]), (len(self.te), 0))
+        with open(os.path.join(self.run_dir, "predictions.csv"), encoding="utf-8") as f:
+            self.assertEqual({r["status"] for r in csv.DictReader(f)}, {"PENDING_REVIEW"})
+
+    def test_the_train_figures_of_the_rule_are_printed_before_any_training(self):
+        self.run_main()
+        self.assertEqual(self.printed.count("[dấu ngoài ô] Train:"), 1)
+        line = self.printed.index("[dấu ngoài ô] Train:")
+        self.assertLess(self.printed.index("[bước] luật dấu ngoài ô: xong"), line)
+        self.assertLess(line, self.printed.index("[bước] baseline và C4.5 đối chứng: bắt đầu"))
+
+    def test_the_labels_of_stray_marks_enter_no_decision(self):
+        def decisions():
+            self.run_main()
+            (nested,) = self.nested[-1:]
+            return nested["pending"].tolist(), self.read_json("thresholds.json")
+
+        first = decisions()
+        with open(self.cfg["data"]["labels_csv"], "w", encoding="utf-8") as f:
+            f.write("file,n_strays\n" + "".join(f"{name},0\n" for name in self.files))
+        self.assertEqual(decisions(), first)
+        empty = self.read_json("metrics.json")["stray_rule_train"]
+        self.assertEqual((empty["n_with_stray"], empty["recall"]), (0, None))
 
     def test_metrics_thresholds_and_the_deployed_configuration(self):
         with mock.patch.object(main, "select_final", wraps=decision.select_final) as final:
@@ -184,7 +221,7 @@ class TestIsolationInThePipeline(NestedCase):
         self.assertEqual(metrics["invalid_to_valid_oof"]["use"], USE)
         final.assert_called_once()
         self.assertEqual(set(self.read_json("thresholds.json")),
-                         {"tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source", "limits"})
+                         {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version", "threshold_source", "limits"})
         self.assertEqual(self.read_json("thresholds.json")["limits"], chosen["limits"])
         self.assertIn(f"hybrid_acc_oof: {USE}", self.printed)
         with open(os.path.join(self.results, "metrics_log.json"), encoding="utf-8") as f:
@@ -285,7 +322,7 @@ class TestSelectFinal(unittest.TestCase):
         rng = np.random.default_rng(3)
         self.y = np.arange(self.N) % 5
         self.args = (np.column_stack([rng.random(self.N)] * 2), self.y, np.arange(self.N) // 2,
-                     np.clip(rng.random((self.N, 5)), 0, 1), rng.random(self.N), self.y == 3)
+                     np.clip(rng.random((self.N, 5)), 0, 1), rng.random(self.N) < 0.1)
 
     def test_each_closed_flag_refuses_before_any_work(self):
         for flag in FLAGS:
@@ -296,29 +333,22 @@ class TestSelectFinal(unittest.TestCase):
         with closed(), forbidden((decision, "_search_grid")), self.assertRaises(PolicyNotApprovedError):
             decision.select_final(*self.args, seed=1)
 
-    def test_it_is_the_best_of_the_recall_targets_over_all_rows(self):
-        H, y, groups, p, stray, has_stray = self.args
-        with opened(**TINY), mock.patch.object(decision, "C45Classifier", FakeC45):
-            out = decision.select_final(H, y, groups, p, stray, has_stray, seed=1)
-            expected = []
-            for target in decision.CFG["stray_cnn"]["recall_targets"]:
-                tau = float(np.quantile(stray[has_stray], 1 - target, method="lower"))
-                found = decision._search_grid(H, y, groups, p, decision.CFG["decision"], stray >= tau, 1)
-                expected.append(dict(found, recall_target=target, tau_stray=tau))
-            best = max(expected, key=lambda c: decision.rank(c["oof"]))
-        self.assertEqual(out, dict(best, use=USE))
-
-    def test_every_recall_target_is_searched_on_all_rows(self):
-        H, y, groups, p, stray, has_stray = self.args
+    def test_it_is_one_search_over_all_rows_with_the_flags(self):
+        H, y, groups, p, flag = self.args
         with opened(**TINY), mock.patch.object(decision, "C45Classifier", FakeC45), \
                 mock.patch.object(decision, "_search_grid", wraps=decision._search_grid) as search:
-            decision.select_final(H, y, groups, p, stray, has_stray, seed=1)
-            targets = decision.CFG["stray_cnn"]["recall_targets"]
-        self.assertEqual(len(search.call_args_list), len(targets))
-        for call, target in zip(search.call_args_list, targets):
-            self.assertEqual(len(call.args[1]), self.N)
-            tau = float(np.quantile(stray[has_stray], 1 - target, method="lower"))
-            np.testing.assert_array_equal(call.args[5], stray >= tau)
+            out = decision.select_final(H, y, groups, p, flag.astype(int), seed=1)
+            (call,) = search.call_args_list
+            expected = decision._search_grid(H, y, groups, p, decision.CFG["decision"], flag, 1)
+        np.testing.assert_array_equal(call.args[5], flag)
+        self.assertEqual(out, dict(expected, use=USE))
+
+    def test_a_bad_flag_array_is_refused(self):
+        H, y, groups, p, flag = self.args
+        for name, bad in (("short", flag[:-1]), ("2-D", flag[:, None]), ("score", flag * 0.5)):
+            with self.subTest(name), opened(**TINY), forbidden((decision, "_search_grid")), \
+                    self.assertRaisesRegex(ValueError, "stray_flag"):
+                decision.select_final(H, y, groups, p, bad, seed=1)
 
 
 class TestDeadUnits(unittest.TestCase):

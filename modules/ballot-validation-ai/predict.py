@@ -43,7 +43,7 @@ from preprocess import binarize_fullres, crop_boxes, read_gray
 from c45 import C45Classifier
 from feature_c45 import extract_features, hybrid_features
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
-from stray_cnn import StrayNet, maxpool_input, predict_ensemble
+from stray_rule import RULE_VERSION, TemplateMismatch, has_stray, load_template
 import manifest as mf
 import privacy
 import secrets_store as sec
@@ -66,6 +66,8 @@ DESCRIPTION = {
 # Chưa có bảng ánh xạ nhãn kỹ thuật → nghiệp vụ được phê duyệt nên mọi phiếu đều chờ duyệt.
 BUSINESS_STATUS = "PENDING_REVIEW"
 LEFT_BAND_THR, EXTRA_ZONE_THR = 0.011, 0.022   # ngưỡng lấy từ luật C4.5 trong README
+STRAY_REASON = "Có thể có dấu nằm ngoài ô: cần người xác minh."
+MISMATCH_REASON = "Ảnh không khớp mẫu in hoặc bố cục (layout) nên không kiểm tra được dấu ngoài ô: cần người xem."
 
 
 def default_layout():
@@ -110,7 +112,7 @@ def load_models():
         run_dir = mf.latest_run_dir(abspath(CFG["results_dir"]))
     except OSError as e:
         sys.exit(f"Chưa có run hoàn tất ({e}). Chạy main.py trước.")
-    names = ("models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "thresholds.json")
+    names = ("models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_template.npz", "thresholds.json")
     c45_path, mark_path, stray_path, th_path = (os.path.join(run_dir, n) for n in names)
     c45_data, mark_data, stray_data, th_data = _read_verified(run_dir, names)
     th = load_thresholds(th_data, th_path)
@@ -120,7 +122,12 @@ def load_models():
         sys.exit(f"Không đọc được mô hình C4.5 từ {c45_path} ({type(e).__name__}). Chạy main.py trước.")
     if c45.class_names_ != CFG["labels"]:
         sys.exit(f"{c45_path} có danh sách nhãn khác cấu hình. Chạy main.py trước.")
-    return c45, (_load_ensemble(MarkCNN, mark_data, mark_path), _load_ensemble(StrayNet, stray_data, stray_path)), th
+    marks = _load_ensemble(MarkCNN, mark_data, mark_path)
+    try:
+        template = load_template(stray_data)
+    except ValueError as e:
+        sys.exit(f"Không đọc được mẫu in từ {stray_path} ({type(e).__name__}). Chạy main.py trước.")
+    return c45, (marks, template), th
 
 
 def _read_verified(run_dir, names):
@@ -150,11 +157,10 @@ def _read_verified(run_dir, names):
 
 def _load_ensemble(cls, data, path):
     models = []
-    device = DEVICE if cls is MarkCNN else "cpu"
-    for state in torch.load(io.BytesIO(data), map_location=device, weights_only=True):
+    for state in torch.load(io.BytesIO(data), map_location=DEVICE, weights_only=True):
         model = cls()
         model.load_state_dict(state)
-        models.append(model.to(device).eval())
+        models.append(model.to(DEVICE).eval())
     if not models:
         sys.exit(f"{path} không chứa mô hình nào")
     return models
@@ -164,10 +170,11 @@ def load_thresholds(data, path):
     """Thiếu ngưỡng thì dừng: mặc định 0 sẽ tự động phân loại mọi phiếu. Chỉ nhận ngưỡng chọn trên OOF Train."""
     try:
         content = json.loads(data)
-        th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray")}
+        th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version")}
         if content["threshold_source"] != "OOF_TRAIN_ONLY" \
                 or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
-                or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45", "tau_stray")) or th["leaf_min_n"] < 0:
+                or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45")) or th["leaf_min_n"] < 0 \
+                or th["stray_rule_version"] != RULE_VERSION:       # cờ Train tính theo phiên bản luật khác
             raise ValueError
         limits = content.get("limits")
         if not (isinstance(limits, dict) and limits.get("met") is True):
@@ -268,16 +275,19 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     binary = binarize_fullres(img)
     F = np.asarray([extract_features(binary, layout)], dtype=np.float32)
     C = crop_boxes(binary, layout["boxes"])[None]
-    mark_models, stray_models = cnn
+    mark_models, template = cnn
     p_marks = predict_marks_ensemble(mark_models, C)
-    p_stray = predict_ensemble(stray_models, maxpool_input(binary)[None])
+    try:
+        stray, mismatch = has_stray(img, layout["boxes"], template), False
+    except TemplateMismatch:                             # không kiểm tra được thì không tự động phân loại
+        stray, mismatch = True, True
     H = hybrid_features(F, p_marks)
     proba = c45.predict_proba(H)
     k = int(proba.argmax(1)[0])
     cc, cd = confidences(p_marks, proba)
     pend = bool(is_pending(cc, cd, th["tau_cnn"], th["tau_c45"],
                            leaf_n=c45.leaf_size(H), leaf_min_n=th["leaf_min_n"],
-                           extra=p_stray >= th["tau_stray"])[0])
+                           extra=[stray])[0])
     label = CFG["labels"][k]
     marked = [int(i) for i in np.where(p_marks[0] > 0.5)[0]]
     # Quy tắc 1–3 ô chỉ được chuyển phiếu sang chờ duyệt, không kết luận gì. [Legal confirmation needed]
@@ -286,6 +296,10 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     reason = (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
               "[Legal confirmation needed]"
               if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7])))
+    if mismatch:
+        reason = f"{MISMATCH_REASON} {reason}"
+    elif stray and label != "wrong_mark":
+        reason = f"{STRAY_REASON} {reason}"
     if resized:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
         pend = True
         reason = f"Ảnh khác cỡ {IMG_W} x {IMG_H} nên đã co giãn: cần người xác minh. {reason}"

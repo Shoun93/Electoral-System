@@ -144,24 +144,6 @@ class TestStrayFlag(unittest.TestCase):
         with self.assertRaises(ValueError):
             is_pending([0.99, 0.99], [0.99, 0.99], 0.5, 0.5, extra=[True])
 
-    def test_stray_threshold_keeps_recall(self):
-        from stray_cnn import stray_threshold
-        for n in (100, 150, 151):
-            p = np.linspace(0, 1, n)
-            for recall in (0.95, 0.97, 0.99):
-                t = stray_threshold(p, np.ones(n, bool), recall)
-                self.assertGreaterEqual((p >= t).mean(), recall, (n, recall))
-        with self.assertRaises(ValueError):
-            stray_threshold(p, np.zeros(len(p), bool))
-
-    def test_maxpool_keeps_thin_stroke(self):
-        from stray_cnn import maxpool_input
-        b = np.zeros((850, 1200), np.uint8)
-        b[400, 600] = 1                             # nét 1 px
-        out = maxpool_input(b)
-        self.assertEqual(out.shape, (213, 300))
-        self.assertEqual(out.max(), 1.0)
-
 
 if __name__ == "__main__":
     unittest.main()

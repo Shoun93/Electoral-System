@@ -25,7 +25,7 @@ import train_cnn                                                             # n
 from c45 import C45Classifier                                                # noqa: E402
 from decision import confidences, is_pending, review_by_mark_count, screening_report  # noqa: E402
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
-from stray_cnn import StrayNet, stray_threshold                              # noqa: E402
+from stray_rule import Template, TemplateMismatch                           # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 from platform_support import MKFIFO, SYMLINKS, needs_symlinks, relative
 
@@ -56,6 +56,16 @@ def fixed_tree(feature_names):
                      "left": leaf(0), "right": leaf(1)}}
 
 
+def fake_template():
+    """A template with nothing printed: saved and loaded for real."""
+    blank = np.zeros((850, 1200), bool)
+    return Template(blank, blank, [(671, 352 + 43 * i, 707, 388 + 43 * i) for i in range(5)], [])
+
+
+def no_flags(files, raw_dir, layouts, tpl, rows=None):
+    return np.zeros(len(files), bool)
+
+
 class PipelineCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -71,12 +81,15 @@ class PipelineCase(unittest.TestCase):
             cv2.imwrite(os.path.join(raw, name), np.full((850, 1200), 255, np.uint8))
         with open(os.path.join(d, "all.csv"), "w", encoding="utf-8") as f:
             f.write("file,n_strays\n" + "".join(f"{name},{i % 2}\n" for i, name in enumerate(files)))
+        with open(os.path.join(d, "boxes.json"), "w", encoding="utf-8") as f:
+            json.dump({name: {"boxes": [[10, 10, 40, 40]] * 5} for name in files.tolist()}, f)
         data = {"X": np.zeros((n, 8, 8), np.float32), "F": np.random.default_rng(0).random((n, 8)),
                 "C": np.zeros((n, 5, 48, 48), np.float32), "M": np.zeros((n, 5), int), "y": y, "files": files,
                 "groups": np.array([f"g{i // 5}" for i in range(n)]),
                 "split": np.array(["train"] * 30 + ["test"] * 10)}
         self.cfg = {"results_dir": self.results,
                     "data": dict(main.CFG["data"], origin="SYNTHETIC_RESEARCH_ONLY", raw_dir=raw, labels_csv=os.path.join(d, "all.csv"),
+                                 boxes_json=os.path.join(d, "boxes.json"),
                                  processed_npz=os.path.join(d, "processed", "dataset.npz")),
                     "decision": dict(main.CFG["decision"], acceptance_policy_approved=True,
                                      oof_selection_authorized=True, nested_oof_selection_implemented=True,
@@ -88,24 +101,18 @@ class PipelineCase(unittest.TestCase):
             self.calls.append("mark")
             return np.zeros(M.shape), [MarkCNN()]
 
-        def fake_stray(X, labels, groups, **kwargs):
-            self.calls.append("stray")
-            return np.linspace(0.1, 1, len(X)), [StrayNet()]
-
         def fake_c45(H, y_, groups, hp, seed=42, splits=None):
             return np.eye(5)[y_], np.full(len(y_), 100)
 
-        def fake_select(H, y_, groups, p_marks, stray, has_stray, seed=42):
+        def fake_select(H, y_, groups, p_marks, stray_flag, seed=42):
             proba, leaf = fake_c45(H, y_, groups, None)
             cc, cd = confidences(p_marks, proba)
-            tau_stray = stray_threshold(stray, has_stray, 0.95)
             pending = is_pending(cc, cd, 0.9, 0.5, leaf_n=leaf,
-                                 extra=(stray >= tau_stray) | review_by_mark_count(proba.argmax(1), p_marks))
+                                 extra=stray_flag | review_by_mark_count(proba.argmax(1), p_marks))
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
-                    "tau_stray": tau_stray, "recall_target": 0.95,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
 
-        def fake_nested(F, y_, groups, has_stray, stage1, seed=42):
+        def fake_nested(F, y_, groups, stray_flag, stage1, seed=42):
             rows, pending = np.arange(len(y_)), np.zeros(len(y_), bool)
             return {"pred": np.array(y_), "pending": pending, "folds": [], "splits": [(rows, rows)],
                     "report": screening_report(y_, y_, pending, invalid_labels=[1, 2, 3, 4])}
@@ -125,8 +132,7 @@ class PipelineCase(unittest.TestCase):
                       "train_cnn": lambda *a, **k: None,
                       "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
                       "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
-                      "load_inputs": lambda f, r: np.zeros((len(f), 8, 8), np.float32), "oof_stray": fake_stray,
-                      "predict_ensemble": lambda m, X: np.zeros(len(X)), "oof_c45": fake_c45,
+                      "build_template": fake_template, "stray_flags": no_flags, "oof_c45": fake_c45,
                       "nested_group_oof": fake_nested, "select_final": fake_select}
         self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
 
@@ -186,7 +192,7 @@ class PipelineCase(unittest.TestCase):
 
 class TestPipelineWiring(PipelineCase):
     def test_every_training_and_oof_step_is_replaced(self):
-        for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "oof_stray", "oof_c45",
+        for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "stray_flags", "oof_c45",
                      "nested_group_oof", "select_final"):
             with self.subTest(name):
                 self.assertIn(name, self.stubs)
@@ -197,11 +203,11 @@ class TestPipelineWiring(PipelineCase):
         with self.pipeline():
             main.main()
             main.main()
-            self.assertEqual(self.calls, ["mark", "stray"])          # lần 2 dùng cache
+            self.assertEqual(self.calls, ["mark"])                   # lần 2 dùng cache
             self.assertEqual(self.c45_calls, ["c45_model", "hybrid_c45"] * 2)
             self.assertEqual(len(os.listdir(os.path.join(self.results, "runs"))), 2)   # không ghi đè run cũ
             c45, models, th = predict.load_models()
-            self.assertGreater(th["tau_stray"], 0)
+            self.assertEqual(th["stray_rule_version"], 1)
             result = predict.predict_one(os.path.join(self.raw, "0.png"), c45, models, th, {})
             self.assertIn("status", result)
             latest = predict.mf.latest_run_dir(self.results)
@@ -209,7 +215,7 @@ class TestPipelineWiring(PipelineCase):
         with open(os.path.join(latest, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
         self.assertFalse(manifest["test_observed"]["independent"])
-        self.assertIn("models/stray_cnn.pt", manifest["artifacts"])
+        self.assertIn("models/stray_template.npz", manifest["artifacts"])
         # T-LS-04: bản mã salt và opening store không nằm trong manifest.
         self.assertFalse(any("SECRET" in k or "opening_store" in k for k in manifest["artifacts"]))
         self.assertNotIn(self.secrets, json.dumps(manifest))
@@ -354,13 +360,13 @@ class PredictCase(PipelineCase):
     def run_cli(self, *argv, results=None, origin="SYNTHETIC_RESEARCH_ONLY"):
         """predict.main() với mô hình giả. Trả về (mock của load_models, chữ in ra)."""
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
         out = io.StringIO()
         with mock.patch.dict(predict.CFG, {"results_dir": results or self.results,
                                            "data": dict(predict.CFG["data"], origin=origin)}), \
                 mock.patch.multiple(predict, load_models=mock.Mock(return_value=(c45, (None, None), th)),
                                     predict_marks_ensemble=lambda *a: np.array([[0.9, 0, 0, 0, 0]]),
-                                    predict_ensemble=lambda *a: np.zeros(1)), \
+                                    has_stray=lambda *a: False), \
                 mock.patch.object(sys, "argv", ["predict.py", *argv]), contextlib.redirect_stdout(out):
             self.load_models = predict.load_models
             predict.main()
@@ -394,8 +400,8 @@ class TestPredictOutputs(PredictCase):
                 with mock.patch.dict(predict.CFG, {"results_dir": self.results}), self.assertRaises(sec.SecretPathError):
                     predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
                                                          predict_proba=lambda H: np.eye(5)[[0]]),
-                                        ([MarkCNN().to(train_cnn.DEVICE)], [StrayNet()]),       # như _load_ensemble
-                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}, {}, True)
+                                        ([MarkCNN().to(train_cnn.DEVICE)], fake_template()),    # như load_models
+                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}, {}, True)
                 self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX

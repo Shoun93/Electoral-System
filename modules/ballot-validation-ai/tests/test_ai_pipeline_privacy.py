@@ -164,7 +164,7 @@ class TestA02PrivacyAndUnlinkability(unittest.TestCase):
     def test_hashchain_values_and_block_keys_are_closed(self):
         chain = HashChain(difficulty=1)
         chain.add_record({"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
-                          **{n + "_sha256": "cd" * 32 for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest")}})
+                          **{n + "_sha256": "cd" * 32 for n in ("hybrid_c45", "mark_cnn", "stray_template", "manifest")}})
         chain.add_ballot_commitment("ab" * 32, batch_id="observed-test-1-abc")
         genesis, anchor, ballot = good = [b.to_dict() for b in chain.blocks]
         self.assertTrue(privacy.check_hashchain_no_plaintext(good))
@@ -184,7 +184,7 @@ class TestA02PrivacyAndUnlinkability(unittest.TestCase):
         genesis = {"data": {"genesis": True}}
         ballot = {"type": "ballot_commitment", "commit": "ab" * 32}
         anchor = {"type": "model_anchor", "evaluation_label": privacy.EVALUATION_LABEL,
-                  **{n + "_sha256": "cd" * 32 for n in ("hybrid_c45", "mark_cnn", "stray_cnn", "manifest")}}
+                  **{n + "_sha256": "cd" * 32 for n in ("hybrid_c45", "mark_cnn", "stray_template", "manifest")}}
         good = [genesis, {"data": anchor}, {"data": ballot}, {"data": dict(ballot, batch_id="b")}]
         self.assertTrue(privacy.check_hashchain_no_plaintext(good))
         self.assertTrue(privacy.check_hashchain_no_plaintext(HashChain(difficulty=1).blocks))

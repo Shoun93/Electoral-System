@@ -20,14 +20,16 @@ import numpy as np
 import torch
 
 MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
+sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abspath(__file__))]
 
 import evaluate         # noqa: E402
 import predict          # noqa: E402
+import stray_rule       # noqa: E402
+from test_wiring import fake_template   # noqa: E402
 
 LABELS = predict.CFG["labels"]
-TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "tau_stray": 0.5}
-MODEL_FILES = ("hybrid_c45.json", "mark_cnn.pt", "stray_cnn.pt")
+TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "stray_rule_version": 1}
+MODEL_FILES = ("hybrid_c45.json", "mark_cnn.pt", "stray_template.npz")
 # Từ và cụm từ kết luận bị cấm trong mọi đầu ra (A-AC-03a). So sánh không phân biệt hoa thường.
 VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid|không có lỗi|cho phép|sai vị trí"
 VERDICT_WORDS = r"(?<!\w)(CÓ|KHÔNG)(?!\w)|:\s*(Có|Không)\s*(\n|$)"
@@ -80,11 +82,12 @@ class TestVerdictSeparation(TempDirCase):
         self.img = os.path.join(self.dir, "synthetic.png")
         cv2.imwrite(self.img, np.full((850, 1200), 255, np.uint8))
 
-    def predict_one(self, label, n_marked, stray=0.0, path=None):
+    def predict_one(self, label, n_marked, stray=False, path=None):
         """Trả về (bản ghi, mọi chữ vẽ lên ảnh)."""
         marks = np.array([[0.99] * n_marked + [0.01] * (5 - n_marked)])
         with mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
-                mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([stray])), \
+                mock.patch.object(predict, "has_stray", mock.Mock(side_effect=stray) if isinstance(stray, Exception)\
+                    else lambda *a: stray), \
                 mock.patch.object(cv2, "putText", wraps=cv2.putText) as put:
             r = predict.predict_one(path or self.img, FakeC45(label), (None, None), TH, {}, save_annotated=True)
         return r, " ".join(str(c.args[1]) for c in put.call_args_list)
@@ -123,7 +126,7 @@ class TestVerdictSeparation(TempDirCase):
             with self.subTest(label=label, n_marked=n), \
                     mock.patch.object(predict, "load_models", lambda: (FakeC45(label), (None, None), TH)), \
                     mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
-                    mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([0.0])), \
+                    mock.patch.object(predict, "has_stray", lambda *a: False), \
                     mock.patch.object(sys, "argv", ["predict.py", self.img, "--csv", path, "--synthetic-debug-console"]), \
                     contextlib.redirect_stdout(out):
                 predict.main()
@@ -153,7 +156,7 @@ class TestVerdictSeparation(TempDirCase):
         out = io.StringIO()
         with mock.patch.object(predict, "load_models", lambda: (FakeC45("valid"), (None, None), TH)), \
                 mock.patch.object(predict, "predict_marks_ensemble", lambda *a: np.full((1, 5), 0.01)), \
-                mock.patch.object(predict, "predict_ensemble", lambda *a: np.array([0.0])), \
+                mock.patch.object(predict, "has_stray", lambda *a: False), \
                 mock.patch.object(sys, "argv", ["predict.py", "--synthetic-debug-console"]), \
                 mock.patch("builtins.input", side_effect=["missing.png", self.img, ""]), \
                 contextlib.redirect_stdout(out):
@@ -239,18 +242,43 @@ class TestVerdictSeparation(TempDirCase):
                 self.assertIn("[Legal confirmation needed]", r["reason"])
                 self.assertNotRegex(r["reason"], VERDICT)
         # Cờ pending của mô hình vẫn giữ nguyên tác dụng.
-        self.assertEqual(self.predict_one("valid", 2, stray=0.9)[0]["status"], "PENDING_REVIEW")
+        self.assertEqual(self.predict_one("valid", 2, stray=True)[0]["status"], "PENDING_REVIEW")
+
+    def test_the_stray_flag_sends_the_ballot_to_review_and_says_why(self):
+        for label, n in self.CASES:
+            with self.subTest(label=label, n_marked=n):
+                r, _ = self.predict_one(label, n, stray=True)
+                self.assertEqual(r["status"], "PENDING_REVIEW")
+                self.assertEqual(r["reason"].startswith(predict.STRAY_REASON), label != "wrong_mark")
+                self.assert_no_verdict(r["reason"])
+        r, _ = self.predict_one("valid", 2)
+        self.assertNotIn(predict.STRAY_REASON, r["reason"])
+
+    def test_an_image_that_does_not_match_the_template_is_never_auto_classified(self):
+        for label, n in self.CASES:
+            with self.subTest(label=label, n_marked=n):
+                r, _ = self.predict_one(label, n, stray=predict.TemplateMismatch("x"))
+                self.assertEqual(r["status"], "PENDING_REVIEW")
+                self.assertTrue(r["reason"].startswith(predict.MISMATCH_REASON))
+                self.assert_no_verdict(r["reason"])
+
+    def test_the_real_rule_refuses_a_blank_page(self):
+        tpl = stray_rule.build_template()
+        r = predict.predict_one(self.img, FakeC45("valid"), ([predict.MarkCNN().to(predict.DEVICE).eval()], tpl), TH, {})
+        self.assertEqual(r["status"], "PENDING_REVIEW")
+        self.assertIn(predict.MISMATCH_REASON, r["reason"])
 
 
 class TestModelIntegrity(TempDirCase):
     def make_run(self, run_id="run-1"):
-        """Run giả đã hoàn tất: ba mô hình nạp được, thresholds.json và manifest.json khớp hash."""
+        """Run giả đã hoàn tất: ba file mô hình nạp được, thresholds.json và manifest.json khớp hash."""
         run = os.path.join(self.results, "runs", run_id)
         os.makedirs(os.path.join(run, "models"))
         with open(self.path(run, "hybrid_c45.json"), "w", encoding="utf-8") as f:
             json.dump(c45_dict(run_id), f)
         torch.save([predict.MarkCNN().state_dict()], self.path(run, "mark_cnn.pt"))
-        torch.save([predict.StrayNet().state_dict()], self.path(run, "stray_cnn.pt"))
+        with open(self.path(run, "stray_template.npz"), "wb") as f:
+            f.write(stray_rule.save_template(fake_template()))
         with open(os.path.join(run, "thresholds.json"), "w", encoding="utf-8") as f:
             json.dump(dict(TH, threshold_source="OOF_TRAIN_ONLY"), f)
         self.write_manifest(run)
@@ -285,8 +313,8 @@ class TestModelIntegrity(TempDirCase):
 
     def test_matching_run_loads(self):
         self.make_run()
-        c45, (marks, strays), th = predict.load_models()
-        self.assertEqual((c45.to_dict(), len(marks), len(strays), th), (c45_dict("run-1"), 1, 1, TH))
+        c45, (marks, tpl), th = predict.load_models()
+        self.assertEqual((c45.to_dict(), len(marks), tpl.boxes, th), (c45_dict("run-1"), 1, fake_template().boxes, TH))
 
     def test_t_fc_08_changed_byte_in_any_model(self):
         for i, name in enumerate(MODEL_FILES):
@@ -301,7 +329,7 @@ class TestModelIntegrity(TempDirCase):
 
     def test_t_fc_08_swapped_files(self):
         run = self.make_run()
-        a, b = self.path(run, "mark_cnn.pt"), self.path(run, "stray_cnn.pt")
+        a, b = self.path(run, "mark_cnn.pt"), self.path(run, "stray_template.npz")
         os.rename(a, a + ".x")
         os.rename(b, a)
         os.rename(a + ".x", b)
@@ -315,7 +343,7 @@ class TestModelIntegrity(TempDirCase):
 
     def test_t_mod_01_code_in_checkpoint_is_not_run(self):
         real = torch.load
-        for i, name in enumerate(("mark_cnn.pt", "stray_cnn.pt")):
+        for i, name in enumerate(("mark_cnn.pt",)):
             with self.subTest(name):
                 run = self.make_run(f"run-{i}")
                 torch.save([Payload()], self.path(run, name))

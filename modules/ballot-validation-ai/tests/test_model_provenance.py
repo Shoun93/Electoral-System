@@ -23,16 +23,17 @@ MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
 from test_verdict_separation import MARKER, TH, Payload, TempDirCase        # noqa: E402
-from test_wiring import PipelineCase, fixed_tree, main, predict, tree        # noqa: E402
+from test_wiring import PipelineCase, fake_template, fixed_tree, main, predict, tree  # noqa: E402
 
 import feature_c45                                                           # noqa: E402
 import manifest as mf                                                        # noqa: E402
+import stray_rule                                                            # noqa: E402
 import train_c45                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
 from monitor import check_drift, log_run                                     # noqa: E402
 
-FILES = ("models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_cnn.pt", "thresholds.json")
+FILES = ("models/hybrid_c45.json", "models/mark_cnn.pt", "models/stray_template.npz", "thresholds.json")
 THRESHOLDS = dict(TH, threshold_source="OOF_TRAIN_ONLY")
 
 
@@ -163,7 +164,7 @@ class RunCase(TempDirCase):
         os.makedirs(os.path.join(run, "models"))
         write(os.path.join(run, FILES[0]), json.dumps(small_tree()[0].to_dict()).encode())
         torch.save([predict.MarkCNN().state_dict()], os.path.join(run, FILES[1]))
-        torch.save([predict.StrayNet().state_dict()], os.path.join(run, FILES[2]))
+        write(os.path.join(run, FILES[2]), stray_rule.save_template(fake_template()))
         write(os.path.join(run, FILES[3]), json.dumps(THRESHOLDS).encode())
         self.write_manifest(run)
         write(os.path.join(self.results, "latest_run.txt"), run_id.encode())
@@ -209,15 +210,32 @@ class TestLoadModels(RunCase):
 
     def test_r3_threshold_ranges(self):
         run = self.make_run()
-        for change in ({"tau_cnn": -0.01}, {"tau_cnn": 1.01}, {"tau_c45": -1}, {"tau_c45": 2}, {"tau_stray": -0.5},
-                       {"tau_stray": 1.5}, {"leaf_min_n": -1}):
+        for change in ({"tau_cnn": -0.01}, {"tau_cnn": 1.01}, {"tau_c45": -1}, {"tau_c45": 2}, {"leaf_min_n": -1}):
             with self.subTest(str(change)):
                 self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **change)).encode())
                 with self.assertRaisesRegex(SystemExit, "thresholds.json"):
                     predict.load_models()
-        edges = {"tau_cnn": 0, "tau_c45": 1, "tau_stray": 1.0, "leaf_min_n": 0}
+        edges = {"tau_cnn": 0, "tau_c45": 1, "stray_rule_version": 1, "leaf_min_n": 0}
         self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **edges)).encode())
         self.assertEqual(predict.load_models()[2], edges)
+
+    def test_an_old_run_is_refused_with_a_message(self):
+        run = self.make_run()                                    # as main.py wrote it before the rule
+        os.rename(os.path.join(run, FILES[2]), os.path.join(run, "models", "stray_cnn.pt"))
+        self.assert_refused_before_load("stray_template.npz.*main.py")
+        run = self.make_run("run-2")
+        old = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "tau_stray": 0.5, "threshold_source": "OOF_TRAIN_ONLY"}
+        for content in (old, dict(THRESHOLDS, stray_rule_version=stray_rule.RULE_VERSION + 1)):
+            with self.subTest(sorted(content)):
+                self.rewrite(run, FILES[3], json.dumps(content).encode())
+                with self.assertRaisesRegex(SystemExit, "thresholds.json.*main.py"):
+                    predict.load_models()
+
+    def test_a_malformed_template_is_refused(self):
+        run = self.make_run()
+        self.rewrite(run, FILES[2], b"not a template")
+        with self.assertRaisesRegex(SystemExit, "stray_template.npz.*main.py"):
+            predict.load_models()
 
     def test_r3_other_class_names_are_refused(self):
         run = self.make_run()
@@ -273,16 +291,17 @@ class TestLoadModels(RunCase):
         MARKER.clear()
         with mock.patch.object(predict, "_read_verified", check_then_swap), \
                 mock.patch.object(torch, "load", wraps=torch.load) as tl:
-            c45, (marks, strays), th = predict.load_models()
-        self.assertEqual((c45.to_dict(), len(marks), len(strays), th), (small_tree()[0].to_dict(), 1, 1, TH))
+            c45, (marks, tpl), th = predict.load_models()
+        self.assertEqual((c45.to_dict(), len(marks), tpl.boxes, th),
+                         (small_tree()[0].to_dict(), 1, fake_template().boxes, TH))
         self.assertEqual(MARKER, [])
-        self.assertEqual([call.kwargs["weights_only"] for call in tl.call_args_list], [True, True])
+        self.assertEqual([call.kwargs["weights_only"] for call in tl.call_args_list], [True])
 
     def test_ac4_thresholds_incomplete_or_from_another_source(self):
         cases = {f"without {k}": {n: v for n, v in THRESHOLDS.items() if n != k} for k in THRESHOLDS}
         cases.update({"test source": dict(THRESHOLDS, threshold_source="OBSERVED_TEST"),
                       "null": dict(THRESHOLDS, tau_cnn=None), "text": dict(THRESHOLDS, tau_c45="0.5"),
-                      "NaN": dict(THRESHOLDS, tau_stray=float("nan")), "not an object": [1]})
+                      "NaN": dict(THRESHOLDS, tau_c45=float("nan")), "not an object": [1]})
         for i, (label, content) in enumerate(cases.items()):
             with self.subTest(label):
                 run = self.make_run(f"run-{i}")
@@ -323,7 +342,8 @@ class TestRunProvenance(PipelineCase):
         metrics = read_json(run, "metrics.json")
         sel = metrics["hybrid_selective_observed_test"]
         th = read_json(run, "thresholds.json")
-        self.assertEqual(th, {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "tau_stray", "threshold_source")},
+        self.assertEqual(th, {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "threshold_source")},
+                              "stray_rule_version": stray_rule.RULE_VERSION,
                               "limits": metrics["final_selection_used_for_selection_not_an_estimate"]["limits"]})
         self.assertEqual(th["threshold_source"], "OOF_TRAIN_ONLY")
         artifacts = read_json(run, "manifest.json")["artifacts"]
@@ -331,6 +351,7 @@ class TestRunProvenance(PipelineCase):
             self.assertEqual(artifacts[name], mf.file_sha256(os.path.join(run, name)), name)
         chain = read_json(run, "hashchain.json")[1]["data"]
         self.assertEqual(chain["hybrid_c45_sha256"], artifacts[FILES[0]])
+        self.assertEqual(chain["stray_template_sha256"], artifacts[FILES[2]])
         self.assertEqual([n for n in os.listdir(os.path.join(run, "models")) if n.endswith(".joblib")], [])
 
     def test_ac5_drift_is_never_checked_on_a_test_value(self):
@@ -374,8 +395,7 @@ class TestRunProvenance(PipelineCase):
         self.assertEqual(seen, [(7, True, ":4096:8"), (42, True, ":16:8")])
         self.assertEqual(read_json(run, "manifest.json")["compute"],
                          {"device": train_cnn.DEVICE, "deterministic": True, "cuda_version": torch.version.cuda,
-                          "num_threads": torch.get_num_threads(), "mark_ensemble_from_cache": False,
-                          "stray_ensemble_from_cache": False})
+                          "num_threads": torch.get_num_threads(), "mark_ensemble_from_cache": False})
 
     def test_ac6_train_cnn_uses_the_seed(self):
         x, y = np.zeros((2, 8, 8), np.float32), np.arange(2)
@@ -520,8 +540,8 @@ class TestRunRegistries(PipelineCase):
         flags = []
         for _ in range(2):
             compute = read_json(self.run_main(), "manifest.json")["compute"]
-            flags.append((compute["mark_ensemble_from_cache"], compute["stray_ensemble_from_cache"]))
-        self.assertEqual(flags, [(False, False), (True, True)])
+            flags.append(compute["mark_ensemble_from_cache"])
+        self.assertEqual(flags, [False, True])
 
 
 class TestManifestWrite(PipelineCase):
@@ -592,14 +612,6 @@ class TestHybridFeatures(unittest.TestCase):
         self.assertEqual(feature_c45.HYBRID_NAMES,
                          feature_c45.FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"])
 
-
-class TestStrayWeightsOnCpu(unittest.TestCase):
-    def test_stray_weights_are_loaded_on_the_cpu(self):
-        state = predict.StrayNet().state_dict()
-        with mock.patch.object(predict, "DEVICE", "cuda"), \
-                mock.patch.object(torch, "load", return_value=[state]) as load:
-            predict._load_ensemble(predict.StrayNet, b"", "stray_cnn.pt")
-        self.assertEqual(load.call_args.kwargs["map_location"], "cpu")
 
 
 if __name__ == "__main__":

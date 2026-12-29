@@ -21,7 +21,6 @@ import decision                                                              # n
 import evaluate                                                              # noqa: E402
 import main                                                                  # noqa: E402
 import predict                                                               # noqa: E402
-import stray_cnn                                                             # noqa: E402
 import train_cnn                                                             # noqa: E402
 from test_training_gates import closed, forbidden, opened                            # noqa: E402
 from test_wiring import PipelineCase, PredictCase                            # noqa: E402
@@ -72,19 +71,7 @@ def run_mark_oof(y, k, seed, fit, groups=GROUPS):
     return held
 
 
-def run_stray_oof(y, k, seed, fit, groups=GROUPS):
-    held = []
-
-    def predict_fake(model, crops):
-        held.append(crops[:, 0, 0].astype(int).tolist())
-        return np.zeros(len(crops))
-
-    with opened(), mock.patch.object(stray_cnn, "_fit", fit), mock.patch.object(stray_cnn, "predict", predict_fake):
-        stray_cnn.oof_stray(np.arange(20, dtype=np.float32)[:, None, None], y, groups, seed=seed, k=k, epochs=1)
-    return held
-
-
-RUNS = {"oof_mark_probs": run_mark_oof, "oof_stray": run_stray_oof}
+RUNS = {"oof_mark_probs": run_mark_oof}
 
 
 class TestFoldsAndSeeds(unittest.TestCase):
@@ -93,7 +80,7 @@ class TestFoldsAndSeeds(unittest.TestCase):
             seeds = []
 
             def fit(x, labels, third, fourth):
-                seeds.append(third if name == "oof_stray" else fourth)
+                seeds.append(fourth)
                 return "fake"
 
             with self.subTest(name):
@@ -115,8 +102,7 @@ class TestFoldsAndSeeds(unittest.TestCase):
 
     def test_the_gate_refuses_before_any_fold(self):
         calls = {"oof_mark_probs": (train_cnn, lambda: train_cnn.oof_mark_probs(
-                     np.zeros((20, 5, 1, 1)), np.zeros((20, 5)), k=2, groups=GROUPS, strat=Y)),
-                 "oof_stray": (stray_cnn, lambda: stray_cnn.oof_stray(np.zeros((20, 1, 1)), Y, GROUPS, k=2, epochs=1))}
+                     np.zeros((20, 5, 1, 1)), np.zeros((20, 5)), k=2, groups=GROUPS, strat=Y))}
         for name, (module, call) in calls.items():
             with self.subTest(name), closed(), forbidden((module, "_validate_group_folds")), \
                     self.assertRaises(decision.PolicyNotApprovedError):
@@ -192,9 +178,7 @@ class TestMarkCountRule(unittest.TestCase):
 class TestPipelineSeedAndRouting(PipelineCase):
     def run_main(self, count):
         self.stubs.update(predict_marks_ensemble=lambda m, C: marks(count, len(C)),
-                          oof_mark_probs=lambda C, M, **k: (marks(count, len(M)), [train_cnn.MarkCNN()]),
-                          # chỉ phiếu có dấu sai bị gắn cờ, để phiếu valid không bị cờ này che
-                          oof_stray=lambda X, y, g, **k: (y.astype(float), [stray_cnn.StrayNet()]))
+                          oof_mark_probs=lambda C, M, **k: (marks(count, len(M)), [train_cnn.MarkCNN()]))
         with self.pipeline():
             main.main()
             run = predict.mf.latest_run_dir(self.results)
@@ -246,8 +230,8 @@ class TestCacheFollowsTheFoldCode(PipelineCase):
         return self.calls[:]
 
     def test_a_change_of_fold_or_training_code_drops_the_cache(self):
-        for changed, expected in ((None, []), ("decision.py", ["mark", "stray"]), ("train_cnn.py", ["mark"]),
-                                  ("stray_cnn.py", ["stray"])):
+        for changed, expected in ((None, []), ("decision.py", ["mark"]), ("train_cnn.py", ["mark"]),
+                                  ("stray_rule.py", [])):                       # quy tắc không có cache
             with self.subTest(changed):
                 self.assertEqual(self.recomputed(changed), expected)
 
@@ -260,34 +244,6 @@ class TestLoadCnnSize(unittest.TestCase):
                 path = os.path.join(d, "m.pt")
                 train_cnn.torch.save(train_cnn.BallotCNN(5, size=size).state_dict(), path)
                 self.assertEqual(train_cnn.load_cnn(path).classifier[1].in_features, 64 * (size // 8) ** 2)
-
-
-class TestStrayInput(unittest.TestCase):
-    def test_850_by_1200_is_unchanged(self):
-        b = (np.random.default_rng(0).random((850, 1200)) > 0.999).astype(np.uint8)
-        old = np.pad(b.astype(np.float32), ((0, 2), (0, 0))).reshape(213, 4, 300, 4).max(axis=(1, 3))
-        out = stray_cnn.maxpool_input(b)
-        self.assertEqual((out.shape, out.dtype, out.tobytes()), (old.shape, old.dtype, old.tobytes()))
-
-    def test_other_sizes_are_padded_not_cut(self):
-        for shape in ((851, 1202), (849, 1199), (5, 7)):
-            b = np.zeros(shape, np.uint8)
-            b[-1, -1] = 1
-            with self.subTest(shape):
-                out = stray_cnn.maxpool_input(b)
-                self.assertEqual(out.shape, ((shape[0] + 3) // 4, (shape[1] + 3) // 4))
-                self.assertEqual(out[-1, -1], 1.0)
-
-    def test_load_inputs_refuses_another_size_by_row_number(self):
-        with tempfile.TemporaryDirectory() as d:
-            for name, shape in (("ok.png", (850, 1200)), ("bi_mat.png", (1200, 850)), ("bi_mat2.png", (851, 1200))):
-                cv2.imwrite(os.path.join(d, name), np.full(shape, 255, np.uint8))
-            self.assertEqual(stray_cnn.load_inputs(["ok.png"], d).shape, (1, 213, 300))     # đối chứng
-            for name in ("bi_mat.png", "bi_mat2.png"):
-                with self.subTest(name), self.assertRaisesRegex(ValueError, "dòng 2") as caught:
-                    stray_cnn.load_inputs(["ok.png", name], d)
-                self.assertNotIn("bi_mat", str(caught.exception))
-                self.assertNotIn(d, str(caught.exception))
 
 
 BOX = [10, 10, 40, 40]
@@ -348,11 +304,11 @@ class TestPredictLayout(PredictCase):
 class TestPredictRouting(PredictCase):
     def test_predict_results_stay(self):
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
         for count in range(6):
             with self.subTest(count=count), \
                     mock.patch.multiple(predict, predict_marks_ensemble=lambda *a: marks(count),
-                                        predict_ensemble=lambda *a: np.zeros(1)):
+                                        has_stray=lambda *a: False):
                 r = predict.predict_one(os.path.join(self.raw, "0.png"), c45, (None, None), th, {})
                 review = count in (0, 4, 5)
                 self.assertEqual(r["status"], "PENDING_REVIEW" if review else "AUTO_CLASSIFIED")

@@ -115,7 +115,43 @@ không dùng Validation và Test của seed 42 để chỉnh. Không phương á
 Mẫu văn bản: "Tôi, PM, cho phép <người> chạy một lượt `python main.py` gồm huấn luyện và nested OOF, mã commit <sha>,
 máy <máy>, dữ liệu giả lập seed <seed>, hạn <ngày>, chính sách D-18/B2 không đổi."
 
-## 5. Quyết định cần PM
+## 5. Quyết định của PM
 
-1. Cho phép làm phương án D (chỉ viết mã và đo, không huấn luyện), hay đi thẳng E.
-2. Seed và thời hạn cho lượt chạy mới.
+1. Ngày 2026-12-29 PM cho phép làm phương án D: thay cờ StrayNet bằng luật đã đo ở W1, sửa `main.py`, `predict.py`,
+   `configs/config.yaml`, không huấn luyện. Mục 6 mô tả bản đã làm; mục 2 và 3 giữ lại làm lịch sử.
+2. Còn chờ PM: seed dữ liệu và thời hạn cho lượt chạy mới.
+
+## 6. Phương án D đã làm: `src/stray_rule.py`
+
+**Vì sao.** Lượt 2026-12-28 ([hồ sơ](../evidence/RUN_2026-12-28.md)): StrayNet gắn cờ 78.9% phiếu OOF Train và 100%
+Validation. Bỏ hẳn cờ thì selective risk trên OOF Train là 0.108, nên vẫn cần một cờ.
+
+**Luật.** Giữ nguyên luật và mọi hằng số của [phép đo W1](../audit/stray_pattern_measurement_2026-12-28.md), không chỉnh
+theo lượt chạy nào. Cờ là đúng/sai cho từng phiếu, chỉ OR vào quyết định chờ duyệt. Điểm của luật không vào C4.5.
+
+- Không huấn luyện, không chọn ngưỡng: `tau_stray` và `recall_targets` không còn. Phần chọn C4.5 và các ngưỡng tin cậy
+  giữ nguyên. Nhãn `n_strays` chỉ còn dùng để báo cáo recall và báo nhầm của luật.
+- Cờ của Observed Test chỉ được tính sau khi cấu hình đã khóa.
+- Bản vẽ thẻ lưu trong run (`models/stray_template.npz`), có hash trong manifest; `predict.py` dùng đúng bản đó nên
+  không cần font. `thresholds.json` ghi `stray_rule_version`; khác phiên bản thì `predict.py` từ chối.
+- Ảnh không khớp bản vẽ thẻ: `main.py` dừng; `predict.py` chuyển phiếu sang `PENDING_REVIEW`. Phép khớp rất chặt: thiếu
+  `--layout`, gần như mọi ảnh bị xoay đều chuyển duyệt. Phép khớp không bắt được mọi font sai (một cặp font khác nhau vừa
+  lọt ngưỡng), nên `main.py` in tỷ lệ báo nhầm trên Train ngay sau bước này: tỷ lệ cao bất thường thì dừng lượt chạy.
+- **Không tương thích ngược:** run cũ (có `stray_cnn.pt`) không dùng được với `predict.py` mới.
+
+**Đo trước khi làm, chỉ suy luận.** Cây C4.5 và MarkCNN của run 2026-12-28, trên 1000 phiếu giả lập mới (seed 64001,
+64002, 100 phiếu mỗi nhãn). Không huấn luyện, không chọn gì theo các số này, không dùng Observed Test.
+
+| Cờ dùng | Coverage (≥ 0.72) | Selective risk (≤ 0.02) | Interception (≥ 0.98) |
+|---|---|---|---|
+| Luật, với `leaf_min_n` 60 và `tau_cnn` 0.99 của run đó | 0.747 | **0.031** | 0.992 |
+| Cờ hoàn hảo (nhãn thật), cùng hai ngưỡng | 0.745 | **0.023** | 1.000 |
+
+Recall của luật 0.870, báo nhầm 0.007. Đọc bảng này:
+
+- Coverage có cơ sở để đạt. **Selective risk có thể vẫn trượt**: hai ngưỡng ở trên được chọn cho cờ cũ, lượt chạy mới sẽ
+  chọn lại, kết quả chưa biết.
+- Luật thấy 0/22 dấu `partial_20` (W1: 1/81). Đây là giới hạn đã biết của luật.
+- Ngay cả cờ hoàn hảo cũng để lại lỗi, chủ yếu `erased` và `multi_mark` bị đoán lẫn nhau. Phần đó không thuộc cờ này.
+
+**Chưa kiểm:** lượt `main.py` đầy đủ với luật (**NOT RUN**); ảnh quét thật; các giới hạn ở mục 4 của phép đo W1.

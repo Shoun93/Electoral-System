@@ -1,4 +1,4 @@
-"""WP-J: cổng CUDA trước lượt chạy thật, cho cả ba mạng, trong chế độ tất định của main.py. Không bước tối ưu nào.
+"""WP-J: cổng CUDA trước lượt chạy thật, cho cả hai mạng, trong chế độ tất định của main.py. Không bước tối ưu nào.
 Tên file không khớp test*.py nên `discover` không nạp (run_msr.py coi mọi phép thử bị bỏ qua là thiếu bằng chứng).
 Chạy riêng: python -m unittest tests.cuda_gate -v
 Không có CUDA thì kết thúc bằng FAILED, không bao giờ "OK (skipped)".
@@ -13,7 +13,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
 import numpy as np                                                            # noqa: E402
 import torch                                                                  # noqa: E402
 
-from test_wpj_straynet_device import SEED, FakeAdam, main, pictures, stray_cnn, train_cnn   # noqa: E402
+from test_wpj_device import SEED, FakeAdam, main, pictures, train_cnn   # noqa: E402
 
 NO_CUDA = "NOT RUN: cần GPU NVIDIA có CUDA; cổng này CHƯA đạt"
 
@@ -49,16 +49,17 @@ class OtherNetworkTests(unittest.TestCase):
                       (torch.arange(n) % 2).float(), max_shift=3)
 
 
-class StrayFitTests(unittest.TestCase):
+class MarkFitTests(unittest.TestCase):
     def test_fit_runs_on_the_gpu(self):
-        x = (torch.rand(40, 213, 300, generator=torch.Generator().manual_seed(SEED)) < 0.05).float().numpy()
-        with mock.patch.object(stray_cnn.torch.optim, "Adam", FakeAdam):       # không cập nhật trọng số
-            model = stray_cnn._fit(x, np.arange(40) % 2, SEED, epochs=1)
+        x = (torch.rand(40, 48, 48, generator=torch.Generator().manual_seed(SEED)) < 0.05).float().numpy()
+        hp = dict(main.CFG["mark_cnn"], epochs=1)
+        with mock.patch.object(train_cnn.torch.optim, "Adam", FakeAdam):       # không cập nhật trọng số
+            model = train_cnn._fit_mark_cnn(x, np.arange(40) % 2, hp, SEED)
         gpu = torch.zeros(1).to("cuda").device.type
-        self.assertEqual(stray_cnn.DEVICE, "cuda")
+        self.assertEqual(train_cnn.DEVICE, "cuda")
         self.assertEqual(FakeAdam.devices, {gpu})
         self.assertEqual({p.device.type for p in model.parameters()}, {gpu})
-        self.assertEqual(stray_cnn.predict(model, x).shape, (40,))
+        self.assertEqual(train_cnn.predict_marks(model, x.reshape(8, 5, 48, 48)).shape, (8, 5))
 
 
 class CudaTests(unittest.TestCase):
@@ -66,23 +67,29 @@ class CudaTests(unittest.TestCase):
 
     def nets(self):
         torch.manual_seed(SEED)
-        cpu = stray_cnn.StrayNet()
-        gpu = stray_cnn.StrayNet().to("cuda")
+        cpu = train_cnn.MarkCNN(48)
+        gpu = train_cnn.MarkCNN(48).to("cuda")
         gpu.load_state_dict(cpu.state_dict())
         return cpu, gpu
 
     def gradients(self, model, device):
-        x = torch.from_numpy(pictures(8, 64))[:, None].to(device)
+        x = torch.from_numpy(pictures(8, 48))[:, None].to(device)
         y = (torch.arange(8) % 2).float().to(device)
-        loss = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(3.0).to(device))(model.train()(x), y)
+        model.train()
+        for layer in model.modules():                  # dropout ngẫu nhiên khác nhau giữa CPU và GPU
+            if isinstance(layer, torch.nn.Dropout):
+                layer.eval()
+        loss = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(3.0).to(device))(model(x), y)
         loss.backward()
         return [loss.detach().cpu()] + [p.grad.cpu() for p in model.parameters()]
 
+    def probabilities(self, model, device):
+        with torch.no_grad():
+            return torch.sigmoid(model.eval()(torch.from_numpy(pictures(8, 48))[:, None].to(device))).cpu().numpy()
+
     def test_same_weights_give_the_same_probabilities(self):
         cpu, gpu = self.nets()
-        x = pictures(8, 64)
-        np.testing.assert_allclose(stray_cnn.predict(gpu.eval(), x), stray_cnn.predict(cpu.eval(), x), rtol=0,
-                                   atol=1e-5)
+        np.testing.assert_allclose(self.probabilities(gpu, "cuda"), self.probabilities(cpu, "cpu"), rtol=0, atol=1e-5)
 
     def test_one_backward_pass_agrees(self):
         # float32 cộng theo thứ tự khác trên cuDNN và oneDNN: sai lệch tương đối cỡ 1e-6 mỗi phép; qua 3 khối

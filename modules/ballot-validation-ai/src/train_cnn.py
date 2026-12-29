@@ -22,7 +22,7 @@ from privacy import EVALUATION_LABEL
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # PyTorch mặc định dùng TF32 cho tích chập trên GPU đời mới: gradient lệch CPU và cổng CUDA trượt. Tắt để tính đủ
-# float32 như CPU. Mọi module có mạng đều import DEVICE từ đây, nên hai cờ có hiệu lực cho cả ba mạng.
+# float32 như CPU. Mọi module có mạng đều import DEVICE từ đây, nên hai cờ có hiệu lực cho cả hai mạng.
 torch.backends.cudnn.allow_tf32 = False
 torch.backends.cuda.matmul.allow_tf32 = False
 

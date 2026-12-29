@@ -523,12 +523,12 @@ class TestPredictPrivacy(PredictCase):
     def console(self, marks, label, *argv, typed=()):
         """Mọi chữ predict.main() in ra (stdout và stderr), bỏ tên ngẫu nhiên của ảnh đánh dấu."""
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[label]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, "tau_stray": 2.0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
         out = io.StringIO()
         with mock.patch.dict(predict.CFG, {"results_dir": self.results}), \
                 mock.patch.multiple(predict, load_models=lambda: (c45, (None, None), th),
                                     predict_marks_ensemble=lambda *a: np.array([marks]),
-                                    predict_ensemble=lambda *a: np.zeros(1)), \
+                                    has_stray=lambda *a: False), \
                 mock.patch("sys.argv", ["predict.py", *argv]), mock.patch("builtins.input", side_effect=[*typed, ""]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             predict.main()

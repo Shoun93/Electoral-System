@@ -64,12 +64,12 @@ class TestPreflightStorage(PipelineCase):
 
 class TestThresholdStatus(PredictCase):
     def load(self, **extra):
-        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, tau_stray=0.5,
+        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, stray_rule_version=1,
                                threshold_source="OOF_TRAIN_ONLY", **extra))
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             th = predict.load_thresholds(data.encode(), "thresholds.json")
-        self.assertEqual(set(th), {"tau_cnn", "tau_c45", "leaf_min_n", "tau_stray"})
+        self.assertEqual(set(th), {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version"})
         return err.getvalue()
 
     def test_one_warning_when_the_limits_are_missed_or_not_recorded(self):
@@ -289,17 +289,17 @@ class TestRunLog(PipelineCase):
     def test_start_and_end_of_stages_ensembles_and_outer_folds(self):
         fake = self.stubs["nested_group_oof"]
 
-        def nested(F, y, groups, has_stray, stage1, seed=42):
+        def nested(F, y, groups, stray_flag, stage1, seed=42):
             rows = np.arange(len(y))
             for k in range(2):
                 stage1(rows[k::2], rows[1 - k::2])
-            return fake(F, y, groups, has_stray, stage1, seed=seed)
+            return fake(F, y, groups, stray_flag, stage1, seed=seed)
 
         self.stubs["nested_group_oof"] = nested
         self.run_main()
         text = self.log()
         for name in ("tiền xử lý", "baseline và C4.5 đối chứng", "CNN toàn ảnh", "ensemble CNN theo ô",
-                     "ensemble CNN dấu ngoài ô", "fold ngoài 1", "fold ngoài 2", "chọn cấu hình"):
+                     "luật dấu ngoài ô", "fold ngoài 1", "fold ngoài 2", "chọn cấu hình"):
             with self.subTest(name):
                 self.assertEqual(len(re.findall(rf"\[bước\] {re.escape(name)}: bắt đầu\n", text)), 1, text)
                 self.assertEqual(len(re.findall(rf"\[bước\] {re.escape(name)}: xong sau \d+\.\d s\n", text)), 1, text)
