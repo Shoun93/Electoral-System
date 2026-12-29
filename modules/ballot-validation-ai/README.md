@@ -137,7 +137,8 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
   nhỏ thì phải **đo lại và giải thích**, không lặng lẽ nới dung sai. `src/train_cnn.py` tắt TF32 (PyTorch mặc định bật cho
   tích chập), để GPU tính đủ float32 như CPU. Đo ngày 2026-12-28 trên RTX 4050 Laptop (WSL2, driver 576.80) với torch
   `2.13.0+cu129` (bản thay thế, không phải bản ghim): trước khi tắt TF32 cổng đạt 5/6, sau khi tắt đạt 6/6, dung sai không
-  đổi. Hai số đó đo với StrayNet, trước khi StrayNet được thay. Với `torch==2.16.0` bản ghim (`+cu132`): **NOT RUN**, driver phải từ 580 trở lên.
+  đổi. Hai số đó đo với StrayNet. Sau khi StrayNet được thay,
+  cổng (nay so CPU với GPU trên MarkCNN) đạt 6/6 ngày 2026-12-29, cùng máy và cùng torch. Với `torch==2.16.0` bản ghim (`+cu132`): **NOT RUN**, driver phải từ 580 trở lên.
 - CPU và GPU **không cho trọng số giống hệt từng bit** sau huấn luyện: một lượt chạy phải ở trên một thiết bị từ đầu đến
   cuối. Khóa cache của ensemble chứa `cpu` hoặc `cuda`: cache của lượt chạy CPU không được dùng trong lượt chạy
   CUDA và ngược lại. Khóa **không** chứa loại GPU hay phiên bản CUDA/torch.

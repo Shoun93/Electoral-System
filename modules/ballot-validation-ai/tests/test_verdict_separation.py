@@ -264,7 +264,7 @@ class TestVerdictSeparation(TempDirCase):
 
     def test_the_real_rule_refuses_a_blank_page(self):
         tpl = stray_rule.build_template()
-        r = predict.predict_one(self.img, FakeC45("valid"), ([predict.MarkCNN().eval()], tpl), TH, {})
+        r = predict.predict_one(self.img, FakeC45("valid"), ([predict.MarkCNN().to(predict.DEVICE).eval()], tpl), TH, {})
         self.assertEqual(r["status"], "PENDING_REVIEW")
         self.assertIn(predict.MISMATCH_REASON, r["reason"])
 

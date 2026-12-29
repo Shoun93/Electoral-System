@@ -142,6 +142,14 @@ class TestIsolation(unittest.TestCase):
         for _, held in calls:
             self.assertTrue(out["pending"][held][FLAG[held]].all())
 
+    def test_the_inner_search_of_a_fold_gets_the_flags_of_its_training_rows(self):
+        with mock.patch.object(decision, "_search_grid", wraps=decision._search_grid) as search:
+            _, calls, _ = run()
+        self.assertEqual(len(search.call_args_list), len(calls))
+        for call, (train, _) in zip(search.call_args_list, calls):
+            self.assertTrue(FLAG[train].any())
+            np.testing.assert_array_equal(call.args[5], FLAG[train])
+
     def test_the_seed_reaches_every_fold_maker(self):
         seeds = []
         real = decision.oof_c45

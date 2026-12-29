@@ -253,14 +253,18 @@ def _run(run_id, run_dir, results_dir):
                "rule_status": {"status": RULE_STATUS, "owner": RULE_OWNER}}
     expected_rows = {"tr": len(tr), "va": len(va), "te": len(te)}
 
-    # Cờ dấu ngoài ô là luật xử lý ảnh, không học gì. Tính trước khi huấn luyện để sai font thì dừng ngay; của Test
-    # chỉ được tính sau khi đã chọn xong cấu hình.
+    # Cờ dấu ngoài ô là luật xử lý ảnh, không học gì. Tính trước khi huấn luyện: sai font thường dừng ở đây, không phải
+    # luôn luôn; tỉ lệ báo nhầm in ngay bên dưới cho thấy phần còn lại. Cờ của Test chỉ tính sau khi đã chọn cấu hình.
     with _stage("luật dấu ngoài ô"):
         template = build_template()
         sec._atomic_write_restricted(os.path.join(models_dir, "stray_template.npz"), save_template(template))
         with open(abspath(CFG["data"]["boxes_json"]), encoding="utf-8") as stream:
             layouts = json.load(stream)
         flag_tr = stray_flags(files[tr], raw_dir, layouts, template, rows=tr)
+    # n_strays chỉ để báo cáo, không vào quyết định nào.
+    r = metrics["stray_rule_train"] = stray_rule_report(has_stray[tr], flag_tr)
+    print(f"[dấu ngoài ô] Train: recall={r['recall']} ({r['n_flagged_with_stray']}/{r['n_with_stray']}), "
+          f"báo nhầm={r['false_alarm']} ({r['n_flagged_without_stray']}/{r['n_without_stray']})", flush=True)
 
     with _stage("baseline và C4.5 đối chứng"):
         baselines = train_baselines(F[tr], y[tr])
@@ -311,8 +315,6 @@ def _run(run_id, run_dir, results_dir):
         best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, flag_tr, seed=seed)             # khóa trước Test
     # Từ đây mới được đọc nhãn Test.
     flag_te = stray_flags(files[te], raw_dir, layouts, template, rows=te)
-    # n_strays chỉ để báo cáo, không vào quyết định nào.
-    metrics["stray_rule_train"] = stray_rule_report(has_stray[tr], flag_tr)
     metrics["stray_rule_observed_test"] = stray_rule_report(has_stray[te], flag_te)
     test_preds = {}
     for name, model in baselines.items():
@@ -380,9 +382,6 @@ def _run(run_id, run_dir, results_dir):
     missing = sum(not fold["limits"]["met"] for fold in metrics["nested_outer_folds"])
     print(f"[D-18] số fold ngoài chọn cấu hình trượt giới hạn: {missing}/{len(nested['folds'])}")
     print(f"[Observed Test — descriptive only] {sel}")
-    r = metrics["stray_rule_train"]
-    print(f"[dấu ngoài ô] Train: recall={r['recall']} ({r['n_flagged_with_stray']}/{r['n_with_stray']}), "
-          f"báo nhầm={r['false_alarm']} ({r['n_flagged_without_stray']}/{r['n_without_stray']})")
 
     status_te = ["PENDING_REVIEW" if pend_te[k] else "AUTO_CLASSIFIED" for k in range(len(te))]
     # A02: không cột tên file; mỗi file theo bản ghi có một thứ tự ngẫu nhiên riêng.

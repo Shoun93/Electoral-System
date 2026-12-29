@@ -9,6 +9,7 @@ must be drawn with the fonts the data was drawn with.
 import importlib.util
 import io
 import math
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -187,5 +188,6 @@ def stray_flags(files, raw_dir, layouts, tpl, rows=None):
         except TemplateMismatch:
             raise ValueError(f"Ảnh {where} không khớp mẫu in hoặc ROI") from None
 
-    with ThreadPoolExecutor(THREADS) as pool:
+    # read_gray dùng catch_warnings, không an toàn luồng: lớp ngoài này trả lại cài đặt cảnh báo sau khi pool xong.
+    with warnings.catch_warnings(), ThreadPoolExecutor(THREADS) as pool:
         return np.array(list(pool.map(flag, zip(range(len(files)) if rows is None else rows, files))), dtype=bool)

@@ -1,10 +1,14 @@
 """Luật xử lý ảnh cho dấu ngoài ô (src/stray_rule.py). Ảnh tổng hợp; không huấn luyện."""
 import io
 import os
+import pickle
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import warnings
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -12,7 +16,19 @@ from PIL import ImageDraw
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
+import preprocess                                                            # noqa: E402
 import stray_rule                                                            # noqa: E402
+
+RAN = []
+
+
+def mark_ran():
+    RAN.append(1)
+
+
+class Payload:
+    def __reduce__(self):
+        return mark_ran, ()
 
 class TestStrayRule(unittest.TestCase):
     """The printed card is drawn on the fly with whatever font the generator finds."""
@@ -116,6 +132,18 @@ class TestTemplateFile(TemplateCase):
                 stray_rule.load_template(data)
 
 
+    def test_no_pickle_in_the_content_is_run(self):
+        pickle.loads(pickle.dumps(Payload()))                                # đối chứng: payload có tác dụng thật
+        self.assertEqual(RAN, [1])
+        RAN.clear()
+        good = {"printed": self.tpl.printed, "ignore": self.tpl.ignore, "excluded": np.array(self.tpl.excluded)}
+        for name, data in (("plain pickle", pickle.dumps(Payload())),
+                           ("object array", npz(**good, boxes=np.array([Payload()], dtype=object)))):
+            with self.subTest(name), self.assertRaises(ValueError):
+                stray_rule.load_template(data)
+            self.assertEqual(RAN, [], name)
+
+
 class TestStrayFlags(TemplateCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -132,6 +160,8 @@ class TestStrayFlags(TemplateCase):
         cv2.imwrite(os.path.join(self.raw, "bi_mat_co.png"), np.full((425, 600), 255, np.uint8))
         with open(os.path.join(self.raw, "bi_mat_hong.png"), "wb") as f:
             f.write(b"x")
+        cv2.imwrite(os.path.join(self.raw, "bi_mat_to.png"),                # thẻ khớp mẫu, chỉ khác cỡ
+                    np.pad(np.asarray(clean), ((0, 10), (0, 10)), constant_values=255))
         entry = {"boxes": [list(b) for b in boxes]}
         self.layouts = {name: entry for name in os.listdir(self.raw)}
 
@@ -149,7 +179,7 @@ class TestStrayFlags(TemplateCase):
         cv2.imwrite(os.path.join(self.raw, "bi_mat_khuyet.png"), np.full((850, 1200), 255, np.uint8))
         cv2.imwrite(os.path.join(self.raw, "bi_mat_thieu.png"), np.full((850, 1200), 255, np.uint8))
         for name in ("bi_mat_trang.png", "bi_mat_co.png", "bi_mat_hong.png", "bi_mat_thieu.png",
-                     "bi_mat_khuyet.png", "bi_mat_khong_co.png", "../bi_mat.png"):
+                     "bi_mat_khuyet.png", "bi_mat_khong_co.png", "../bi_mat.png", "bi_mat_to.png"):
             with self.subTest(name):
                 with self.assertRaises(ValueError) as caught:
                     self.flags(["sach.png", name])
@@ -159,6 +189,52 @@ class TestStrayFlags(TemplateCase):
                 self.assertTrue(caught.exception.__suppress_context__ or caught.exception.__context__ is None)
                 with self.assertRaisesRegex(ValueError, "dòng 42 "):          # dòng của manifest do người gọi đưa vào
                     self.flags(["sach.png", name], rows=[7, 41])
+
+    def test_non_finite_boxes_are_a_layout_error(self):
+        good = self.layouts["sach.png"]["boxes"]
+        for value in (float("nan"), float("inf")):
+            self.layouts["bi_mat_dau.png"] = {"boxes": [[value] + list(good[0][1:])] + good[1:]}
+            with self.subTest(value), self.assertRaisesRegex(ValueError, "sai ROI của ảnh ở dòng 2 "):
+                self.flags(["sach.png", "bi_mat_dau.png"])
+
+    def test_the_warning_settings_are_left_as_they_were(self):
+        """read_gray uses catch_warnings, which restores wrongly when two threads overlap. The header reads are
+        ordered here so that they do: the second enters while the first is inside, and leaves after it."""
+        real_fit, real_open, real_read = preprocess._tiff_values_fit, preprocess.Image.open, np.fromfile
+        first_inside, second_inside, first_left = threading.Event(), threading.Event(), threading.Event()
+        order, lock = [], threading.Lock()
+
+        def fit(*args):                                  # ngay trước catch_warnings: luồng thứ hai đợi ở đây
+            with lock:
+                order.append(threading.get_ident())
+            if order[0] != threading.get_ident():
+                self.assertTrue(first_inside.wait(10))
+            return real_fit(*args)
+
+        def opened(*args, **kwargs):                     # bên trong catch_warnings
+            if order[0] == threading.get_ident():
+                first_inside.set()
+                self.assertTrue(second_inside.wait(10))
+            else:
+                second_inside.set()
+                self.assertTrue(first_left.wait(10))
+            return real_open(*args, **kwargs)
+
+        def read(*args, **kwargs):                       # đọc sau khi đã ra khỏi catch_warnings
+            if order[0] == threading.get_ident():
+                first_left.set()
+            return real_read(*args, **kwargs)
+
+        with warnings.catch_warnings():                  # không để phép thử khác bị ảnh hưởng
+            warnings.resetwarnings()                     # phép thử trước có thể đã làm rò đúng bộ lọc đang tìm
+            warnings.simplefilter("default")
+            filters, show = list(warnings.filters), warnings.showwarning
+            with mock.patch.object(preprocess, "_tiff_values_fit", fit), \
+                    mock.patch.object(preprocess.Image, "open", opened), mock.patch.object(np, "fromfile", read):
+                self.flags(["sach.png", "sach.png"])
+            self.assertEqual(len(set(order)), 2)
+            self.assertEqual(warnings.filters, filters)
+            self.assertIs(warnings.showwarning, show)
 
     def test_the_rule_imports_without_torch(self):
         code = "import sys; sys.path.insert(0, sys.argv[1]); import stray_rule; assert 'torch' not in sys.modules"

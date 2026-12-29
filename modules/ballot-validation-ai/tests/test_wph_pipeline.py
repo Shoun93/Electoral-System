@@ -1,5 +1,6 @@
 """WP-H: main.py chọn cấu hình bằng nested group-aware OOF. Không huấn luyện, không OOF thật: C4.5 và mọi hàm
 huấn luyện là hàm giả ghi lại đầu vào, dữ liệu giả; khóa phê duyệt chỉ mở trong bộ nhớ của test."""
+import csv
 import io
 import json
 import os
@@ -169,6 +170,25 @@ class TestIsolationInThePipeline(NestedCase):
                 "n_flagged_without_stray": int((~truth & flag).sum()),
                 "false_alarm": round(float(flag[~truth].mean()), 4)}, name)
         self.assertIn(f"recall={metrics['stray_rule_train']['recall']}", self.printed)
+
+    def test_a_flagged_test_row_goes_to_review(self):
+        self.flagged[:] = False
+        self.run_main()
+        control = self.read_json("metrics.json")["hybrid_selective_observed_test"]
+        self.assertLess(control["n_pending"], len(self.te))          # đối chứng: không cờ thì có phiếu tự động
+        self.flagged[self.te] = True
+        self.run_main()
+        report = self.read_json("metrics.json")["hybrid_selective_observed_test"]
+        self.assertEqual((report["n_pending"], report["n_auto"]), (len(self.te), 0))
+        with open(os.path.join(self.run_dir, "predictions.csv"), encoding="utf-8") as f:
+            self.assertEqual({r["status"] for r in csv.DictReader(f)}, {"PENDING_REVIEW"})
+
+    def test_the_train_figures_of_the_rule_are_printed_before_any_training(self):
+        self.run_main()
+        self.assertEqual(self.printed.count("[dấu ngoài ô] Train:"), 1)
+        line = self.printed.index("[dấu ngoài ô] Train:")
+        self.assertLess(self.printed.index("[bước] luật dấu ngoài ô: xong"), line)
+        self.assertLess(line, self.printed.index("[bước] baseline và C4.5 đối chứng: bắt đầu"))
 
     def test_the_labels_of_stray_marks_enter_no_decision(self):
         def decisions():

@@ -134,7 +134,9 @@ theo lượt chạy nào. Cờ là đúng/sai cho từng phiếu, chỉ OR vào 
 - Cờ của Observed Test chỉ được tính sau khi cấu hình đã khóa.
 - Bản vẽ thẻ lưu trong run (`models/stray_template.npz`), có hash trong manifest; `predict.py` dùng đúng bản đó nên
   không cần font. `thresholds.json` ghi `stray_rule_version`; khác phiên bản thì `predict.py` từ chối.
-- Ảnh không khớp bản vẽ thẻ: `main.py` dừng; `predict.py` chuyển phiếu sang `PENDING_REVIEW`.
+- Ảnh không khớp bản vẽ thẻ: `main.py` dừng; `predict.py` chuyển phiếu sang `PENDING_REVIEW`. Phép khớp rất chặt: thiếu
+  `--layout`, gần như mọi ảnh bị xoay đều chuyển duyệt. Phép khớp không bắt được mọi font sai (một cặp font khác nhau vừa
+  lọt ngưỡng), nên `main.py` in tỷ lệ báo nhầm trên Train ngay sau bước này: tỷ lệ cao bất thường thì dừng lượt chạy.
 - **Không tương thích ngược:** run cũ (có `stray_cnn.pt`) không dùng được với `predict.py` mới.
 
 **Đo trước khi làm, chỉ suy luận.** Cây C4.5 và MarkCNN của run 2026-12-28, trên 1000 phiếu giả lập mới (seed 64001,
