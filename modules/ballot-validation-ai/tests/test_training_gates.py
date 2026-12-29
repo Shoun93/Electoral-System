@@ -121,12 +121,14 @@ class TestOofWithFakes(unittest.TestCase):
 
         def predict(model, crops):
             held.append(crops[:, 0, 0, 0].astype(int).tolist())
-            return np.zeros((len(crops), 5))
+            return np.full((len(crops), 5, 3), 1 / 3)
 
         with opened(), forbidden(*MARK_REAL), mock.patch.object(train_cnn, "_fit_mark_cnn", fit), \
                 mock.patch.object(train_cnn, "predict_marks", predict):
-            _, models = train_cnn.oof_mark_probs(C, np.zeros((20, 5)), k=2, groups=self.GROUPS, strat=self.Y,
-                                                 return_models=True)
+            probs, models = train_cnn.oof_mark_probs(C, np.zeros((20, 5)), k=2, groups=self.GROUPS, strat=self.Y,
+                                                     return_models=True)
+        self.assertEqual((probs.shape, probs.dtype), ((20, 5, 3), np.float64))
+        np.testing.assert_array_equal(probs, 1 / 3)
         self.assertEqual(models, ["fake", "fake"])
         self.check_splits(trained, held, 2)
 

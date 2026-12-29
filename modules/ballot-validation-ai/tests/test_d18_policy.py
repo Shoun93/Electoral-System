@@ -216,6 +216,7 @@ class TestReports(unittest.TestCase):
 class TestPipelineReports(NestedCase):
     def test_metrics_carry_the_d18_reports(self):
         calls = []
+        self.data["M"] = np.tile([1, 2, 0, 0, 0], (len(self.data["y"]), 1))     # mạng giả đọc [1, 1, 0, 0, 0]
         with mock.patch.object(main, "blank_report", wraps=evaluate.blank_report) as blank, \
                 mock.patch.object(main, "invalid_to_valid_report", wraps=evaluate.invalid_to_valid_report) as invalid, \
                 mock.patch.object(main, "mark_box_report", wraps=evaluate.mark_box_report) as marks:
@@ -242,10 +243,13 @@ class TestPipelineReports(NestedCase):
         self.assertIn("independent rows", metrics["invalid_to_valid_outer_oof"]["note"])
         self.assertIn("N_invalid", metrics["invalid_to_valid_outer_oof"])
         for call, rows in zip(marks.call_args_list, (self.tr, self.te)):
-            np.testing.assert_array_equal(call.args[0], M[rows])
+            np.testing.assert_array_equal(call.args[0], M[rows] > 0)
+            np.testing.assert_allclose(call.args[1], np.tile([0.9, 0.9, 0, 0, 0], (len(rows), 1)))
         self.assertEqual(metrics["mark_cnn_box_train_oof"]["n_boxes"], 5 * len(self.tr))
         self.assertEqual(metrics["mark_cnn_box_observed_test"]["n_boxes"], 5 * len(self.te))
-        self.assertIn("mark_cnn_box_accuracy_observed_test", metrics)
+        self.assertEqual(metrics["mark_cnn_box_accuracy_observed_test"], 1.0)    # có dấu hay không
+        self.assertEqual(metrics["mark_cnn_box_type_accuracy_train_oof"], 0.8)   # đúng cả loại dấu
+        self.assertEqual(metrics["mark_cnn_box_type_accuracy_observed_test"], 0.8)
 
 
 class TestLimitsInThePipeline(NestedCase):

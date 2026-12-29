@@ -6,6 +6,7 @@ import importlib.util
 import inspect
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -23,7 +24,7 @@ import main                                                                  # n
 import predict                                                               # noqa: E402
 import train_cnn                                                             # noqa: E402
 from test_training_gates import closed, forbidden, opened                            # noqa: E402
-from test_wiring import PipelineCase, PredictCase                            # noqa: E402
+from test_wiring import PipelineCase, PredictCase, three                     # noqa: E402
 
 GROUPS = np.array([f"g{i // 2}" for i in range(20)])
 Y = np.arange(20) // 2 % 2
@@ -63,7 +64,7 @@ def run_mark_oof(y, k, seed, fit, groups=GROUPS):
 
     def predict_marks(model, crops):
         held.append(crops[:, 0, 0, 0].astype(int).tolist())
-        return np.zeros((len(crops), 5))
+        return three(np.zeros((len(crops), 5)))
 
     with opened(), mock.patch.object(train_cnn, "_fit_mark_cnn", fit), \
             mock.patch.object(train_cnn, "predict_marks", predict_marks):
@@ -132,6 +133,7 @@ class TestGridSearch(unittest.TestCase):
         proba = np.eye(5)[[0, 0, 0, 1]]
         p_marks = np.zeros((4, 5))
         p_marks[2, 0] = 0.9
+        p_marks = three(p_marks)
 
         def oof(H, y, groups, hp, k=None, seed=None):
             seen["seed"] = seed
@@ -142,9 +144,11 @@ class TestGridSearch(unittest.TestCase):
             return {"oof": {}}
 
         grid = {"grid_min_leaf": [3], "grid_cf": [0.25], "grid_leaf_min_n": [0]}
-        for extra, expected in ((None, [True, True, False, False]), ([False, False, True, False],
-                                                                      [True, True, True, False])):
-            with self.subTest(extra=extra), opened(), mock.patch.object(decision, "oof_c45", oof), \
+        none, stray, spill, spill_blank = (np.zeros((4, 2), bool) for _ in range(4))
+        stray[2, 0] = spill[2, 1] = spill_blank[3, 1] = True
+        for extra, expected in ((none, [True, True, False, False]), (stray, [True, True, True, False]),
+                                (spill, [True, True, True, False]), (spill_blank, [True, True, False, False])):
+            with self.subTest(extra=extra.tolist()), opened(), mock.patch.object(decision, "oof_c45", oof), \
                     mock.patch.object(decision, "select_tau", select):
                 decision._search_grid(np.zeros((4, 1)), [0] * 4, [0] * 4, p_marks, grid, extra, 7)
                 self.assertEqual(seen, {"seed": 7, "extra": expected})
@@ -157,7 +161,7 @@ class TestGridSearch(unittest.TestCase):
 def marks(count, rows=1):
     p = np.zeros((rows, 5))
     p[:, :count] = 0.9
-    return p
+    return three(p)
 
 
 class TestMarkCountRule(unittest.TestCase):
@@ -168,7 +172,7 @@ class TestMarkCountRule(unittest.TestCase):
                     self.assertEqual(decision.review_by_mark_count([label], marks(count)).tolist(),
                                      [label == 0 and count in (0, 4, 5)])
         # 0.5 chưa là dấu: còn 1 ô (không chờ duyệt); nếu tính cả 0.5 thì thành 4 ô (chờ duyệt)
-        self.assertEqual(decision.review_by_mark_count([0], [[0.9, 0.5, 0.5, 0.5, 0.0]]).tolist(), [False])
+        self.assertEqual(decision.review_by_mark_count([0], three([[0.9, 0.5, 0.5, 0.5, 0.0]])).tolist(), [False])
 
     def test_docstring_keeps_the_legal_marker(self):
         for text in ("[Legal confirmation needed]", "A-008"):
@@ -301,6 +305,37 @@ class TestPredictLayout(PredictCase):
                 self.assertIn("Nhãn kỹ thuật", self.run_cli(*argv, "--synthetic-debug-console"))
 
 
+class TestMainAndPredictRoute(PipelineCase):
+    """Cùng xác suất, cùng cờ và cùng mô hình thì main.py và predict.py chuyển duyệt như nhau."""
+
+    def test_same_input_same_status(self):
+        data = self.load_dataset.return_value
+        data["F"][:, 0] = 0                      # như ảnh trắng của predict: cây giả đọc mọi phiếu là valid
+        for count in (1, 4):
+            for stray, spill in ((False, False), (True, False), (False, True)):
+                flag = lambda *a, rows=None, s=(stray, spill): np.tile(s, (len(a[0]), 1))
+                self.stubs.update(predict_marks_ensemble=lambda m, C: marks(count, len(C)),
+                                  oof_mark_probs=lambda C, M, **k: (marks(count, len(M)), [train_cnn.MarkCNN()]),
+                                  stray_flags=flag)
+                shutil.rmtree(os.path.join(self.results, "cache"), ignore_errors=True)   # xác suất giả đổi
+                with self.pipeline():
+                    main.main()
+                    run = predict.mf.latest_run_dir(self.results)
+                    c45, models, th = predict.load_models()
+                    with mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks(count)), \
+                            mock.patch.object(predict, "rule_flags", lambda *a: (stray, spill)):
+                        r = predict.predict_one(os.path.join(self.raw, "0.png"), c45, models, th, {})
+                with open(os.path.join(run, "predictions.csv"), encoding="utf-8") as f:
+                    tested = {row["status"] for row in csv.DictReader(f)}
+                with open(os.path.join(run, "oof_predictions.csv"), encoding="utf-8") as f:
+                    trained = list(csv.DictReader(f))
+                with self.subTest(count=count, stray=stray, spill=spill):
+                    expected = "PENDING_REVIEW" if stray or spill or count == 4 else "AUTO_CLASSIFIED"
+                    self.assertEqual((r["technical_label"], r["status"], tested), ("valid", expected, {expected}))
+                    self.assertEqual({(row["stray_flag"], row["spill_flag"]) for row in trained},
+                                     {(str(stray), str(spill))})
+
+
 class TestPredictRouting(PredictCase):
     def test_predict_results_stay(self):
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
@@ -308,7 +343,7 @@ class TestPredictRouting(PredictCase):
         for count in range(6):
             with self.subTest(count=count), \
                     mock.patch.multiple(predict, predict_marks_ensemble=lambda *a: marks(count),
-                                        has_stray=lambda *a: False):
+                                        rule_flags=lambda *a: (False, False)):
                 r = predict.predict_one(os.path.join(self.raw, "0.png"), c45, (None, None), th, {})
                 review = count in (0, 4, 5)
                 self.assertEqual(r["status"], "PENDING_REVIEW" if review else "AUTO_CLASSIFIED")

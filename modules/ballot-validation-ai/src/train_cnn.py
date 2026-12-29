@@ -142,7 +142,7 @@ def load_cnn(path=None):
 
 # ============================================================================
 # CNN PHÁT HIỆN DẤU TRÊN TỪNG Ô (nhánh CNN của mô hình lai)
-# Đầu vào: crop 48×48 của một ô (ảnh nhị phân gốc). Đầu ra: xác suất ô có dấu.
+# Đầu vào: crop 48×48 của một ô (ảnh nhị phân gốc). Đầu ra: xác suất ba lớp của ô: 0 trống, 1 phiếu bầu, 2 nét gạch.
 # CNN chỉ "phát hiện dấu và trích xuất đặc trưng"; quyết định hợp lệ/không hợp lệ do C4.5 đưa ra.
 # ============================================================================
 class MarkCNN(nn.Module):
@@ -156,20 +156,20 @@ class MarkCNN(nn.Module):
         self.features = nn.Sequential(block(1, 16), block(16, 32), block(32, 64))
         side = size // 8
         self.head = nn.Sequential(nn.Flatten(), nn.Linear(64 * side * side, 64), nn.ReLU(),
-                                  nn.Dropout(0.3), nn.Linear(64, 1))
+                                  nn.Dropout(0.3), nn.Linear(64, 3))
 
     def forward(self, x):
-        return self.head(self.features(x)).squeeze(1)
+        return self.head(self.features(x))
 
 
 def _fit_mark_cnn(C, M, cfg, seed=42):
-    """C: (n,48,48) crop; M: (n,) nhãn 0/1. Trả về mô hình đã huấn luyện."""
+    """C: (n,48,48) crop; M: (n,) nhãn 0/1/2. Trả về mô hình đã huấn luyện."""
     torch.manual_seed(seed)
     model = MarkCNN(C.shape[-1]).to(DEVICE)
     opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
-    loss_fn = nn.BCEWithLogitsLoss()
+    loss_fn = nn.CrossEntropyLoss()
     X = _to_tensor(C)
-    y = torch.as_tensor(M, dtype=torch.float32)
+    y = torch.as_tensor(M, dtype=torch.long)
     for _ in range(cfg["epochs"]):
         model.train()
         perm = torch.randperm(len(X))
@@ -186,15 +186,16 @@ def _fit_mark_cnn(C, M, cfg, seed=42):
 
 
 def predict_marks(model, C, batch_size=256):
-    """C: (n,5,48,48) crop của từng phiếu → xác suất có dấu (n,5)."""
+    """C: (n,5,48,48) crop của từng phiếu → xác suất ba lớp (n,5,3), float64."""
     model.eval()
     n, k = C.shape[:2]
     flat = C.reshape(n * k, *C.shape[2:])
     out = []
     with torch.no_grad():
         for i in range(0, len(flat), batch_size):
-            out.append(torch.sigmoid(model(_to_tensor(flat[i:i + batch_size]).to(DEVICE))).cpu().numpy())
-    return np.concatenate(out).reshape(n, k)
+            logits = model(_to_tensor(flat[i:i + batch_size]).to(DEVICE))
+            out.append(torch.softmax(logits.double(), dim=1).cpu().numpy())
+    return np.concatenate(out).reshape(n, k, 3)
 
 
 def oof_mark_probs(C_tr, M_tr, cfg=None, k=5, seed=42, groups=None, strat=None, return_models=False):
@@ -207,7 +208,7 @@ def oof_mark_probs(C_tr, M_tr, cfg=None, k=5, seed=42, groups=None, strat=None, 
     if groups is None:
         raise ValueError("oof_mark_probs requires groups: an ungrouped split can put one ballot on both sides")
     hp = dict(CFG["mark_cnn"], **(cfg or {}))
-    probs = np.zeros(M_tr.shape, dtype=np.float32)
+    probs = np.zeros((*M_tr.shape, 3))
     splits = _validate_group_folds(strat, groups, k, seed=seed)
     models = []
     for fold, (tr_i, te_i) in enumerate(splits):

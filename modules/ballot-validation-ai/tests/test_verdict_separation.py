@@ -25,10 +25,10 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 import evaluate         # noqa: E402
 import predict          # noqa: E402
 import stray_rule       # noqa: E402
-from test_wiring import fake_template   # noqa: E402
+from test_wiring import fake_template, three  # noqa: E402
 
 LABELS = predict.CFG["labels"]
-TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "stray_rule_version": 1}
+TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "stray_rule_version": stray_rule.RULE_VERSION}
 MODEL_FILES = ("hybrid_c45.json", "mark_cnn.pt", "stray_template.npz")
 # Từ và cụm từ kết luận bị cấm trong mọi đầu ra (A-AC-03a). So sánh không phân biệt hoa thường.
 VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid|không có lỗi|cho phép|sai vị trí"
@@ -82,12 +82,12 @@ class TestVerdictSeparation(TempDirCase):
         self.img = os.path.join(self.dir, "synthetic.png")
         cv2.imwrite(self.img, np.full((850, 1200), 255, np.uint8))
 
-    def predict_one(self, label, n_marked, stray=False, path=None):
+    def predict_one(self, label, n_marked, stray=False, path=None, spill=False):
         """Trả về (bản ghi, mọi chữ vẽ lên ảnh)."""
-        marks = np.array([[0.99] * n_marked + [0.01] * (5 - n_marked)])
+        marks = three([[0.99] * n_marked + [0.01] * (5 - n_marked)])
         with mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
-                mock.patch.object(predict, "has_stray", mock.Mock(side_effect=stray) if isinstance(stray, Exception)\
-                    else lambda *a: stray), \
+                mock.patch.object(predict, "rule_flags", mock.Mock(side_effect=stray) if isinstance(stray, Exception)\
+                    else lambda *a: (stray, spill)), \
                 mock.patch.object(cv2, "putText", wraps=cv2.putText) as put:
             r = predict.predict_one(path or self.img, FakeC45(label), (None, None), TH, {}, save_annotated=True)
         return r, " ".join(str(c.args[1]) for c in put.call_args_list)
@@ -122,11 +122,11 @@ class TestVerdictSeparation(TempDirCase):
         out = io.StringIO()
         for label, n in self.CASES:
             path = os.path.join(self.dir, f"{label}-{n}.csv")
-            marks = np.array([[0.99] * n + [0.01] * (5 - n)])
+            marks = three([[0.99] * n + [0.01] * (5 - n)])
             with self.subTest(label=label, n_marked=n), \
                     mock.patch.object(predict, "load_models", lambda: (FakeC45(label), (None, None), TH)), \
                     mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks), \
-                    mock.patch.object(predict, "has_stray", lambda *a: False), \
+                    mock.patch.object(predict, "rule_flags", lambda *a: (False, False)), \
                     mock.patch.object(sys, "argv", ["predict.py", self.img, "--csv", path, "--synthetic-debug-console"]), \
                     contextlib.redirect_stdout(out):
                 predict.main()
@@ -155,8 +155,8 @@ class TestVerdictSeparation(TempDirCase):
     def test_t_lbl_01_interactive_mode(self):
         out = io.StringIO()
         with mock.patch.object(predict, "load_models", lambda: (FakeC45("valid"), (None, None), TH)), \
-                mock.patch.object(predict, "predict_marks_ensemble", lambda *a: np.full((1, 5), 0.01)), \
-                mock.patch.object(predict, "has_stray", lambda *a: False), \
+                mock.patch.object(predict, "predict_marks_ensemble", lambda *a: three(np.full((1, 5), 0.01))), \
+                mock.patch.object(predict, "rule_flags", lambda *a: (False, False)), \
                 mock.patch.object(sys, "argv", ["predict.py", "--synthetic-debug-console"]), \
                 mock.patch("builtins.input", side_effect=["missing.png", self.img, ""]), \
                 contextlib.redirect_stdout(out):
@@ -261,6 +261,20 @@ class TestVerdictSeparation(TempDirCase):
                 self.assertEqual(r["status"], "PENDING_REVIEW")
                 self.assertTrue(r["reason"].startswith(predict.MISMATCH_REASON))
                 self.assert_no_verdict(r["reason"])
+
+    def test_a_spill_refers_only_a_valid_ballot_and_says_why(self):
+        for label, n in self.CASES:
+            with self.subTest(label=label, n_marked=n):
+                base, _ = self.predict_one(label, n)
+                r, _ = self.predict_one(label, n, spill=True)
+                self.assertEqual(r["status"], "PENDING_REVIEW" if label == "valid" else base["status"])
+                self.assertEqual(r["reason"], f"{predict.SPILL_REASON} {base['reason']}" if label == "valid"
+                                 else base["reason"])
+                self.assert_no_verdict(r["reason"])
+        self.assertEqual(predict.SPILL_REASON, "Có nét lấn ra ngoài ô: cần người xác minh.")
+        both, _ = self.predict_one("valid", 1, stray=True, spill=True)      # một câu, không phải hai
+        self.assertTrue(both["reason"].startswith(predict.STRAY_REASON))
+        self.assertNotIn(predict.SPILL_REASON, both["reason"])
 
     def test_the_real_rule_refuses_a_blank_page(self):
         tpl = stray_rule.build_template()

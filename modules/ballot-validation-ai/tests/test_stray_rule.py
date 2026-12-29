@@ -90,6 +90,23 @@ class TestStrayRule(unittest.TestCase):
             stray_rule.has_stray(img, self.boxes, self.tpl)
 
 
+class TestSpill(unittest.TestCase):
+    """Mảnh mực >= 30 px có >= 5% nằm ngoài ô. components() là hàm giả: (px ngoài ô, tổng px) mỗi mảnh."""
+
+    def test_boundaries_from_one_call_of_components(self):
+        self.assertEqual((stray_rule.SPILL_INK, stray_rule.SPILL_FRACTION, stray_rule.RULE_VERSION), (30, 0.05, 2))
+        cases = {"no piece": ([], (False, False)), "29 px": ([(29, 29)], (False, False)),
+                 "29 px, much outside": ([(2, 29)], (False, False)), "30 px": ([(2, 30)], (False, True)),
+                 "below 5%": ([(39, 1000)], (False, False)), "at 5%": ([(5, 100)], (False, True)),
+                 "just under 5%": ([(4, 100)], (False, False)), "one of two": ([(0, 100), (3, 40)], (False, True))}
+        for name, (pieces, expected) in cases.items():
+            found = np.array(pieces, int).reshape(-1, 2)
+            with self.subTest(name), mock.patch.object(stray_rule, "components", return_value=found) as parts:
+                self.assertEqual(stray_rule.rule_flags(None, None, None), expected)
+                parts.assert_called_once()
+                self.assertEqual(stray_rule.has_stray(None, None, None), expected[0])
+
+
 class TemplateCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -171,8 +188,10 @@ class TestStrayFlags(TemplateCase):
     def test_flags_follow_the_order_of_the_files(self):
         files = ["bi_mat_dau.png", "sach.png"] * 5 + ["sach.png"]
         out = self.flags(files)
-        self.assertEqual((out.dtype, out.tolist()), (np.dtype(bool), [True, False] * 5 + [False]))
-        self.assertEqual(self.flags([]).tolist(), [])
+        self.assertEqual((out.dtype, out.shape, out[:, 0].tolist()),
+                         (np.dtype(bool), (11, 2), [True, False] * 5 + [False]))
+        self.assertEqual(out[:, 1].tolist(), [True, False] * 5 + [False])     # dấu xa nằm ngoài ô hẳn
+        self.assertEqual(self.flags([]).shape, (0, 2))
 
     def test_errors_give_the_row_number_and_no_name(self):
         self.layouts["bi_mat_khuyet.png"] = {"boxes": [[1, 2, 3, "bi_mat"]] * 5}

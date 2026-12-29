@@ -22,7 +22,7 @@ import train_cnn                                                             # n
 from decision import PolicyNotApprovedError                                  # noqa: E402
 from preprocess import split_train_val                                       # noqa: E402
 from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
-from test_wiring import PipelineCase                                         # noqa: E402
+from test_wiring import PipelineCase, three                                  # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 
 USE = "used for selection, not an estimate"
@@ -62,6 +62,7 @@ class NestedCase(PipelineCase):
         with open(self.cfg["data"]["boxes_json"], "w", encoding="utf-8") as f:
             json.dump({name: {"boxes": [[10, 10, 40, 40]] * 5} for name in self.files.tolist()}, f)
         self.flagged = np.arange(n) % 4 == 0                      # what the rule says, not the label
+        self.spilled = np.arange(n) % 7 == 0
         rows = np.arange(n)
         # nhóm có tên người và nhãn, để chứng minh không giá trị gốc nào còn lại trong file mảng nhãn
         self.data = {
@@ -92,19 +93,19 @@ class NestedCase(PipelineCase):
         seen = self.rows_of(files)
         assert seen == np.asarray(rows).tolist() and set(layouts) == set(self.files.tolist())
         self.events.append(("flags", seen))
-        return self.flagged[seen]
+        return np.stack([self.flagged[seen], self.spilled[seen]], axis=1)
 
     def fake_marks(self, C, M, groups=None, strat=None, **kwargs):
         rows = C[:, 0, 0, 0].astype(int)
         self.trained.append(("mark", rows, M[:, 0], np.asarray(strat), np.asarray(groups)))
         model = MarkCNN()
         model.rows = set(rows.tolist())
-        return np.full(M.shape, 0.9) * [1, 1, 0, 0, 0], [model]
+        return three(np.full(M.shape, 0.9) * [1, 1, 0, 0, 0]), [model]
 
     def fake_predict_marks(self, models, C):
         rows = C[:, 0, 0, 0].astype(int) if len(C) else np.array([], int)
         self.predicted.append(("mark", set().union(*(m.rows for m in models)), rows))
-        return np.full((len(C), 5), 0.9) * [1, 1, 0, 0, 0]
+        return three(np.full((len(C), 5), 0.9) * [1, 1, 0, 0, 0])
 
     def fake_train_cnn(self, X_tr, y_tr, X_va, y_va, cfg=None, **kwargs):
         with open(cfg["history_path"], "w", encoding="utf-8") as f:
@@ -153,7 +154,7 @@ class TestIsolationInThePipeline(NestedCase):
 
     def test_the_rule_reads_test_rows_only_after_the_selection(self):
         def final(*args, **kwargs):
-            np.testing.assert_array_equal(args[4], self.flagged[self.tr])
+            np.testing.assert_array_equal(args[4], np.stack([self.flagged, self.spilled], axis=1)[self.tr])
             out = decision.select_final(*args, **kwargs)
             self.events.append(("selected", None))
             return out
@@ -322,7 +323,7 @@ class TestSelectFinal(unittest.TestCase):
         rng = np.random.default_rng(3)
         self.y = np.arange(self.N) % 5
         self.args = (np.column_stack([rng.random(self.N)] * 2), self.y, np.arange(self.N) // 2,
-                     np.clip(rng.random((self.N, 5)), 0, 1), rng.random(self.N) < 0.1)
+                     three(rng.random((self.N, 5))), rng.random((self.N, 2)) < 0.1)
 
     def test_each_closed_flag_refuses_before_any_work(self):
         for flag in FLAGS:
@@ -345,7 +346,8 @@ class TestSelectFinal(unittest.TestCase):
 
     def test_a_bad_flag_array_is_refused(self):
         H, y, groups, p, flag = self.args
-        for name, bad in (("short", flag[:-1]), ("2-D", flag[:, None]), ("score", flag * 0.5)):
+        for name, bad in (("short", flag[:-1]), ("1-D", flag[:, 0]), ("3 columns", flag[:, [0, 1, 1]]),
+                          ("score", flag * 0.5)):
             with self.subTest(name), opened(**TINY), forbidden((decision, "_search_grid")), \
                     self.assertRaisesRegex(ValueError, "stray_flag"):
                 decision.select_final(H, y, groups, p, bad, seed=1)

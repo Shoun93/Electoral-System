@@ -134,8 +134,45 @@ def generate_synthetic_ballots():
     gen.generate(out_root=MODULE_DIR)
 
 
+def samples_path():
+    """metadata/samples.jsonl của cùng bộ dữ liệu, cạnh thư mục chứa labels_csv: nguồn nhãn từng ô."""
+    data_dir = os.path.dirname(os.path.dirname(abspath(CFG["data"]["labels_csv"])))
+    path = os.path.join(data_dir, "metadata", "samples.jsonl")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("Thiếu metadata/samples.jsonl của bộ dữ liệu (cần cho nhãn từng ô)")
+    return path
+
+
+def _read_oracles():
+    """{tên ảnh: các oracle của ảnh đó} từ samples.jsonl. Lỗi không mang nội dung file."""
+    found = {}
+    path = samples_path()
+    try:
+        with open(path, encoding="utf-8") as stream:
+            for line in stream:
+                entry = json.loads(line)
+                found.setdefault(entry["file"], []).append(entry.get("oracle"))
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError("Không đọc được metadata/samples.jsonl: mỗi dòng phải là JSON có file và oracle") from None
+    return found
+
+
+def _box_targets(oracles, marked, n_boxes, number):
+    """Nhãn từng ô của một dòng manifest: 0 trống, 1 phiếu bầu, 2 nét gạch (nét gạch thắng)."""
+    if len(oracles) != 1:
+        raise ValueError(f"samples.jsonl thiếu hoặc trùng mục của ảnh ở dòng {number} của manifest")
+    oracle = oracles[0]
+    lists = [oracle.get(k) for k in ("votes", "struck")] if isinstance(oracle, dict) else [None]
+    if not all(isinstance(v, list) and all(type(i) is int and 0 <= i < n_boxes for i in v) for v in lists):
+        raise ValueError(f"oracle trong samples.jsonl không hợp lệ ở dòng {number} của manifest")
+    votes, struck = lists
+    if set(votes) | set(struck) != marked:
+        raise ValueError(f"oracle trong samples.jsonl không khớp o_co_danh_dau ở dòng {number} của manifest")
+    return [2 if k in struck else int(k in votes) for k in range(n_boxes)]
+
+
 def dataset_key():
-    """SHA-256 của nhãn, ROI, ảnh gốc, cấu hình và mã tiền xử lý: đổi bất kỳ thứ nào thì cache hết hiệu lực."""
+    """SHA-256 của nhãn, ROI, samples.jsonl, ảnh gốc, cấu hình, mã tiền xử lý: đổi thứ nào thì cache hết hiệu lực."""
     h = hashlib.sha256(json.dumps([CFG["labels"], CFG["preprocess"], CFG["features"]], sort_keys=True).encode())
     labels_csv = abspath(CFG["data"]["labels_csv"])
     with open(labels_csv, encoding="utf-8") as f:
@@ -145,7 +182,7 @@ def dataset_key():
             raise ValueError(f"Không đọc được ảnh ở dòng {number} của manifest")
     src = os.path.dirname(os.path.abspath(__file__))
     code = [os.path.join(src, n) for n in ("preprocess.py", "feature_c45.py")]
-    for p in [labels_csv, abspath(CFG["data"]["boxes_json"]), *code, *raw]:
+    for p in [labels_csv, abspath(CFG["data"]["boxes_json"]), samples_path(), *code, *raw]:
         with open(p, "rb") as f:
             h.update(hashlib.sha256(f.read()).digest())
     return h.hexdigest()
@@ -168,6 +205,7 @@ def build_processed():
         rows = list(csv.DictReader(stream))
     with open(abspath(CFG["data"]["boxes_json"]), encoding="utf-8") as stream:
         layout = json.load(stream)
+    oracles = _read_oracles()
 
     X, F, C, M, y, split, files, groups = [], [], [], [], [], [], [], []
     for number, row in enumerate(rows, 1):
@@ -190,7 +228,7 @@ def build_processed():
             raise ValueError(f"o_co_danh_dau không hợp lệ ở dòng {number} của manifest") from None
         if any(index < 0 or index >= len(boxes) for index in marked):
             raise ValueError(f"Chỉ số ô đánh dấu ngoài phạm vi ở dòng {number} của manifest")
-        M.append([int(k in marked) for k in range(len(boxes))])
+        M.append(_box_targets(oracles.get(row["file"], []), marked, len(boxes), number))
         if row["label"] not in labels:
             raise ValueError(f"Nhãn không được khai báo ở dòng {number} của manifest")
         y.append(labels.index(row["label"]))

@@ -1,7 +1,8 @@
-"""Plain image rule for a mark outside the five boxes; its flag only sends a ballot to PENDING_REVIEW. No torch here.
+"""Plain image rule for ink outside the five boxes; its flags only send a ballot to PENDING_REVIEW. No torch here.
 
 Turn the binary ink back to the card's own coordinates (rotation from the box rectangles), erase the grown printed
-card and the voter-text areas, and flag the ballot if some remaining piece has enough ink outside the boxes. A stray
+card and the voter-text areas. Two flags: stray, some remaining piece has enough ink outside the boxes; spill, some
+piece spills a little out of its box (decision.review_flags uses it only for a ballot read as valid). A stray
 lying on print or on the voter text is therefore not seen. Nothing is learned: per ballot the rule reads only the image
 and the layout rectangles. The card is the generator's draw_ballot_template drawn with placeholder voter text, so it
 must be drawn with the fonts the data was drawn with.
@@ -18,7 +19,7 @@ import numpy as np
 
 from preprocess import GENERATOR_PATH, binarize_fullres, image_path, read_gray
 
-RULE_VERSION = 1
+RULE_VERSION = 2
 # Constants of the rule, chosen on synthetic development data. None of them is an approved threshold.
 # Any change to them or to the rule bumps RULE_VERSION: predict.py refuses a run of another version.
 PRINT_INK = 200       # template grey below this is printed: keeps text and box outline (110), drops box fill (242)
@@ -29,6 +30,10 @@ SPECK = 8             # px; smaller blobs are dropped first: CLAHE turns blank p
 MARK_MAX = 56         # px, longer side: up to this a piece may be one mark (box is 36); longer pieces are merged marks
 MIN_OUTSIDE = 40      # ink px outside the boxes: above most specks and print residue, below most strays
 MIN_FRACTION = 0.3    # share of a piece that is outside: above votes and strikes overshooting a box edge
+# Spill: a piece of at least SPILL_INK px with at least SPILL_FRACTION of its ink outside its box. Both were chosen
+# on synthetic development data and are not approved thresholds.
+SPILL_INK = 30
+SPILL_FRACTION = 0.05
 VALUE_PAD = 20        # px past the dotted line that voter text is assumed to reach
 MIN_PRINT_MATCH = 0.5  # printed pixels that must be ink; lower means wrong font or wrong layout
 VOTER_FIELDS = ("ho_ten", "ngay_sinh", "gioi_tinh", "noi_cu_tru_1", "noi_cu_tru_2", "so_can_cuoc", "so_the_cu_tri",
@@ -125,9 +130,16 @@ def components(gray, boxes, tpl):
     return np.column_stack([total - inside, total])[1:][total[1:] > 0]
 
 
+def rule_flags(gray, boxes, tpl):
+    """(stray, spill) of one image."""
+    outside, total = components(gray, boxes, tpl).T
+    stray = ((outside >= MIN_OUTSIDE) & (outside >= MIN_FRACTION * total)).any()
+    spill = ((total >= SPILL_INK) & (outside / total >= SPILL_FRACTION)).any()
+    return bool(stray), bool(spill)
+
+
 def has_stray(gray, boxes, tpl):
-    c = components(gray, boxes, tpl)
-    return bool(((c[:, 0] >= MIN_OUTSIDE) & (c[:, 0] >= MIN_FRACTION * c[:, 1])).any())
+    return rule_flags(gray, boxes, tpl)[0]
 
 
 _SHAPE = (850, 1200)          # the generator's card
@@ -162,7 +174,7 @@ def load_template(data):
 
 
 def stray_flags(files, raw_dir, layouts, tpl, rows=None):
-    """has_stray of each image, in the order of files. An error names the row of the manifest, never the file:
+    """rule_flags of each image, (n, 2) bool, in file order. An error names the row of the manifest, never the file:
     rows are the manifest rows (from 0) of files, by default their positions."""
     def flag(job):
         row, name = job
@@ -184,10 +196,11 @@ def stray_flags(files, raw_dir, layouts, tpl, rows=None):
         except (KeyError, TypeError, ValueError):
             raise ValueError(f"Thiếu hoặc sai ROI của ảnh {where}") from None
         try:
-            return has_stray(gray, boxes, tpl)
+            return rule_flags(gray, boxes, tpl)
         except TemplateMismatch:
             raise ValueError(f"Ảnh {where} không khớp mẫu in hoặc ROI") from None
 
     # read_gray dùng catch_warnings, không an toàn luồng: lớp ngoài này trả lại cài đặt cảnh báo sau khi pool xong.
     with warnings.catch_warnings(), ThreadPoolExecutor(THREADS) as pool:
-        return np.array(list(pool.map(flag, zip(range(len(files)) if rows is None else rows, files))), dtype=bool)
+        found = list(pool.map(flag, zip(range(len(files)) if rows is None else rows, files)))
+    return np.array(found, dtype=bool).reshape(-1, 2)

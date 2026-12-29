@@ -20,13 +20,21 @@ FEATURE_NAMES = [
     "count_ink_boxes", "mean_box_density", "max_box_density", "total_ink",
     "edge_density", "noise_level", "left_band_ink", "extra_zone_ink",
 ]
-HYBRID_NAMES = FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"]
+HYBRID_NAMES = FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob",
+                                "cnn_count_vote", "cnn_count_strike", "cnn_mean_strike"]
+
+
+def marked_probs(p_marks):
+    """Xác suất "ô có dấu" (phiếu bầu hoặc nét gạch) = 1 - xác suất trống; p_marks (..., 3)."""
+    return 1.0 - np.asarray(p_marks)[..., 0]
 
 
 def hybrid_features(F, p_marks):
-    """8 đặc trưng cấu trúc cộng 3 đặc trưng từ xác suất CNN theo ô; main.py và predict.py dùng chung."""
+    """8 đặc trưng cấu trúc cộng 6 đặc trưng từ xác suất CNN (n,5,3) theo ô; main.py và predict.py dùng chung."""
     p_marks = np.asarray(p_marks)
-    cnn = np.stack([(p_marks > 0.5).sum(1), p_marks.mean(1), p_marks.max(1)], axis=1)
+    marked, kind = marked_probs(p_marks), p_marks.argmax(axis=2)
+    cnn = np.stack([(marked > 0.5).sum(1), marked.mean(1), marked.max(1),
+                    (kind == 1).sum(1), (kind == 2).sum(1), p_marks[..., 2].mean(1)], axis=1)
     return np.hstack([F, cnn]).astype(np.float64)
 
 

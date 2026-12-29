@@ -215,7 +215,7 @@ class TestLoadModels(RunCase):
                 self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **change)).encode())
                 with self.assertRaisesRegex(SystemExit, "thresholds.json"):
                     predict.load_models()
-        edges = {"tau_cnn": 0, "tau_c45": 1, "stray_rule_version": 1, "leaf_min_n": 0}
+        edges = {"tau_cnn": 0, "tau_c45": 1, "stray_rule_version": stray_rule.RULE_VERSION, "leaf_min_n": 0}
         self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **edges)).encode())
         self.assertEqual(predict.load_models()[2], edges)
 
@@ -296,6 +296,14 @@ class TestLoadModels(RunCase):
                          (small_tree()[0].to_dict(), 1, fake_template().boxes, TH))
         self.assertEqual(MARKER, [])
         self.assertEqual([call.kwargs["weights_only"] for call in tl.call_args_list], [True])
+
+    def test_a_run_of_stray_rule_version_1_is_refused_before_any_network(self):
+        run = self.make_run()
+        self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, stray_rule_version=1)).encode())
+        with mock.patch.object(predict, "_load_ensemble") as load, \
+                self.assertRaisesRegex(SystemExit, "Không đọc được ngưỡng.*thresholds.json.*main.py"):
+            predict.load_models()
+        load.assert_not_called()
 
     def test_ac4_thresholds_incomplete_or_from_another_source(self):
         cases = {f"without {k}": {n: v for n, v in THRESHOLDS.items() if n != k} for k in THRESHOLDS}
@@ -597,20 +605,28 @@ class TestTorchLoadCalls(unittest.TestCase):
 class TestHybridFeatures(unittest.TestCase):
     def test_ac8_equal_to_both_former_copies(self):
         def former_main(F, p_marks):
-            p_marks = np.asarray(p_marks)
+            p_marks = 1 - np.asarray(p_marks)[..., 0]                    # xác suất "có dấu"
             cnn_feats = np.stack([(p_marks > 0.5).sum(1), p_marks.mean(1), p_marks.max(1)], axis=1)
             return np.hstack([F, cnn_feats]).astype(np.float64)
 
         rng = np.random.default_rng(0)
         for dtype in (np.float32, np.float64):
-            F, p = rng.random((20, 8)).astype(dtype), rng.random((20, 5)).astype(dtype)
+            F, p = rng.random((20, 8)).astype(dtype), rng.dirichlet(np.ones(3), (20, 5)).astype(dtype)
             out = feature_c45.hybrid_features(F, p)
-            np.testing.assert_array_equal(out, former_main(F, p))
+            np.testing.assert_array_equal(out[:, :11], former_main(F, p))
             self.assertEqual(out.dtype, np.float64)
         self.assertIs(main.hybrid_features, feature_c45.hybrid_features)
         self.assertIs(predict.hybrid_features, feature_c45.hybrid_features)
         self.assertEqual(feature_c45.HYBRID_NAMES,
-                         feature_c45.FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob"])
+                         feature_c45.FEATURE_NAMES + ["cnn_count_marked", "cnn_mean_prob", "cnn_max_prob",
+                                                      "cnn_count_vote", "cnn_count_strike", "cnn_mean_strike"])
+
+    def test_columns_of_a_hand_made_ballot(self):
+        p = np.array([[[0.25, 0.75, 0.0], [0.0, 0.25, 0.75], [0.0, 0.5, 0.5], [1.0, 0.0, 0.0], [0.5, 0.0, 0.5]]])
+        np.testing.assert_array_equal(feature_c45.marked_probs(p), [[0.75, 1.0, 1.0, 0.0, 0.5]])
+        # có dấu (> 0.5), trung bình, lớn nhất; số ô phiếu bầu, số ô nét gạch (argmax), trung bình nét gạch
+        np.testing.assert_array_equal(feature_c45.hybrid_features(np.zeros((1, 8)), p)[0, 8:],
+                                      [3, 0.65, 1.0, 2, 1, 0.35])
 
 
 

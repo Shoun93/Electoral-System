@@ -41,14 +41,14 @@ import torch
 from config import CFG, abspath
 from preprocess import binarize_fullres, crop_boxes, read_gray
 from c45 import C45Classifier
-from feature_c45 import extract_features, hybrid_features
+from feature_c45 import extract_features, hybrid_features, marked_probs
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
-from stray_rule import RULE_VERSION, TemplateMismatch, has_stray, load_template
+from stray_rule import RULE_VERSION, TemplateMismatch, load_template, rule_flags
 import manifest as mf
 import privacy
 import secrets_store as sec
 from legal_label import LEGAL_UNRESOLVED, assign_legal_label
-from decision import confidences, is_pending, review_by_mark_count
+from decision import confidences, is_pending, review_by_mark_count, review_flags
 
 IMG_W, IMG_H = 1200, 850
 BOX_X1, BOX_X2, BOX_SIZE = 671, 707, 36
@@ -67,6 +67,7 @@ DESCRIPTION = {
 BUSINESS_STATUS = "PENDING_REVIEW"
 LEFT_BAND_THR, EXTRA_ZONE_THR = 0.011, 0.022   # ngưỡng lấy từ luật C4.5 trong README
 STRAY_REASON = "Có thể có dấu nằm ngoài ô: cần người xác minh."
+SPILL_REASON = "Có nét lấn ra ngoài ô: cần người xác minh."
 MISMATCH_REASON = "Ảnh không khớp mẫu in hoặc bố cục (layout) nên không kiểm tra được dấu ngoài ô: cần người xem."
 
 
@@ -278,21 +279,21 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     mark_models, template = cnn
     p_marks = predict_marks_ensemble(mark_models, C)
     try:
-        stray, mismatch = has_stray(img, layout["boxes"], template), False
+        (stray, spill), mismatch = rule_flags(img, layout["boxes"], template), False
     except TemplateMismatch:                             # không kiểm tra được thì không tự động phân loại
-        stray, mismatch = True, True
+        stray, spill, mismatch = True, True, True
     H = hybrid_features(F, p_marks)
     proba = c45.predict_proba(H)
     k = int(proba.argmax(1)[0])
     cc, cd = confidences(p_marks, proba)
     pend = bool(is_pending(cc, cd, th["tau_cnn"], th["tau_c45"],
                            leaf_n=c45.leaf_size(H), leaf_min_n=th["leaf_min_n"],
-                           extra=[stray])[0])
+                           extra=review_flags([k], p_marks, [[stray, spill]]))[0])
     label = CFG["labels"][k]
-    marked = [int(i) for i in np.where(p_marks[0] > 0.5)[0]]
+    p_marked = marked_probs(p_marks)[0]
+    marked = [int(i) for i in np.where(p_marked > 0.5)[0]]
     # Quy tắc 1–3 ô chỉ được chuyển phiếu sang chờ duyệt, không kết luận gì. [Legal confirmation needed]
     conflict = bool(review_by_mark_count([k], p_marks)[0])
-    pend = pend or conflict
     reason = (f"Nhãn kỹ thuật valid nhưng phát hiện {len(marked)} ô có dấu: cần người xác minh. "
               "[Legal confirmation needed]"
               if conflict else explain(label, marked, float(F[0, 6]), float(F[0, 7])))
@@ -300,13 +301,15 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
         reason = f"{MISMATCH_REASON} {reason}"
     elif stray and label != "wrong_mark":
         reason = f"{STRAY_REASON} {reason}"
+    elif spill and label == "valid":
+        reason = f"{SPILL_REASON} {reason}"
     if resized:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
         pend = True
         reason = f"Ảnh khác cỡ {IMG_W} x {IMG_H} nên đã co giãn: cần người xác minh. {reason}"
     annotated = ""
     if save_annotated:
         annotated = secrets.token_hex(8) + ".png"            # không bao giờ dùng tên ảnh gốc
-        annotate(img, layout, p_marks[0], label, os.path.join(annotated_dir(), annotated), conflict)
+        annotate(img, layout, p_marked, label, os.path.join(annotated_dir(), annotated), conflict)
     return {"technical_label": label, "description": DESCRIPTION[label],
             "reason": reason,
             "confidence": round(float(proba[0, k]), 4),

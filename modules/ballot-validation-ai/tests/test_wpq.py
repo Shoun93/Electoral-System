@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from test_wiring import PipelineCase, PredictCase, main, predict, tree
+from test_wiring import PipelineCase, PredictCase, main, predict, tree, write_samples
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(REPO, "dataset"))
@@ -64,7 +64,7 @@ class TestPreflightStorage(PipelineCase):
 
 class TestThresholdStatus(PredictCase):
     def load(self, **extra):
-        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, stray_rule_version=1,
+        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, stray_rule_version=predict.RULE_VERSION,
                                threshold_source="OOF_TRAIN_ONLY", **extra))
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -153,7 +153,9 @@ class TestManifestCellsAreNotPrinted(unittest.TestCase):
     def test_label_and_marked_box_values(self):
         with tempfile.TemporaryDirectory() as folder:
             cv2.imwrite(os.path.join(folder, "0.png"), np.full((850, 1200), 255, np.uint8))
-            labels, boxes = os.path.join(folder, "all.csv"), os.path.join(folder, "boxes.json")
+            os.mkdir(os.path.join(folder, "labels"))
+            labels, boxes = os.path.join(folder, "labels", "all.csv"), os.path.join(folder, "boxes.json")
+            write_samples(labels, [("0.png", [], [])])
             with open(boxes, "w", encoding="utf-8") as f:
                 json.dump({"0.png": {"boxes": [[10, 10, 40, 40]] * 5, "left_band": [10, 10, 40, 40],
                                      "extra_zone": [10, 10, 40, 40]}}, f)
@@ -168,6 +170,90 @@ class TestManifestCellsAreNotPrinted(unittest.TestCase):
                 self.assertNotIn("BI_MAT", str(caught.exception))
 
 
+class TestBoxTargets(unittest.TestCase):
+    """Nhãn từng ô: 0 trống, 1 phiếu bầu, 2 nét gạch, từ metadata/samples.jsonl."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = self.dir = tmp.name
+        for sub in ("raw", "labels"):
+            os.mkdir(os.path.join(d, sub))
+        for name in ("bi_mat_a.png", "bi_mat_b.png"):
+            cv2.imwrite(os.path.join(d, "raw", name), np.full((850, 1200), 255, np.uint8))
+        boxes, self.labels = os.path.join(d, "boxes.json"), os.path.join(d, "labels", "all.csv")
+        box = [10, 10, 40, 40]
+        entry = {"boxes": [box] * 5, "left_band": box, "extra_zone": box}
+        with open(boxes, "w", encoding="utf-8") as f:
+            json.dump({"bi_mat_a.png": entry, "bi_mat_b.png": entry}, f)
+        with open(self.labels, "w", encoding="utf-8") as f:
+            f.write("file,label,split,group_id,o_co_danh_dau\n"
+                    "bi_mat_a.png,blank,train,g0,\nbi_mat_b.png,erased,test,g1,0|2|3\n")
+        self.good = [("bi_mat_a.png", [], []), ("bi_mat_b.png", [0, 2], [2, 3])]
+        self.samples = write_samples(self.labels, self.good)
+        data = dict(preprocess.CFG["data"], raw_dir=os.path.join(d, "raw"), labels_csv=self.labels, boxes_json=boxes,
+                    processed_npz=os.path.join(d, "out", "d.npz"))
+        patch = mock.patch.dict(preprocess.CFG, {"data": data})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def load(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return preprocess.load_dataset()
+
+    def refused(self, error=ValueError, words="dòng 2 "):
+        with self.assertRaises(error) as caught:
+            self.load()
+        text = str(caught.exception)
+        self.assertIn(words, text)
+        self.assertNotIn("bi_mat", text)
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__ or caught.exception.__context__ is None)
+
+    def test_strike_wins_over_vote(self):
+        M = self.load()["M"]
+        self.assertEqual((M.dtype, M.tolist()), (np.dtype(np.int64), [[0] * 5, [1, 0, 2, 2, 0]]))
+
+    def test_a_row_without_exactly_one_entry_is_refused(self):
+        for name, entries in (("none", self.good[:1]), ("two", self.good + self.good[1:])):
+            with self.subTest(name):
+                write_samples(self.labels, entries)
+                self.refused()
+
+    def test_a_bad_oracle_is_refused(self):
+        cases = {"bool": ([True], [2, 3]), "float": ([0.0, 2], [3]), "text": (["BI_MAT"], [0, 2, 3]),
+                 "range": ([5], [0, 2, 3]), "negative": ([-1], [0, 2, 3]), "not a list": (0, [2, 3]),
+                 "missing box": ([0], [2]), "extra box": ([0, 1, 2], [3])}
+        for name, (votes, struck) in cases.items():
+            with self.subTest(name):
+                write_samples(self.labels, [self.good[0], ("bi_mat_b.png", votes, struck)])
+                self.refused()
+        for name, line in (("no oracle", {"file": "bi_mat_b.png"}), ("oracle list", {"file": "bi_mat_b.png",
+                           "oracle": []}), ("no struck", {"file": "bi_mat_b.png", "oracle": {"votes": [0, 2, 3]}})):
+            with self.subTest(name):
+                write_samples(self.labels, self.good[:1])
+                with open(self.samples, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(line) + "\n")
+                self.refused()
+
+    def test_a_missing_or_unreadable_file_is_refused(self):
+        for name, data in (("not json", b"{bi_mat"), ("not utf-8", b"\xff\xfe"), ("not an object", b"[1]\n"),
+                           ("no file name", b'{"oracle": {}}\n'), ("file not text", b'{"file": ["bi_mat"]}\n')):
+            with self.subTest(name):
+                with open(self.samples, "wb") as f:
+                    f.write(data)
+                self.refused(words="samples.jsonl")
+        os.remove(self.samples)
+        self.refused(FileNotFoundError, words="samples.jsonl")
+
+    def test_changing_the_file_rebuilds_the_cache(self):
+        first = preprocess.dataset_key()
+        self.load()
+        write_samples(self.labels, [self.good[0], ("bi_mat_b.png", [3], [0, 2])])
+        self.assertNotEqual(preprocess.dataset_key(), first)
+        self.assertEqual(self.load()["M"][1].tolist(), [2, 0, 2, 1, 0])
+
+
 class TestProcessedCache(unittest.TestCase):
     """M1: cache tiền xử lý ghi nguyên tử; cache đọc không được thì dựng lại."""
 
@@ -179,7 +265,9 @@ class TestProcessedCache(unittest.TestCase):
         raw = os.path.join(d, "raw")
         os.mkdir(raw)
         cv2.imwrite(os.path.join(raw, "0.png"), np.full((850, 1200), 255, np.uint8))
-        boxes, labels = os.path.join(d, "boxes.json"), os.path.join(d, "all.csv")
+        os.mkdir(os.path.join(d, "labels"))
+        boxes, labels = os.path.join(d, "boxes.json"), os.path.join(d, "labels", "all.csv")
+        self.labels, self.samples = labels, write_samples(labels, [("0.png", [], [])])
         box = [10, 10, 40, 40]
         with open(boxes, "w", encoding="utf-8") as f:
             json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
