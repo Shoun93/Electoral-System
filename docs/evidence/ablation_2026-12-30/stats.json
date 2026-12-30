@@ -1,0 +1,434 @@
+{
+ "full": {
+  "coverage": 0.784,
+  "risk": 0.0124,
+  "interception": 0.9971,
+  "macro_f1": 0.8921,
+  "auto": 1372,
+  "wrong": 17,
+  "missed": [],
+  "errors": {
+   "blank->wrong_mark": 7,
+   "valid->wrong_mark": 6,
+   "wrong_mark->valid": 3,
+   "wrong_mark->blank": 1
+  },
+  "auto_per_class": {
+   "valid": 335,
+   "blank": 341,
+   "erased": 334,
+   "wrong_mark": 13,
+   "multi_mark": 349
+  }
+ },
+ "no_cnn": {
+  "coverage": 0.7269,
+  "risk": 0.0189,
+  "interception": 0.9952,
+  "macro_f1": 0.872,
+  "auto": 1272,
+  "wrong": 24,
+  "missed": [],
+  "errors": {
+   "erased->multi_mark": 7,
+   "multi_mark->erased": 5,
+   "blank->wrong_mark": 4,
+   "wrong_mark->valid": 4,
+   "valid->wrong_mark": 3,
+   "multi_mark->valid": 1
+  },
+  "auto_per_class": {
+   "valid": 332,
+   "blank": 333,
+   "erased": 278,
+   "wrong_mark": 5,
+   "multi_mark": 324
+  },
+  "diff": {
+   "coverage": [
+    -0.0571,
+    -0.0691,
+    -0.0457
+   ],
+   "risk": [
+    0.0065,
+    -0.0005,
+    0.0136
+   ],
+   "interception": [
+    -0.0019,
+    -0.0048,
+    0.0
+   ],
+   "macro_f1": [
+    -0.0201,
+    -0.0285,
+    -0.0116
+   ]
+  }
+ },
+ "no_manual": {
+  "coverage": 0.7469,
+  "risk": 0.0329,
+  "interception": 1.0,
+  "macro_f1": 0.8004,
+  "auto": 1307,
+  "wrong": 43,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "valid->wrong_mark": 40,
+   "wrong_mark->blank": 3
+  },
+  "auto_per_class": {
+   "valid": 275,
+   "blank": 338,
+   "erased": 334,
+   "wrong_mark": 12,
+   "multi_mark": 348
+  },
+  "diff": {
+   "coverage": [
+    -0.0371,
+    -0.0474,
+    -0.0274
+   ],
+   "risk": [
+    0.0205,
+    0.0104,
+    0.0308
+   ],
+   "interception": [
+    0.0029,
+    0.0,
+    0.0067
+   ],
+   "macro_f1": [
+    -0.0917,
+    -0.1107,
+    -0.0732
+   ]
+  }
+ },
+ "two_class": {
+  "coverage": 0.7766,
+  "risk": 0.0221,
+  "interception": 0.9971,
+  "macro_f1": 0.8764,
+  "auto": 1359,
+  "wrong": 30,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "multi_mark->erased": 9,
+   "erased->multi_mark": 8,
+   "blank->wrong_mark": 6,
+   "valid->wrong_mark": 4,
+   "wrong_mark->valid": 3
+  },
+  "auto_per_class": {
+   "valid": 331,
+   "blank": 340,
+   "erased": 332,
+   "wrong_mark": 10,
+   "multi_mark": 346
+  },
+  "diff": {
+   "coverage": [
+    -0.0074,
+    -0.012,
+    -0.0034
+   ],
+   "risk": [
+    0.0097,
+    0.003,
+    0.017
+   ],
+   "interception": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "macro_f1": [
+    -0.0156,
+    -0.0239,
+    -0.0077
+   ]
+  }
+ },
+ "no_stray": {
+  "coverage": 0.8949,
+  "risk": 0.0275,
+  "interception": 0.9971,
+  "macro_f1": 0.8926,
+  "auto": 1566,
+  "wrong": 43,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "wrong_mark->blank": 28,
+   "blank->wrong_mark": 7,
+   "valid->wrong_mark": 5,
+   "wrong_mark->valid": 3
+  },
+  "auto_per_class": {
+   "valid": 328,
+   "blank": 347,
+   "erased": 344,
+   "wrong_mark": 204,
+   "multi_mark": 343
+  },
+  "diff": {
+   "coverage": [
+    0.1109,
+    0.0983,
+    0.1234
+   ],
+   "risk": [
+    0.0151,
+    0.0083,
+    0.0225
+   ],
+   "interception": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "macro_f1": [
+    0.0005,
+    -0.0017,
+    0.0031
+   ]
+  }
+ },
+ "no_spill": {
+  "coverage": 0.7954,
+  "risk": 0.0237,
+  "interception": 0.9829,
+  "macro_f1": 0.8917,
+  "auto": 1392,
+  "wrong": 33,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "wrong_mark->valid": 18,
+   "blank->wrong_mark": 8,
+   "valid->wrong_mark": 6,
+   "wrong_mark->blank": 1
+  },
+  "auto_per_class": {
+   "valid": 347,
+   "blank": 341,
+   "erased": 333,
+   "wrong_mark": 25,
+   "multi_mark": 346
+  },
+  "diff": {
+   "coverage": [
+    0.0114,
+    0.004,
+    0.0183
+   ],
+   "risk": [
+    0.0113,
+    0.0057,
+    0.0175
+   ],
+   "interception": [
+    -0.0143,
+    -0.0219,
+    -0.0076
+   ],
+   "macro_f1": [
+    -0.0004,
+    -0.0045,
+    0.004
+   ]
+  }
+ },
+ "no_image_rules": {
+  "coverage": 0.7537,
+  "risk": 0.0296,
+  "interception": 0.999,
+  "macro_f1": 0.8898,
+  "auto": 1319,
+  "wrong": 39,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "wrong_mark->blank": 30,
+   "blank->wrong_mark": 4,
+   "valid->wrong_mark": 4,
+   "wrong_mark->valid": 1
+  },
+  "auto_per_class": {
+   "valid": 106,
+   "blank": 346,
+   "erased": 344,
+   "wrong_mark": 179,
+   "multi_mark": 344
+  },
+  "diff": {
+   "coverage": [
+    -0.0303,
+    -0.048,
+    -0.0126
+   ],
+   "risk": [
+    0.0172,
+    0.0089,
+    0.026
+   ],
+   "interception": [
+    0.0019,
+    -0.0019,
+    0.0057
+   ],
+   "macro_f1": [
+    -0.0023,
+    -0.0088,
+    0.004
+   ]
+  }
+ },
+ "no_count_rule": {
+  "coverage": 0.7846,
+  "risk": 0.0131,
+  "interception": 0.9962,
+  "macro_f1": 0.8921,
+  "auto": 1373,
+  "wrong": 18,
+  "missed": [],
+  "errors": {
+   "blank->wrong_mark": 7,
+   "valid->wrong_mark": 6,
+   "wrong_mark->valid": 3,
+   "wrong_mark->blank": 1,
+   "multi_mark->valid": 1
+  },
+  "auto_per_class": {
+   "valid": 335,
+   "blank": 341,
+   "erased": 334,
+   "wrong_mark": 13,
+   "multi_mark": 350
+  },
+  "diff": {
+   "coverage": [
+    0.0006,
+    0.0,
+    0.0017
+   ],
+   "risk": [
+    0.0007,
+    0.0,
+    0.0022
+   ],
+   "interception": [
+    -0.001,
+    -0.0029,
+    0.0
+   ],
+   "macro_f1": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "no_thresholds": {
+  "coverage": 0.784,
+  "risk": 0.0124,
+  "interception": 0.9971,
+  "macro_f1": 0.8921,
+  "auto": 1372,
+  "wrong": 17,
+  "missed": [],
+  "errors": {
+   "blank->wrong_mark": 7,
+   "valid->wrong_mark": 6,
+   "wrong_mark->valid": 3,
+   "wrong_mark->blank": 1
+  },
+  "auto_per_class": {
+   "valid": 335,
+   "blank": 341,
+   "erased": 334,
+   "wrong_mark": 13,
+   "multi_mark": 349
+  },
+  "diff": {
+   "coverage": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "risk": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "interception": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "macro_f1": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "no_rules": {
+  "coverage": 0.7514,
+  "risk": 0.0281,
+  "interception": 0.999,
+  "macro_f1": 0.8911,
+  "auto": 1315,
+  "wrong": 37,
+  "missed": [
+   "risk"
+  ],
+  "errors": {
+   "wrong_mark->blank": 28,
+   "blank->wrong_mark": 4,
+   "valid->wrong_mark": 4,
+   "wrong_mark->valid": 1
+  },
+  "auto_per_class": {
+   "valid": 106,
+   "blank": 344,
+   "erased": 344,
+   "wrong_mark": 177,
+   "multi_mark": 344
+  },
+  "diff": {
+   "coverage": [
+    -0.0326,
+    -0.0497,
+    -0.0149
+   ],
+   "risk": [
+    0.0157,
+    0.0077,
+    0.0245
+   ],
+   "interception": [
+    0.0019,
+    -0.0019,
+    0.0057
+   ],
+   "macro_f1": [
+    -0.001,
+    -0.0069,
+    0.0049
+   ]
+  }
+ }
+}

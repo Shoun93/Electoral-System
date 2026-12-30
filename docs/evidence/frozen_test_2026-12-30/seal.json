@@ -1,0 +1,11 @@
+{
+ "freeze_sha256": "ec4a8c633d54aff5d2d4f4ab69355527901c7eb4bc15a9c0923e233c15580062",
+ "data": {
+  "seed": 980488002,
+  "n_images": 2500,
+  "raw_sha256": "dfd1f6d5463ae04572a9b766d27441b9a9acac9ee8118ec46bedb8153876d7a6",
+  "labels_sha256": "daa5f276479fd01d7da01035fa270bfaeb3ffdf60876c1634892481ab415360e",
+  "boxes_sha256": "7e955e9af4c1a196c174b26a9994f445bf30a4bfe461b5fd44cca8144cf13525"
+ },
+ "predictions_sha256": "e3b23dc2a2879466e2b1e94e9afc3eb8aebb56d51c3f0137729ee6ed6a3b247c"
+}
