@@ -458,7 +458,7 @@ Commit `1f3cc81`, 25 phút: **ĐẠT** giới hạn kỹ thuật ở ước lư�
 | Cấu hình cuối trên OOF Train (dùng để chọn, lạc quan) | 0.7840 | 0.0117 | 0.9971 |
 | Observed Test (chỉ mô tả) | 0.7800 | 0.0077 | 1.0000 |
 
-Phiếu `wrong_mark` gần như luôn phải để người duyệt. Lượt ngay trước (2026-12-29, thiết kế cũ, dữ liệu 4.0 seed 20261230) **KHÔNG ĐẠT**: coverage 0.4954, selective risk 0.0277.
+Phiếu `wrong_mark` gần như luôn phải để người duyệt. Vai trò của từng thành phần, đo trên Train của lượt này và chỉ mô tả: [ablation](docs/evidence/ablation_2026-12-30/REPORT.md). Lượt ngay trước (2026-12-29, thiết kế cũ, dữ liệu 4.0 seed 20261230) **KHÔNG ĐẠT**: coverage 0.4954, selective risk 0.0277.
 
 ### MLOps tối thiểu
 
