@@ -2,15 +2,15 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Trên dữ liệu hiện tại (3.0), một lượt ngày 2026-12-27 **KHÔNG ĐẠT coverage** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)); lượt mới nhất, 2026-12-29, **KHÔNG ĐẠT** coverage và selective risk ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-29.md)). Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2026-12-30 (dữ liệu 4.0), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)). Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-29, vẫn **KHÔNG ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-29.md)). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-30, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
-| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2026-12-29, dữ liệu giả lập) không đạt coverage và selective risk ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
+| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2026-12-30, chỉ dữ liệu giả lập) đạt ba giới hạn kỹ thuật D-18 ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
@@ -37,7 +37,7 @@ Electoral-System/
 │   ├── audit/                          # kiểm toán, chẩn đoán BallotCNN, chuỗi cung ứng còn mở
 │   ├── contracts/                      # JSON schema hợp đồng dữ liệu (fabric_batch.schema.json)
 │   ├── design/                         # thiết kế chuẩn bị B03/B04
-│   ├── evidence/                       # chỉ mục bằng chứng I02
+│   ├── evidence/                       # chỉ mục bằng chứng I02, hồ sơ các lượt chạy và lần kiểm mô hình đóng băng
 │   ├── phase1/                         # hồ sơ đóng kế hoạch Phase 1 và sổ quyết định
 │   ├── release/                        # release notes (bản nháp) và SHA256SUMS
 │   └── stride.md                       # phân tích STRIDE tầng sổ cái
@@ -376,7 +376,7 @@ python main.py                              # huấn luyện thật, cần văn 
 | `wrong_mark` | dấu đặt ngoài ô, hoặc ghi thêm tên ngoài danh sách |
 | `multi_mark` | chọn 4–5 đại biểu |
 
-Bộ sinh ở phiên bản 4.0: phiếu bầu và dấu ngoài ô dùng chung độ rộng, độ đậm và hình nét; nét gạch có nhiều kiểu, mỗi phiếu một kiểu. Dữ liệu và số đo của phiên bản 2.0 và 3.0 (gồm các lượt ghi ở dưới) không so sánh được với phiên bản này.
+Bộ sinh ở phiên bản 4.0: phiếu bầu và dấu ngoài ô dùng chung độ rộng, độ đậm và hình nét; nét gạch có nhiều kiểu, mỗi phiếu một kiểu. Dữ liệu và số đo của phiên bản 2.0 và 3.0 (gồm các lượt dữ liệu 3.0 ghi ở dưới) không so sánh được với phiên bản này.
 
 Đây là nhãn kỹ thuật của bộ sinh. Số 1 và 3 chưa được phê duyệt làm quy tắc bầu cử (A-008) `[Legal confirmation needed]`.
 
@@ -446,6 +446,19 @@ Commit `13f0adc`, 23 phút: **KHÔNG ĐẠT** ở ước lượng quy trình ([h
 | Observed Test (chỉ mô tả) | 0.728 | 0.0165 | 0.9933 |
 
 Đã đo thử hai đặc trưng mới cho C4.5 và **không dùng**: số đẹp hơn là nhờ cách bộ sinh vẽ nét gạch ([phép đo](docs/audit/c45_feature_trial_2026-12-29.md)).
+
+#### Lượt 2026-12-30 (dữ liệu 4.0, seed 20261231, GPU, mạng đọc ô ba lớp)
+
+Commit `1f3cc81`, 25 phút: **ĐẠT** giới hạn kỹ thuật ở ước lượng quy trình ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Sau đó mô hình được đóng băng và kiểm **một lần** trên 2500 phiếu giả lập mới, seed do PM chọn sau khi đóng băng ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)). Không phải nghiệm thu: dữ liệu mới vẫn từ cùng bộ sinh.
+
+| Đánh giá | Coverage (≥ 0.72) | Selective risk (≤ 0.02) | Interception (≥ 0.98) |
+|---|---|---|---|
+| Fold ngoài (ước lượng quy trình) | 0.7840 | 0.0124 | 0.9962 |
+| Mô hình đóng băng, bộ giả lập mới | 0.7744 | 0.0083 | 0.9987 |
+| Cấu hình cuối trên OOF Train (dùng để chọn, lạc quan) | 0.7840 | 0.0117 | 0.9971 |
+| Observed Test (chỉ mô tả) | 0.7800 | 0.0077 | 1.0000 |
+
+Phiếu `wrong_mark` gần như luôn phải để người duyệt. Lượt ngay trước (2026-12-29, thiết kế cũ, dữ liệu 4.0 seed 20261230) **KHÔNG ĐẠT**: coverage 0.4954, selective risk 0.0277.
 
 ### MLOps tối thiểu
 
