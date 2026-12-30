@@ -121,7 +121,9 @@ máy <máy>, dữ liệu giả lập seed <seed>, hạn <ngày>, chính sách D-
    `configs/config.yaml`, không huấn luyện. Mục 6 mô tả bản đã làm; mục 2 và 3 giữ lại làm lịch sử.
 2. PM đã chạy lượt mới ngày 2026-12-29 với dữ liệu seed 20261229: [hồ sơ](../evidence/RUN_2026-12-29.md).
 
-## 6. Phương án D đã làm: `src/stray_rule.py`
+## 6. Phương án D đã làm: `src/stray_rule.py` (luật phiên bản 1)
+
+Mục này mô tả cờ thứ nhất, vẫn dùng nguyên như cũ. Từ phiên bản 2 luật trả thêm một cờ: mục 7.
 
 **Vì sao.** Lượt 2026-12-28 ([hồ sơ](../evidence/RUN_2026-12-28.md)): StrayNet gắn cờ 78.9% phiếu OOF Train và 100%
 Validation. Bỏ hẳn cờ thì selective risk trên OOF Train là 0.108, nên vẫn cần một cờ.
@@ -159,3 +161,26 @@ lượng fold ngoài vẫn **KHÔNG ĐẠT** coverage và selective risk ([hồ 
 được đo thử và không dùng ([phép đo](../audit/c45_feature_trial_2026-12-29.md)).
 
 **Chưa kiểm:** ảnh quét thật; các giới hạn ở mục 4 của phép đo W1.
+
+## 7. Cờ thứ hai: nét lấn ra ngoài ô (luật phiên bản 2)
+
+PM cho phép ngày 2026-12-29, cùng lúc với mạng đọc ô ba lớp (trống, phiếu bầu, nét gạch).
+
+**Vì sao.** Cờ thứ nhất bỏ qua mảnh mực có dưới 40 px hoặc dưới 30% nằm ngoài ô, nên một phần phiếu `wrong_mark` bị đọc thành
+`valid`.
+
+**Luật.** `rule_flags` trả hai cờ cho mỗi phiếu từ cùng một lần đo:
+
+| Cờ | Điều kiện của một mảnh mực | Tác dụng |
+|---|---|---|
+| `stray` (như mục 6) | ít nhất 40 px và ít nhất 30% nằm ngoài ô | chuyển duyệt với mọi nhãn |
+| `spill` (mới) | mảnh từ 30 px, ít nhất 5% nằm ngoài ô | chỉ chuyển duyệt khi phiếu được đọc là `valid` |
+
+- `decision.review_flags` gộp hai cờ với quy tắc số ô có dấu; `main.py` và `predict.py` dùng chung hàm này. Cờ chỉ thêm
+  `PENDING_REVIEW`, không bao giờ bớt, và không vào C4.5.
+- Hai số 30 px và 5% chọn trên dữ liệu giả lập phát triển, chưa được phê duyệt. Nhiều phiếu có `spill` mà không bị chuyển
+  duyệt, vì nét gạch thường vượt mép ô.
+- **Không tương thích ngược:** `stray_rule_version` là 2, `predict.py` từ chối run của phiên bản 1. `oof_predictions.csv` có
+  thêm cột `spill_flag`.
+
+**Trạng thái:** IMPLEMENTED — PENDING VERIFICATION. Lượt đầy đủ với hai cờ và mạng ba lớp: **NOT RUN**.
