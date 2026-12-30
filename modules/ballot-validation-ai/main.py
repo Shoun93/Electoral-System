@@ -19,7 +19,7 @@ from stray_rule import RULE_VERSION, build_template, save_template, stray_flags
 from evaluate import (blank_report, invalid_to_valid_report, mark_box_report, stray_rule_report,
                       summarize)
 from decision import (SELECTION_ONLY, PolicyNotApprovedError, confidences, is_pending, limits_status,
-                      nested_group_oof, oof_c45, review_by_mark_count, screening_report, select_final)
+                      nested_group_oof, oof_c45, review_flags, screening_report, select_final)
 from hashchain import HashChain, sha256_file
 import manifest as mf
 import commitment as cm
@@ -29,7 +29,7 @@ import privacy
 import secrets_store as sec
 import merkle
 from monitor import check_drift, log_run
-from feature_c45 import HYBRID_NAMES, hybrid_features
+from feature_c45 import HYBRID_NAMES, hybrid_features, marked_probs
 from legal_label import assign_legal_label
 from reason_codes import RULE_OWNER, RULE_STATUS, ballot_detections
 
@@ -52,20 +52,22 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 def _cached_ensemble(cache_dir, name, arrays, config, seed, folds, expected_rows, compute):
-    """Xác suất + checkpoint các fold; chỉ dùng lại khi khóa dữ liệu, cấu hình, mã và checkpoint khớp."""
+    """Xác suất + checkpoint các fold; chỉ dùng lại khi khóa dữ liệu, cấu hình, mã và checkpoint khớp.
+
+    cache.py chỉ nhận mảng 2-D: xác suất (n,5,3) nằm trong cache dưới dạng (n,15)."""
     checkpoint = os.path.join(cache_dir, f"{name}_cnn.pt")
     probs_path = os.path.join(cache_dir, f"{name}_probs.npz")
     def key():
         return compute_cache_key(arrays, config, _file_sha256(checkpoint), seed=seed, folds=folds)
     if os.path.isfile(checkpoint):
         cached = load_mark_prob_cache(probs_path, key(), expected_rows)
-        if cached is not None:
+        if cached is not None and all(value.shape[1] == 15 for value in cached.values()):
             print(f"[cache] hit: {name}")
-            return cached, checkpoint
+            return {k: value.reshape(-1, 5, 3) for k, value in cached.items()}, checkpoint
     probs, models = compute()
     os.makedirs(cache_dir, exist_ok=True)
     torch.save([model.state_dict() for model in models], checkpoint)
-    save_mark_prob_cache(probs_path, key(), probs["tr"], probs["va"], probs["te"])
+    save_mark_prob_cache(probs_path, key(), *(probs[k].reshape(len(probs[k]), 15) for k in ("tr", "va", "te")))
     return probs, checkpoint
 
 @contextlib.contextmanager
@@ -262,7 +264,7 @@ def _run(run_id, run_dir, results_dir):
             layouts = json.load(stream)
         flag_tr = stray_flags(files[tr], raw_dir, layouts, template, rows=tr)
     # n_strays chỉ để báo cáo, không vào quyết định nào.
-    r = metrics["stray_rule_train"] = stray_rule_report(has_stray[tr], flag_tr)
+    r = metrics["stray_rule_train"] = stray_rule_report(has_stray[tr], flag_tr[:, 0])
     print(f"[dấu ngoài ô] Train: recall={r['recall']} ({r['n_flagged_with_stray']}/{r['n_with_stray']}), "
           f"báo nhầm={r['false_alarm']} ({r['n_flagged_without_stray']}/{r['n_without_stray']})", flush=True)
 
@@ -315,7 +317,7 @@ def _run(run_id, run_dir, results_dir):
         best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, flag_tr, seed=seed)             # khóa trước Test
     # Từ đây mới được đọc nhãn Test.
     flag_te = stray_flags(files[te], raw_dir, layouts, template, rows=te)
-    metrics["stray_rule_observed_test"] = stray_rule_report(has_stray[te], flag_te)
+    metrics["stray_rule_observed_test"] = stray_rule_report(has_stray[te], flag_te[:, 0])
     test_preds = {}
     for name, model in baselines.items():
         test_preds[name] = model.predict(F[te])
@@ -324,7 +326,10 @@ def _run(run_id, run_dir, results_dir):
     metrics["c45_manual"] = summarize("C4.5 (đặc trưng thủ công)", y[te], test_preds["c45_manual"])
     test_preds["ballot_cnn"], _ = predict_cnn(cnn_full, X[te])
     metrics["cnn_full_image"] = summarize("CNN toàn ảnh", y[te], test_preds["ballot_cnn"])
-    metrics["mark_cnn_box_accuracy_observed_test"] = round(float(((p_marks_te > 0.5).astype(int) == M[te]).mean()), 4)
+    right = (marked_probs(p_marks_te) > 0.5) == (M[te] > 0)                                  # có dấu hay không
+    metrics["mark_cnn_box_accuracy_observed_test"] = round(float(right.mean()), 4)
+    metrics["mark_cnn_box_type_accuracy_train_oof"] = round(float((p_marks_tr.argmax(2) == M[tr]).mean()), 4)
+    metrics["mark_cnn_box_type_accuracy_observed_test"] = round(float((p_marks_te.argmax(2) == M[te]).mean()), 4)
     invalid_labels = CFG["decision"]["invalid_labels"]
 
     proba_oof, leaf_oof = oof_c45(H_tr, y[tr], groups[tr], {"min_leaf": best["min_leaf"], "cf": best["cf"]},
@@ -333,7 +338,7 @@ def _run(run_id, run_dir, results_dir):
     pred_oof = proba_oof.argmax(1)
     pend_oof = is_pending(cc_oof, cd_oof, best["tau_cnn"], best["tau_c45"],
                           leaf_n=leaf_oof, leaf_min_n=best["leaf_min_n"],
-                          extra=flag_tr | review_by_mark_count(pred_oof, p_marks_tr))
+                          extra=review_flags(pred_oof, p_marks_tr, flag_tr))
     if screening_report(y[tr], pred_oof, pend_oof, invalid_labels=invalid_labels) != best["oof"]:
         raise RuntimeError("OOF tái tính không khớp báo cáo lưới: dừng, không ghi kết quả")
 
@@ -344,7 +349,7 @@ def _run(run_id, run_dir, results_dir):
     cc_te, cd_te = confidences(p_marks_te, p_h)
     pend_te = is_pending(cc_te, cd_te, best["tau_cnn"], best["tau_c45"],
                          leaf_n=hybrid.leaf_size(H_te), leaf_min_n=best["leaf_min_n"],
-                         extra=flag_te | review_by_mark_count(pred_h, p_marks_te))
+                         extra=review_flags(pred_h, p_marks_te, flag_te))
     sel = screening_report(y[te], pred_h, pend_te, invalid_labels=invalid_labels)
     sel.update(tau_cnn=best["tau_cnn"], tau_c45=best["tau_c45"], leaf_min_n=best["leaf_min_n"],
                min_leaf=best["min_leaf"], cf=best["cf"], threshold_source="OOF_TRAIN_ONLY",
@@ -374,8 +379,8 @@ def _run(run_id, run_dir, results_dir):
     metrics["blank_final_selection_oof"] = dict(blank_report(y[tr], pred_oof, pend_oof, invalid_labels),
                                                 use=SELECTION_ONLY)
     metrics["blank_observed_test"] = blank_report(y[te], pred_h, pend_te, invalid_labels)
-    metrics["mark_cnn_box_train_oof"] = mark_box_report(M[tr], p_marks_tr)
-    metrics["mark_cnn_box_observed_test"] = mark_box_report(M[te], p_marks_te)
+    metrics["mark_cnn_box_train_oof"] = mark_box_report(M[tr] > 0, marked_probs(p_marks_tr))
+    metrics["mark_cnn_box_observed_test"] = mark_box_report(M[te] > 0, marked_probs(p_marks_te))
     # D-18b (B): run vẫn hoàn tất khi trượt giới hạn, nhưng phải nói rõ.
     print(f"[D-18] lựa chọn cuối ({SELECTION_ONLY}): {limits_status(best['oof'])['text']}")
     print(f"[D-18] ước lượng gộp fold ngoài: {limits_status(nested['report'])['text']}")
@@ -391,9 +396,11 @@ def _run(run_id, run_dir, results_dir):
              privacy.EVALUATION_LABEL]
             for k, i in enumerate(te))))
     mf.write_exclusive(os.path.join(run_dir, "oof_predictions.csv"), _csv_text(
-        ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag", "evaluation_label"], privacy.shuffled(
+        ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag", "spill_flag",
+         "evaluation_label"], privacy.shuffled(
             [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
-             round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k]), privacy.EVALUATION_LABEL]
+             round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k, 0]), bool(flag_tr[k, 1]),
+             privacy.EVALUATION_LABEL]
             for k, i in enumerate(tr))))
     _write_label_arrays(os.path.join(run_dir, "ablation_outer_oof.npz"), "TRAIN_NESTED_OUTER_OOF", y[tr], groups[tr],
                         {"hybrid": nested["pred"], "c45_manual": manual_oof}, {"hybrid": nested["pending"]})
@@ -401,7 +408,7 @@ def _run(run_id, run_dir, results_dir):
                         y[te], groups[te], {"hybrid": pred_h, **test_preds}, {"hybrid": pend_te})
     mf.write_exclusive(os.path.join(run_dir, "detections.jsonl"), "".join(
         json.dumps(line, ensure_ascii=False) + "\n" for line in privacy.shuffled(
-            _detection_line(read_gray(image_path(raw_dir, str(files[i]))), p_marks_te[k])
+            _detection_line(read_gray(image_path(raw_dir, str(files[i]))), marked_probs(p_marks_te[k]))
             for k, i in enumerate(te))))
 
     chain = HashChain(difficulty=CFG["hashchain"]["difficulty"])

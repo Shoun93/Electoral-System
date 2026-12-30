@@ -23,7 +23,7 @@ import preprocess                                                            # n
 import secrets_store as sec                                                  # noqa: E402
 import train_cnn                                                             # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
-from decision import confidences, is_pending, review_by_mark_count, screening_report  # noqa: E402
+from decision import confidences, is_pending, review_flags, screening_report  # noqa: E402
 from feature_c45 import FEATURE_NAMES                                         # noqa: E402
 from stray_rule import Template, TemplateMismatch                           # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
@@ -63,7 +63,22 @@ def fake_template():
 
 
 def no_flags(files, raw_dir, layouts, tpl, rows=None):
-    return np.zeros(len(files), bool)
+    return np.zeros((len(files), 2), bool)
+
+
+def three(p):
+    """Xác suất "có dấu" -> xác suất ba lớp (trống, phiếu bầu, nét gạch); phần có dấu là phiếu bầu."""
+    p = np.asarray(p, dtype=float)
+    return np.stack([1 - p, p, np.zeros_like(p)], axis=-1)
+
+
+def write_samples(labels_csv, entries):
+    """metadata/samples.jsonl cạnh thư mục của labels_csv; entries: (file, votes, struck)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(labels_csv)), "metadata", "samples.jsonl")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps({"file": n, "oracle": {"votes": v, "struck": s}}) + "\n" for n, v, s in entries))
+    return path
 
 
 class PipelineCase(unittest.TestCase):
@@ -99,7 +114,7 @@ class PipelineCase(unittest.TestCase):
 
         def fake_marks(C, M, **kwargs):
             self.calls.append("mark")
-            return np.zeros(M.shape), [MarkCNN()]
+            return three(np.zeros(M.shape)), [MarkCNN()]
 
         def fake_c45(H, y_, groups, hp, seed=42, splits=None):
             return np.eye(5)[y_], np.full(len(y_), 100)
@@ -108,7 +123,7 @@ class PipelineCase(unittest.TestCase):
             proba, leaf = fake_c45(H, y_, groups, None)
             cc, cd = confidences(p_marks, proba)
             pending = is_pending(cc, cd, 0.9, 0.5, leaf_n=leaf,
-                                 extra=stray_flag | review_by_mark_count(proba.argmax(1), p_marks))
+                                 extra=review_flags(proba.argmax(1), p_marks, stray_flag))
             return {"min_leaf": 3, "cf": 0.25, "leaf_min_n": 0, "tau_cnn": 0.9, "tau_c45": 0.5,
                     "oof": screening_report(y_, proba.argmax(1), pending, invalid_labels=[1, 2, 3, 4])}
 
@@ -131,7 +146,7 @@ class PipelineCase(unittest.TestCase):
                       "train_baselines": lambda F, y: {}, "train_c45": fake_train_c45,
                       "train_cnn": lambda *a, **k: None,
                       "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
-                      "predict_marks_ensemble": lambda m, C: np.zeros((len(C), 5)),
+                      "predict_marks_ensemble": lambda m, C: three(np.zeros((len(C), 5))),
                       "build_template": fake_template, "stray_flags": no_flags, "oof_c45": fake_c45,
                       "nested_group_oof": fake_nested, "select_final": fake_select}
         self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
@@ -151,13 +166,15 @@ class PipelineCase(unittest.TestCase):
         """Dựng file .npz thật bằng build_processed() với một ảnh tổng hợp. Trả về mock.DEFAULT."""
         box = [10, 10, 40, 40]
         src = os.path.join(self.dir, "src")
-        os.mkdir(src)
+        os.makedirs(os.path.join(src, "labels"))
         cv2.imwrite(os.path.join(src, "0.png"), np.full((850, 1200), 255, np.uint8))
         with open(os.path.join(src, "boxes.json"), "w", encoding="utf-8") as f:
             json.dump({"0.png": {"boxes": [box] * 5, "left_band": box, "extra_zone": box}}, f)
-        with open(os.path.join(src, "all.csv"), "w", encoding="utf-8") as f:
+        labels = os.path.join(src, "labels", "all.csv")
+        with open(labels, "w", encoding="utf-8") as f:
             f.write("file,label,split,group_id,o_co_danh_dau\n0.png,blank,train,g0,\n")
-        data = dict(main.CFG["data"], raw_dir=src, labels_csv=os.path.join(src, "all.csv"),
+        write_samples(labels, [("0.png", [], [])])
+        data = dict(main.CFG["data"], raw_dir=src, labels_csv=labels,
                     boxes_json=os.path.join(src, "boxes.json"))
         with mock.patch.dict(preprocess.CFG, {"data": data}):
             preprocess.build_processed()
@@ -207,7 +224,7 @@ class TestPipelineWiring(PipelineCase):
             self.assertEqual(self.c45_calls, ["c45_model", "hybrid_c45"] * 2)
             self.assertEqual(len(os.listdir(os.path.join(self.results, "runs"))), 2)   # không ghi đè run cũ
             c45, models, th = predict.load_models()
-            self.assertEqual(th["stray_rule_version"], 1)
+            self.assertEqual(th["stray_rule_version"], 2)
             result = predict.predict_one(os.path.join(self.raw, "0.png"), c45, models, th, {})
             self.assertIn("status", result)
             latest = predict.mf.latest_run_dir(self.results)
@@ -365,8 +382,8 @@ class PredictCase(PipelineCase):
         with mock.patch.dict(predict.CFG, {"results_dir": results or self.results,
                                            "data": dict(predict.CFG["data"], origin=origin)}), \
                 mock.patch.multiple(predict, load_models=mock.Mock(return_value=(c45, (None, None), th)),
-                                    predict_marks_ensemble=lambda *a: np.array([[0.9, 0, 0, 0, 0]]),
-                                    has_stray=lambda *a: False), \
+                                    predict_marks_ensemble=lambda *a: three([[0.9, 0, 0, 0, 0]]),
+                                    rule_flags=lambda *a: (False, False)), \
                 mock.patch.object(sys, "argv", ["predict.py", *argv]), contextlib.redirect_stdout(out):
             self.load_models = predict.load_models
             predict.main()

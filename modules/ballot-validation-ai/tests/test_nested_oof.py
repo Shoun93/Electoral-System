@@ -13,6 +13,7 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 import decision                                                              # noqa: E402
 from decision import PolicyNotApprovedError                                  # noqa: E402
 from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
+from test_wiring import three                                                # noqa: E402
 
 N = 120
 Y = np.arange(N) // 2 % 5
@@ -21,8 +22,8 @@ RNG = np.random.default_rng(0)
 NOISY = np.where(RNG.random(N) < 0.2, (Y + 1) % 5, Y)          # what the fake classifier "sees"
 # column 0 carries the row number, so every fake can record which rows it received
 F = np.column_stack([np.arange(N), NOISY, RNG.random(N), np.zeros((N, 5))]).astype(float)
-P = np.clip(RNG.random((N, 5)), 0, 1)
-FLAG = RNG.random(N) < 0.2                                    # the stray rule's flag per row
+P = three(RNG.random((N, 5)))
+FLAG = RNG.random((N, 2)) < 0.2                              # the image rule's (stray, spill) per row
 GRID = {"grid_min_leaf": [3, 5], "grid_cf": [0.25], "grid_leaf_min_n": [0, 5]}
 KW = dict(k_outer=3, k_inner=2, grid=GRID, seed=7)
 
@@ -110,8 +111,8 @@ class TestIsolation(unittest.TestCase):
                 out, _, _ = run(y=y, flag=flag)
                 self.assertEqual(out["folds"][number], base["folds"][number])
                 np.testing.assert_array_equal(out["pred"][held], base["pred"][held])
-                np.testing.assert_array_equal(out["pending"][held][flag[held]], True)
-                both = ~flag[held] & ~FLAG[held]
+                np.testing.assert_array_equal(out["pending"][held][flag[held, 0]], True)
+                both = ~flag[held].any(1) & ~FLAG[held].any(1)
                 np.testing.assert_array_equal(out["pending"][held][both], base["pending"][held][both])
 
     def test_result_routing_report_and_determinism(self):
@@ -129,18 +130,19 @@ class TestIsolation(unittest.TestCase):
             expected = decision.is_pending(
                 cc, cd, chosen["tau_cnn"], chosen["tau_c45"], leaf_n=fake.leaf_size(F[held]),
                 leaf_min_n=chosen["leaf_min_n"],
-                extra=FLAG[held] | decision.review_by_mark_count(NOISY[held], P[held]))
+                extra=decision.review_flags(NOISY[held], P[held], FLAG[held]))
             np.testing.assert_array_equal(out["pending"][held], expected)
 
 
     def test_the_flag_of_a_held_row_sends_it_to_review(self):
-        none, _, _ = run(flag=np.zeros(N, int))
-        every, _, _ = run(flag=np.ones(N))                       # 0/1 as int or float is a flag too
+        none, _, _ = run(flag=np.zeros((N, 2), int))
+        every, _, _ = run(flag=np.ones((N, 2)))                       # 0/1 as int or float is a flag too
         self.assertTrue(every["pending"].all())
         self.assertFalse(none["pending"].all())
         out, calls, _ = run()
         for _, held in calls:
-            self.assertTrue(out["pending"][held][FLAG[held]].all())
+            self.assertTrue(out["pending"][held][FLAG[held, 0]].all())
+            self.assertTrue(out["pending"][held][FLAG[held, 1] & (out["pred"][held] == 0)].all())
 
     def test_the_inner_search_of_a_fold_gets_the_flags_of_its_training_rows(self):
         with mock.patch.object(decision, "_search_grid", wraps=decision._search_grid) as search:
@@ -167,6 +169,41 @@ class TestIsolation(unittest.TestCase):
         note = run()[0]["report"]["selective_risk_cp_upper_note"]
         for words in ("independent rows", "one fixed model", "not a valid bound"):
             self.assertIn(words, note)
+
+
+class TestThreeClassBoxes(unittest.TestCase):
+    PROBA = np.array([[0.6, 0.4, 0, 0, 0]])
+
+    def test_confidence_is_the_least_sure_box(self):
+        p = np.tile([0.05, 0.9, 0.05], (1, 5, 1))
+        p[0, 3] = [0.3, 0.45, 0.25]
+        cnn, c45 = decision.confidences(p, self.PROBA)
+        self.assertEqual((cnn.tolist(), c45.tolist()), ([0.45], [0.6]))
+
+    def test_confidence_refuses_bad_box_probabilities(self):
+        good = np.tile([0.2, 0.3, 0.5], (1, 5, 1))
+        cases = {"2-D": good[..., 0], "two classes": good[..., :2], "four boxes": good[:, :4],
+                 "rows": np.tile(good, (2, 1, 1)), "sum": good * 0.9, "range": good + [0.9, -0.9, 0],
+                 "nan": good * np.nan}
+        for name, bad in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                decision.confidences(bad, self.PROBA)
+
+    def test_a_strike_still_counts_as_a_mark(self):
+        strikes = np.tile([0.1, 0.0, 0.9], (1, 5, 1))
+        self.assertEqual(decision.review_by_mark_count([0], strikes).tolist(), [True])
+        strikes[0, 3:] = [1, 0, 0]
+        self.assertEqual(decision.review_by_mark_count([0], strikes).tolist(), [False])
+
+    def test_review_flags_truth_table(self):
+        one_mark, none = three([[0.9, 0, 0, 0, 0]]), three(np.zeros((1, 5)))
+        for pred in range(5):
+            for p, counted in ((one_mark, False), (none, pred == 0)):
+                for stray in (False, True):
+                    for spill in (False, True):
+                        with self.subTest(pred=pred, counted=counted, stray=stray, spill=spill):
+                            out = decision.review_flags([pred], p, [[stray, spill]])
+                            self.assertEqual(out.tolist(), [stray or counted or (pred == 0 and spill)])
 
 
 class TestRefusals(unittest.TestCase):
@@ -196,7 +233,7 @@ class TestRefusals(unittest.TestCase):
         cases = {"groups missing": dict(groups=None), "blank group": dict(groups=[""] + list(GROUPS[1:])),
                  "too few outer groups": dict(k_outer=61), "too few inner groups": dict(k_inner=50),
                  "class absent": dict(y=np.where(Y == 4, 0, Y)), "class missing in training": dict(y=rare),
-                 "flag too short": dict(flag=FLAG[:-1]), "flag 2-D": dict(flag=FLAG[:, None]),
+                 "flag too short": dict(flag=FLAG[:-1]), "flag 1-D": dict(flag=FLAG[:, 0]),
                  "flag not 0/1": dict(flag=np.where(FLAG, 2, 0)), "flag score": dict(flag=FLAG * 0.5),
                  "flag nan": dict(flag=np.where(FLAG, np.nan, 0)), "flag text": dict(flag=FLAG.astype(str))}
         cases.update({f"empty {key}": dict(grid=dict(GRID, **{key: []})) for key in GRID})
@@ -208,7 +245,7 @@ class TestRefusals(unittest.TestCase):
         good = lambda tr, held: [P[tr], P[held]]
         for position in range(2):
             for name, change in (("rows", lambda a: a[:-1]), ("nan", lambda a: np.full_like(a, np.nan)),
-                                 ("range", lambda a: a + 2)):
+                                 ("range", lambda a: a + 2), ("box sum", lambda a: a * 0.9)):
                 def stage1(tr, held):
                     values = good(tr, held)
                     values[position] = change(values[position])

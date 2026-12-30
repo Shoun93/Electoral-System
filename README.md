@@ -296,14 +296,15 @@ Image này chỉ chạy pipeline AI, không chạy Fabric. Lệnh và giới h�
 
 ## 1. Module kiểm phiếu bằng AI
 
-Pipeline: sinh phiếu → tiền xử lý → CNN phát hiện dấu trên từng ô → C4.5 ra quyết định → đánh giá → ghi lên hash-chain.
+Pipeline: sinh phiếu → tiền xử lý → CNN đọc từng ô (trống, phiếu bầu, nét gạch) → C4.5 ra quyết định → đánh giá → ghi lên hash-chain.
 
 ```
 Ảnh phiếu (scan)
    │  nhị phân hóa (CLAHE + Otsu) ở độ phân giải gốc
    ├──► 8 đặc trưng thủ công (đếm ô có dấu, mật độ ô, dải trái ô, vùng ghi thêm, ...)
-   └──► 5 crop ô (48×48) ──► CNN phát hiện dấu (out-of-fold cho tập train)
-                                   │  3 thống kê: số ô có dấu, xác suất TB, xác suất max
+   └──► 5 crop ô (48×48) ──► CNN đọc ô, ba lớp: trống, phiếu bầu, nét gạch (out-of-fold cho tập train)
+                                   │  6 thống kê: số ô có dấu, xác suất có dấu TB và max,
+                                   │  số ô phiếu bầu, số ô nét gạch, xác suất nét gạch TB
    ┌───────────────────────────────┘
    ▼
 C4.5 (src/c45.py: gain ratio, tách ngưỡng, cắt tỉa pessimistic)
@@ -328,11 +329,11 @@ modules/ballot-validation-ai/
 ├── src/
 │   ├── config.py           # đọc config (đường dẫn tính theo vị trí file)
 │   ├── preprocess.py       # nhị phân hóa, crop ô, tạo data/processed/dataset.npz
-│   ├── feature_c45.py      # 8 đặc trưng thủ công
+│   ├── feature_c45.py      # 8 đặc trưng thủ công, ghép 6 thống kê của CNN đọc ô
 │   ├── c45.py              # biến thể C4.5 (numpy), không phải Release 8
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
-│   ├── train_cnn.py        # CNN toàn ảnh (đối chứng, có LayerNorm(128)) và CNN phát hiện dấu theo ô
-│   ├── stray_rule.py       # luật xử lý ảnh phát hiện dấu ngoài ô, làm cờ PENDING_REVIEW
+│   ├── train_cnn.py        # CNN toàn ảnh (đối chứng, có LayerNorm(128)) và CNN đọc ô ba lớp
+│   ├── stray_rule.py       # luật xử lý ảnh: dấu ngoài ô và nét lấn ra ngoài ô, làm cờ PENDING_REVIEW
 │   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt, nested group-aware OOF
 │   ├── ablation.py         # báo cáo so sánh bộ phân loại trên mảng dự đoán có sẵn
 │   ├── cache.py            # cache xác suất CNN theo checksum (CACHE_SCHEMA_VERSION = 3)
@@ -379,7 +380,7 @@ Bộ sinh ở phiên bản 4.0: phiếu bầu và dấu ngoài ô dùng chung đ
 
 Đây là nhãn kỹ thuật của bộ sinh. Số 1 và 3 chưa được phê duyệt làm quy tắc bầu cử (A-008) `[Legal confirmation needed]`.
 
-Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không nằm ở hai tập). Mỗi ảnh có tọa độ 5 ô đã áp phép xoay nhiễu (`data/labels/boxes.json`) và danh sách ô có dấu (`o_co_danh_dau`) để kiểm chứng nhãn.
+Chia train 1750 / val 250 / test 500 theo `group_id` (một phiếu gốc không nằm ở hai tập). Mỗi ảnh có tọa độ 5 ô đã áp phép xoay nhiễu (`data/labels/boxes.json`) và danh sách ô có dấu (`o_co_danh_dau`) để kiểm chứng nhãn. Loại dấu của từng ô (phiếu bầu hay nét gạch) nằm trong `data/metadata/samples.jsonl`; huấn luyện cần file này.
 
 ### Kết quả
 

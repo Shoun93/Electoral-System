@@ -45,8 +45,8 @@ class OtherNetworkTests(unittest.TestCase):
     def test_mark_cnn(self):
         n = main.CFG["mark_cnn"]["batch_size"]
         torch.manual_seed(SEED)
-        self.backward(train_cnn.MarkCNN(48), (n, 1, 48, 48), torch.nn.BCEWithLogitsLoss(),
-                      (torch.arange(n) % 2).float(), max_shift=3)
+        self.backward(train_cnn.MarkCNN(48), (n, 1, 48, 48), torch.nn.CrossEntropyLoss(),
+                      torch.arange(n) % 3, max_shift=3)
 
 
 class MarkFitTests(unittest.TestCase):
@@ -54,12 +54,12 @@ class MarkFitTests(unittest.TestCase):
         x = (torch.rand(40, 48, 48, generator=torch.Generator().manual_seed(SEED)) < 0.05).float().numpy()
         hp = dict(main.CFG["mark_cnn"], epochs=1)
         with mock.patch.object(train_cnn.torch.optim, "Adam", FakeAdam):       # không cập nhật trọng số
-            model = train_cnn._fit_mark_cnn(x, np.arange(40) % 2, hp, SEED)
+            model = train_cnn._fit_mark_cnn(x, np.arange(40) % 3, hp, SEED)
         gpu = torch.zeros(1).to("cuda").device.type
         self.assertEqual(train_cnn.DEVICE, "cuda")
         self.assertEqual(FakeAdam.devices, {gpu})
         self.assertEqual({p.device.type for p in model.parameters()}, {gpu})
-        self.assertEqual(train_cnn.predict_marks(model, x.reshape(8, 5, 48, 48)).shape, (8, 5))
+        self.assertEqual(train_cnn.predict_marks(model, x.reshape(8, 5, 48, 48)).shape, (8, 5, 3))
 
 
 class CudaTests(unittest.TestCase):
@@ -74,18 +74,19 @@ class CudaTests(unittest.TestCase):
 
     def gradients(self, model, device):
         x = torch.from_numpy(pictures(8, 48))[:, None].to(device)
-        y = (torch.arange(8) % 2).float().to(device)
+        y = (torch.arange(8) % 3).to(device)
         model.train()
         for layer in model.modules():                  # dropout ngẫu nhiên khác nhau giữa CPU và GPU
             if isinstance(layer, torch.nn.Dropout):
                 layer.eval()
-        loss = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(3.0).to(device))(model(x), y)
+        loss = torch.nn.CrossEntropyLoss(weight=torch.tensor([1.0, 3.0, 3.0]).to(device))(model(x), y)
         loss.backward()
         return [loss.detach().cpu()] + [p.grad.cpu() for p in model.parameters()]
 
     def probabilities(self, model, device):
         with torch.no_grad():
-            return torch.sigmoid(model.eval()(torch.from_numpy(pictures(8, 48))[:, None].to(device))).cpu().numpy()
+            logits = model.eval()(torch.from_numpy(pictures(8, 48))[:, None].to(device))
+            return torch.softmax(logits.double(), 1).cpu().numpy()
 
     def test_same_weights_give_the_same_probabilities(self):
         cpu, gpu = self.nets()

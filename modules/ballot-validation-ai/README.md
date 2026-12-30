@@ -4,7 +4,8 @@ Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu th
 kèm đánh giá selective classification và hash-chain cục bộ.
 `main.py` đã nối phép chọn nested group-aware OOF. Một lượt đầy đủ trên dữ liệu giả lập (2026-12-27) hoàn tất và
 **KHÔNG ĐẠT coverage**: [hồ sơ lượt chạy](../../docs/evidence/RUN_BD03_2026-12-27.md). Lượt mới nhất (2026-12-29, với luật dấu
-ngoài ô) vẫn **KHÔNG ĐẠT** ở ước lượng fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-29.md).
+ngoài ô) vẫn **KHÔNG ĐẠT** ở ước lượng fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-29.md). Các lượt đó dùng thiết kế
+cũ (mạng đọc ô chỉ báo có dấu hay không). Thiết kế hiện tại (mạng ba lớp, thêm luật nét lấn ra ngoài ô) **chưa có lượt đầy đủ**.
 
 > **Trạng thái:** đã có Phase 1 safeguards; ba cờ huấn luyện đã mở trên `main` (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
@@ -15,10 +16,14 @@ ngoài ô) vẫn **KHÔNG ĐẠT** ở ước lượng fold ngoài: [hồ sơ](.
 ## 1. Thành phần
 
 - src/preprocess.py: tiền xử lý ảnh, group-aware Train/Validation split và
-  kiểm tra group leakage giữa Train/Validation/Test.
+  kiểm tra group leakage giữa Train/Validation/Test. Nhãn từng ô (trống, phiếu bầu, nét gạch) lấy từ
+  `metadata/samples.jsonl` của bộ dữ liệu (cạnh thư mục `labels/`); thiếu file này thì không huấn luyện được.
 - src/feature_c45.py, src/c45.py: đặc trưng cấu trúc và bộ phân loại C4.5.
-- src/train_cnn.py: CNN phát hiện dấu theo ô và CNN toàn ảnh đối chứng.
+- src/train_cnn.py: CNN đọc từng ô, trả xác suất ba lớp (trống, phiếu bầu, nét gạch), và CNN toàn ảnh đối chứng.
+  C4.5 của mô hình lai nhận 14 cột: 8 đặc trưng cấu trúc và 6 cột từ xác suất của mạng.
 - src/stray_rule.py: luật xử lý ảnh phát hiện dấu ngoài ô, chỉ làm cờ PENDING_REVIEW. Không huấn luyện, không chọn ngưỡng.
+  Luật thứ hai: phiếu đọc là valid mà có mảnh mực từ 30 px với ít nhất 5% nằm ngoài ô cũng vào PENDING_REVIEW (hai số này
+  chọn trên dữ liệu giả lập phát triển, chưa được phê duyệt).
   Luật cần bản vẽ thẻ của bộ sinh, nên máy chạy `main.py` phải có đúng font đã dùng để sinh dữ liệu; [thiết kế](../../docs/design/stray_flag_fix.md).
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
   (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật).
@@ -66,7 +71,7 @@ nghiệm thu mô hình**. Từ 2026-12-27 (PR #95) `configs/config.yaml` trên `
 | Thứ tự khi đạt đủ ba ràng buộc | coverage cao nhất, rồi selective risk thấp hơn, rồi screening recall cao hơn |
 | Thứ tự khi không đạt (D-18b, B2; PM quyết định ngày 2026-12-26 cho dữ liệu giả lập) | ít giới hạn bị trượt hơn; rồi không "chuyển duyệt mọi phiếu"; rồi screening recall, chỉ tính đến 0.98; rồi selective risk thấp hơn, chỉ tính đến 0.02 (bằng hoặc dưới ngưỡng là như nhau); rồi coverage cao hơn; hòa hết thì giữ cấu hình đầu tiên của lưới |
 | Estimand | Chênh lệch macro-F1 mô hình lai trừ C4.5 thủ công trên OOF vòng ngoài của Train, ghép cặp, bootstrap theo nhóm: 2000 lần rút, seed 42, mức 0.95. Không có estimand Clopper–Pearson |
-| CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu" tại 0.5). Không quy đổi ra 5 nhãn |
+| CNN dấu | Chỉ báo ở mức ô (accuracy, precision, recall của "có dấu", tức 1 − xác suất trống, tại 0.5). Không quy đổi ra 5 nhãn |
 
 - Coverage 0.80 và 0.34 vẫn **không** được phê duyệt.
 - Trượt giới hạn không làm run dừng: `thresholds.json` vẫn được ghi. `metrics.json` ghi `limits` (đạt hay `KHÔNG ĐẠT`,
@@ -79,7 +84,8 @@ nghiệm thu mô hình**. Từ 2026-12-27 (PR #95) `configs/config.yaml` trên `
   accuracy, recall và chỉ số selective; chúng không phải estimand đã chốt.
 - `metrics.json` có thêm: `blank_outer_oof`, `blank_final_selection_oof` (dùng để chọn), `blank_observed_test`,
   `invalid_to_valid_outer_oof` (cận Clopper–Pearson giả định các dòng độc lập), `mark_cnn_box_train_oof`,
-  `mark_cnn_box_observed_test`.
+  `mark_cnn_box_observed_test`, `mark_cnn_box_type_accuracy_train_oof`, `mark_cnn_box_type_accuracy_observed_test`
+  (đúng loại ô: trống, phiếu bầu, nét gạch).
 - Mọi mẫu số bằng 0 phải được báo cáo là undefined, không thay bằng 1 hoặc 0.
 - Ngoài estimand ở bảng trên, CI theo group chưa được chốt; không tự tạo khoảng tin cậy khi chưa có
   phê duyệt phương pháp.
@@ -112,7 +118,7 @@ khi có, nhãn đối chiếu vẫn là nhãn hình thái, không phải `legal_
 
 ### Thứ tự của một lượt chạy
 
-1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 4.0.
+1. Trước khi chạy: cổng CUDA đạt nếu chạy trên GPU; đủ dữ liệu giả lập phiên bản 4.0, gồm cả `metadata/samples.jsonl`.
 2. Người vận hành chuẩn bị dữ liệu giả lập, khóa và các thư mục ở mục 5.
 3. `python main.py`: đăng ký lượt đọc Observed Test; cờ dấu ngoài ô của Train; baseline, C4.5 thủ công, `BallotCNN`; ensemble cuối
    MarkCNN; 5 fold ngoài, mỗi fold huấn luyện lại MarkCNN trên phần Train của fold;

@@ -18,7 +18,7 @@ from unittest import mock
 
 import numpy as np
 
-from test_wiring import PipelineCase, PredictCase, main, predict, tree
+from test_wiring import PipelineCase, PredictCase, main, predict, three, tree
 
 import commitment as cm
 import fabric_integration as fi
@@ -187,8 +187,8 @@ class TestRunOutputs(FakeRunCase):
     def test_t_xa_13_run_output_is_the_same_for_other_boxes(self):
         texts, marks = [], self.stubs["oof_mark_probs"]
         for order in ([.81, .04, .77, .05, .06], [.04, .81, .05, .77, .06]):
-            self.stubs["predict_marks_ensemble"] = lambda m, C: np.tile(order, (len(C), 1))
-            self.stubs["oof_mark_probs"] = lambda C, M, **k: (np.tile(order, (len(C), 1)), marks(C, M, **k)[1])
+            self.stubs["predict_marks_ensemble"] = lambda m, C: three(np.tile(order, (len(C), 1)))
+            self.stubs["oof_mark_probs"] = lambda C, M, **k: (three(np.tile(order, (len(C), 1))), marks(C, M, **k)[1])
             self.run_main()
             with open(os.path.join(self.run_dir, "log.txt"), encoding="utf-8") as f:
                 text = (self.printed + f.read()).replace(self.run_id, "RUN")
@@ -527,8 +527,8 @@ class TestPredictPrivacy(PredictCase):
         out = io.StringIO()
         with mock.patch.dict(predict.CFG, {"results_dir": self.results}), \
                 mock.patch.multiple(predict, load_models=lambda: (c45, (None, None), th),
-                                    predict_marks_ensemble=lambda *a: np.array([marks]),
-                                    has_stray=lambda *a: False), \
+                                    predict_marks_ensemble=lambda *a: three([marks]),
+                                    rule_flags=lambda *a: (False, False)), \
                 mock.patch("sys.argv", ["predict.py", *argv]), mock.patch("builtins.input", side_effect=[*typed, ""]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             predict.main()

@@ -412,7 +412,11 @@ class TestRegressions(unittest.TestCase):
         import cv2
         import preprocess
         with tempfile.TemporaryDirectory() as d:
-            data = dict(preprocess.CFG["data"], raw_dir=d, labels_csv=os.path.join(d, "all.csv"),
+            os.mkdir(os.path.join(d, "labels"))
+            os.mkdir(os.path.join(d, "metadata"))
+            with open(os.path.join(d, "metadata", "samples.jsonl"), "w", encoding="utf-8") as f:
+                f.write('{"file": "a.png", "oracle": {"votes": [], "struck": []}}\n')
+            data = dict(preprocess.CFG["data"], raw_dir=d, labels_csv=os.path.join(d, "labels", "all.csv"),
                         boxes_json=os.path.join(d, "boxes.json"), processed_npz=os.path.join(d, "d.npz"))
             box = [10, 10, 40, 40]
             with open(data["boxes_json"], "w", encoding="utf-8") as f:

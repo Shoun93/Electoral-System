@@ -9,7 +9,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 from c45 import C45Classifier
 from config import CFG
 from evaluate import VALID_IDX, clopper_pearson_upper
-from feature_c45 import hybrid_features
+from feature_c45 import hybrid_features, marked_probs
 
 
 SELECTION_ONLY = "used for selection, not an estimate"
@@ -31,15 +31,17 @@ def _as_1d(name, values, dtype=None):
 def confidences(p_marks, proba):
     p_marks = np.asarray(p_marks, dtype=float)
     proba = np.asarray(proba, dtype=float)
-    if p_marks.ndim != 2 or proba.ndim != 2 or len(p_marks) != len(proba):
-        raise ValueError("p_marks and proba must be 2-D arrays with equal row counts")
+    if proba.ndim != 2 or p_marks.shape != (len(proba), 5, 3):
+        raise ValueError("p_marks must be (rows, 5, 3) and proba 2-D with the same rows")
     if not np.isfinite(p_marks).all() or not np.isfinite(proba).all():
         raise ValueError("probabilities must be finite")
     if ((p_marks < 0) | (p_marks > 1)).any() or ((proba < 0) | (proba > 1)).any():
         raise ValueError("probabilities must be in [0, 1]")
     if not np.allclose(proba.sum(axis=1), 1.0, atol=1e-5):
         raise ValueError("each class-probability row must sum to 1")
-    return np.maximum(p_marks, 1.0 - p_marks).min(axis=1), proba.max(axis=1)
+    if not np.allclose(p_marks.sum(axis=2), 1.0, atol=1e-5):
+        raise ValueError("the probabilities of each box must sum to 1")
+    return p_marks.max(axis=2).min(axis=1), proba.max(axis=1)
 
 
 def is_pending(conf_cnn, conf_c45, tau_cnn, tau_c45, leaf_n=None, leaf_min_n=0, extra=None):
@@ -66,13 +68,23 @@ def is_pending(conf_cnn, conf_c45, tau_cnn, tau_c45, leaf_n=None, leaf_min_n=0, 
 
 
 def review_by_mark_count(pred, p_marks):
-    """Cờ PENDING_REVIEW cho phiếu có nhãn kỹ thuật valid nhưng số ô có dấu (p > 0.5) ít hơn 1 hoặc nhiều hơn 3.
+    """Cờ PENDING_REVIEW cho phiếu có nhãn kỹ thuật valid nhưng số ô có dấu (1 - p trống > 0.5, kể cả nét gạch)
+    ít hơn 1 hoặc nhiều hơn 3.
 
     [Legal confirmation needed]: hai số 1 và 3 chưa được phê duyệt (A-008), không phải kết luận pháp lý.
     Cờ chỉ được OR vào quyết định chờ duyệt: chuyển phiếu sang PENDING_REVIEW, không bao giờ đưa ra khỏi đó.
     """
-    count = (np.asarray(p_marks) > 0.5).sum(axis=1)
+    count = (marked_probs(p_marks) > 0.5).sum(axis=1)
     return (np.asarray(pred) == VALID_IDX) & ((count < 1) | (count > 3))
+
+
+def review_flags(pred, p_marks, flags):
+    """Các cờ chuyển duyệt ngoài ngưỡng tin cậy. flags (rows, 2): (stray, spill) của luật ảnh trong stray_rule.py.
+
+    spill chỉ tính cho phiếu đọc là valid. Cờ chỉ thêm PENDING_REVIEW: kết quả không bao giờ ít hơn flags[:, 0].
+    """
+    flags = np.asarray(flags, dtype=bool)
+    return flags[:, 0] | review_by_mark_count(pred, p_marks) | ((np.asarray(pred) == VALID_IDX) & flags[:, 1])
 
 
 def screening_report(y, pred, pending, invalid_labels=None, valid_label=VALID_IDX):
@@ -344,10 +356,10 @@ def grid_search(H, y, groups, p_marks, grid=None, extra=None, seed=42):
 
 
 def _as_flag(values, rows):
-    """The stray rule's flag per row as bool. Only 0/1 or bool: a score would silently become "flagged"."""
-    flag = _as_1d("stray_flag", values)
-    if len(flag) != rows or not np.isin(flag, (0, 1)).all():
-        raise ValueError(f"stray_flag must hold one 0/1 value for each of the {rows} rows")
+    """The image rule's (stray, spill) per row as bool. Only 0/1 or bool: a score would silently become "flagged"."""
+    flag = np.asarray(values)
+    if flag.shape != (rows, 2) or not np.isin(flag, (0, 1)).all():
+        raise ValueError(f"stray_flag must hold two 0/1 values (stray, spill) for each of the {rows} rows")
     return flag.astype(bool)
 
 
@@ -358,9 +370,7 @@ def _search_grid(H, y, groups, p_marks, grid, extra, seed, k=None):
         for cf in grid["grid_cf"]:
             proba, leaf_n = oof_c45(H, y, groups, {"min_leaf": min_leaf, "cf": cf}, k=k, seed=seed)
             cc, cd = confidences(p_marks, proba)
-            flags = review_by_mark_count(proba.argmax(1), p_marks)
-            if extra is not None:
-                flags = flags | np.asarray(extra, bool)
+            flags = review_flags(proba.argmax(1), p_marks, extra)
             for leaf_min_n in grid["grid_leaf_min_n"]:
                 result = select_tau(y, proba.argmax(1), cc, cd, leaf_n=leaf_n, leaf_min_n=leaf_min_n,
                                     extra=flags)
@@ -384,11 +394,12 @@ def select_final(H, y, groups, p_marks, stray_flag, seed=42):
 
 
 def _checked_stage1(output, n_train, n_held):
-    """(p_marks_train, p_marks_held): đúng số dòng, hữu hạn, trong [0, 1]."""
+    """(p_marks_train, p_marks_held): (rows, 5, 3), hữu hạn, trong [0, 1], tổng mỗi ô bằng 1."""
     output = tuple(np.asarray(a, dtype=float) for a in output)
-    shapes = ((n_train, 5), (n_held, 5))          # 5 ô đánh dấu
+    shapes = ((n_train, 5, 3), (n_held, 5, 3))    # 5 ô đánh dấu, 3 lớp
     if len(output) != len(shapes) or any(
             a.shape != shape or not np.isfinite(a).all() or (a < 0).any() or (a > 1).any()
+            or not np.allclose(a.sum(axis=2), 1.0, atol=1e-5)
             for a, shape in zip(output, shapes)):
         raise ValueError(f"stage1 must return two finite probability arrays in [0, 1] with shapes {shapes}")
     return output
@@ -397,13 +408,13 @@ def _checked_stage1(output, n_train, n_held):
 def nested_group_oof(F, y, groups, stray_flag, stage1, k_outer=None, k_inner=None, grid=None, seed=42):
     """Nested group-aware selection. Locked: needs the approved policy and all three flags.
 
-    stage1(train_idx, held_idx) -> (p_marks_train, p_marks_held): inner OOF mark probabilities for the
+    stage1(train_idx, held_idx) -> (p_marks_train, p_marks_held): inner OOF box probabilities (rows, 5, 3) for the
     training rows, and predictions of mark models trained on the training rows only for the held rows. The
     caller must use labels of train_idx only and must split the inner OOF by groups[train_idx]; this function
     passes indices and can verify neither, only shapes and range.
-    F are the 8 structural features (nothing learned). stray_flag is the image rule's flag per row
-    (stray_rule.has_stray): the rule is not fitted, so it cannot leak across folds. Nothing is chosen for it; it
-    only sends rows to PENDING_REVIEW, in the inner search as for the held rows.
+    F are the 8 structural features (nothing learned). stray_flag is the image rule's (stray, spill) per row, shape
+    (rows, 2) (stray_rule.rule_flags): the rule is not fitted, so it cannot leak across folds. Nothing is chosen
+    for it; through review_flags it only sends rows to PENDING_REVIEW, in the inner search as for the held rows.
     For each outer fold the C4.5 parameters and all thresholds come from the outer training rows. Labels of
     held rows are used only to stratify the outer split, in the class check and for the pooled report; no
     choice inside a fold reads them.
@@ -449,7 +460,7 @@ def nested_group_oof(F, y, groups, stray_flag, stage1, k_outer=None, k_inner=Non
         pred[held_idx] = proba[held_idx].argmax(1)
         pending[held_idx] = is_pending(
             cc, cd, best["tau_cnn"], best["tau_c45"], leaf_n=leaf_n[held_idx], leaf_min_n=best["leaf_min_n"],
-            extra=stray_flag[held_idx] | review_by_mark_count(pred[held_idx], p_held))
+            extra=review_flags(pred[held_idx], p_held, stray_flag[held_idx]))
         folds.append(best)
     report = screening_report(y, pred, pending, invalid_labels=d["invalid_labels"])
     report["selective_risk_cp_upper_note"] = (

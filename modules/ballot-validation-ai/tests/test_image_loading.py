@@ -22,7 +22,7 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 import main                                                                  # noqa: E402
 import preprocess                                                            # noqa: E402
 import stray_rule                                                            # noqa: E402
-from test_wiring import PipelineCase, fake_template                          # noqa: E402
+from test_wiring import PipelineCase, fake_template, write_samples           # noqa: E402
 from platform_support import SYMLINKS
 
 BOX = [10, 10, 40, 40]
@@ -65,8 +65,10 @@ class Folders(unittest.TestCase):
             self.links_inside = ("in_link.png",)
 
     def manifest(self, name):
-        data = dict(preprocess.CFG["data"], raw_dir=self.raw, labels_csv=os.path.join(self.dir, "all.csv"),
+        data = dict(preprocess.CFG["data"], raw_dir=self.raw, labels_csv=os.path.join(self.dir, "labels", "all.csv"),
                     boxes_json=os.path.join(self.dir, "boxes.json"), processed_npz=os.path.join(self.dir, "d.npz"))
+        os.makedirs(os.path.dirname(data["labels_csv"]), exist_ok=True)
+        write_samples(data["labels_csv"], [(n, [], []) for n in dict.fromkeys(("ok.png", name))])
         with open(data["boxes_json"], "w", encoding="utf-8") as f:
             json.dump({name: {"boxes": [BOX] * 5, "left_band": BOX, "extra_zone": BOX}}, f)
         with open(data["labels_csv"], "w", encoding="utf-8") as f:
@@ -249,7 +251,7 @@ class TestUnusableManifestRows(Folders):
 
     def rows(self, name, marked=""):
         patch = self.manifest(name)
-        with open(os.path.join(self.dir, "all.csv"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.dir, "labels", "all.csv"), "w", encoding="utf-8") as f:
             f.write(f"file,label,split,group_id,o_co_danh_dau\nok.png,blank,train,g0,\n{name},blank,train,g1,{marked}\n")
         return patch
 
