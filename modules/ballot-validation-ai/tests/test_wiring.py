@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -506,7 +507,7 @@ class TestPredictOutputs(PredictCase):
         stream.write.side_effect, stream.close.side_effect = ValueError("write"), OSError("close")
         with mock.patch.object(predict, "open", return_value=stream, create=True), \
                 mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(ValueError, "write"):
-            predict._create_private(self.csv, b"x")
+            predict._write_new(self.csv, b"x")
         unlink.assert_called_once_with(self.csv)
 
     def test_t_ls_07_close_error_after_a_good_write_is_reported(self):
@@ -514,14 +515,16 @@ class TestPredictOutputs(PredictCase):
         stream.close.side_effect = OSError("close")
         with mock.patch.object(predict, "open", return_value=stream, create=True), \
                 mock.patch.object(os, "unlink") as unlink, self.assertRaisesRegex(OSError, "close"):
-            predict._create_private(self.csv, b"x")
+            predict._write_new(self.csv, b"x")
         unlink.assert_called_once_with(self.csv)
 
     def test_t_ls_07_name_created_after_the_check_is_not_overwritten(self):
         with open(self.csv, "wb") as f:
             f.write(b"old")
-        with mock.patch.object(os.path, "lexists", return_value=False), self.assertRaises(FileExistsError):
-            predict._create_private(self.csv, b"new")
+        for write in (predict._create_private, predict._write_new):
+            with self.subTest(write.__name__), mock.patch.object(os.path, "lexists", return_value=False), \
+                    self.assertRaises(FileExistsError):
+                write(self.csv, b"new")
         with open(self.csv, "rb") as f:
             self.assertEqual(f.read(), b"old")
 
@@ -534,10 +537,52 @@ class TestPredictOutputs(PredictCase):
         def follow(path, *args, **kwargs):                           # như mode "x" trên Windows
             return real_open(os.path.realpath(path), *args, **kwargs)
 
-        with mock.patch.object(predict, "open", follow, create=True), self.assertRaises(FileExistsError):
-            predict._create_private(link, b"x")
+        for write in (predict._create_private, predict._write_new):
+            with self.subTest(write.__name__), mock.patch.object(predict, "open", follow, create=True), \
+                    self.assertRaises(FileExistsError):
+                write(link, b"x")
         self.assertFalse(os.path.exists(outside))
         self.assertTrue(os.path.islink(link))
+
+    def test_t_ls_07_process_killed_while_writing_leaves_the_target_free(self):
+        """Tắt ngay sau khi file được tạo, trước khi ghi nội dung: tên đích vẫn trống nên chạy lại được."""
+        code = ("import os, sys\nsys.path.insert(0, sys.argv[1])\nimport predict\nreal = os.open\n"
+                "def kill(path, *args, **kwargs):\n    real(path, *args, **kwargs)\n    os._exit(9)\n"
+                "os.open = kill\npredict._create_private(sys.argv[2], b'new')\n")
+        done = subprocess.run([sys.executable, "-c", code, MODULE, self.csv], capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 9, done.stderr[-500:])
+        self.assertFalse(os.path.lexists(self.csv))
+        predict._create_private(self.csv, b"new")
+        with open(self.csv, "rb") as f:
+            self.assertEqual(f.read(), b"new")
+
+    def test_t_ls_07_no_temporary_file_is_left(self):
+        before = set(os.listdir(self.dir))
+        predict._create_private(self.csv, b"new")
+        self.assertEqual(set(os.listdir(self.dir)) - before, {"out.csv"})
+        with self.assertRaises(FileExistsError):
+            predict._create_private(self.csv, b"other")
+        self.assertEqual(set(os.listdir(self.dir)) - before, {"out.csv"})
+
+    def test_t_ls_07_file_system_without_hard_links(self):
+        before = set(os.listdir(self.dir))
+        with mock.patch.object(os, "link", side_effect=PermissionError("no hard link")):
+            predict._create_private(self.csv, b"new")
+            with self.assertRaises(FileExistsError):
+                predict._create_private(self.csv, b"other")
+        with open(self.csv, "rb") as f:
+            self.assertEqual(f.read(), b"new")
+        self.assertEqual(set(os.listdir(self.dir)) - before, {"out.csv"})
+
+    def test_missing_input_path_is_refused_before_the_model_is_loaded(self):
+        for name in ("missing.png", "missing_folder"):
+            with self.subTest(name):
+                self.assert_refused(os.path.join(self.dir, name), "--csv", os.path.join(self.dir, f"{name}.csv"))
+
+    def test_missing_input_message_does_not_name_the_file(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli(os.path.join(self.dir, "ten_rieng.png"))
+        self.assertNotIn("ten_rieng", caught.exception.code)
 
     def test_failed_png_encoding_stops_and_leaves_no_file(self):
         with mock.patch.object(predict.cv2, "imencode", return_value=(False, np.empty(0, np.uint8))), \
