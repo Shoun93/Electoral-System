@@ -22,7 +22,7 @@ import train_cnn                                                             # n
 from decision import PolicyNotApprovedError                                  # noqa: E402
 from preprocess import split_train_val                                       # noqa: E402
 from test_training_gates import FLAGS, closed, forbidden, opened                     # noqa: E402
-from test_wiring import PipelineCase, three                                  # noqa: E402
+from test_wiring import ANY_QUALITY, PipelineCase, three                     # noqa: E402
 from train_cnn import MarkCNN                                                # noqa: E402
 
 USE = "used for selection, not an estimate"
@@ -63,6 +63,7 @@ class NestedCase(PipelineCase):
             json.dump({name: {"boxes": [[10, 10, 40, 40]] * 5} for name in self.files.tolist()}, f)
         self.flagged = np.arange(n) % 4 == 0                      # what the rule says, not the label
         self.spilled = np.arange(n) % 7 == 0
+        self.poor, self.quality_seen = np.zeros((n, 2), bool), []
         rows = np.arange(n)
         # nhóm có tên người và nhãn, để chứng minh không giá trị gốc nào còn lại trong file mảng nhãn
         self.data = {
@@ -82,7 +83,7 @@ class NestedCase(PipelineCase):
             self.stubs.pop(name, None)
         self.trained, self.predicted, self.events, self.nested = [], [], [], []
         self.stubs.update(
-            stray_flags=self.fake_flags, oof_mark_probs=self.fake_marks,
+            stray_flags=self.fake_flags, quality_flags=self.fake_quality, oof_mark_probs=self.fake_marks,
             predict_marks_ensemble=self.fake_predict_marks,
             train_cnn=self.fake_train_cnn, nested_group_oof=self.watch_nested)
 
@@ -94,6 +95,12 @@ class NestedCase(PipelineCase):
         assert seen == np.asarray(rows).tolist() and set(layouts) == set(self.files.tolist())
         self.events.append(("flags", seen))
         return np.stack([self.flagged[seen], self.spilled[seen]], axis=1)
+
+    def fake_quality(self, files, raw_dir, limits, rows=None):
+        seen = self.rows_of(files)
+        assert seen == np.asarray(rows).tolist()
+        self.quality_seen.append(limits)
+        return self.poor[seen]
 
     def fake_marks(self, C, M, groups=None, strat=None, **kwargs):
         rows = C[:, 0, 0, 0].astype(int)
@@ -222,7 +229,8 @@ class TestIsolationInThePipeline(NestedCase):
         self.assertEqual(metrics["invalid_to_valid_oof"]["use"], USE)
         final.assert_called_once()
         self.assertEqual(set(self.read_json("thresholds.json")),
-                         {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version", "threshold_source", "limits"})
+                         {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version", *ANY_QUALITY,
+                          "threshold_source", "limits"})
         self.assertEqual(self.read_json("thresholds.json")["limits"], chosen["limits"])
         self.assertIn(f"hybrid_acc_oof: {USE}", self.printed)
         with open(os.path.join(self.results, "metrics_log.json"), encoding="utf-8") as f:

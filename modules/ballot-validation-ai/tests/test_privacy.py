@@ -18,7 +18,7 @@ from unittest import mock
 
 import numpy as np
 
-from test_wiring import PipelineCase, PredictCase, main, predict, three, tree
+from test_wiring import ANY_QUALITY, PipelineCase, PredictCase, main, predict, three, tree
 
 import commitment as cm
 import fabric_integration as fi
@@ -523,7 +523,7 @@ class TestPredictPrivacy(PredictCase):
     def console(self, marks, label, *argv, typed=()):
         """Mọi chữ predict.main() in ra (stdout và stderr), bỏ tên ngẫu nhiên của ảnh đánh dấu."""
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[label]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, **ANY_QUALITY}
         out = io.StringIO()
         with mock.patch.dict(predict.CFG, {"results_dir": self.results}), \
                 mock.patch.multiple(predict, load_models=lambda: (c45, (None, None), th),

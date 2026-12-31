@@ -43,6 +43,7 @@ from preprocess import binarize_fullres, crop_boxes, read_gray
 from c45 import C45Classifier
 from feature_c45 import extract_features, hybrid_features, marked_probs
 from train_cnn import MarkCNN, predict_marks_ensemble, DEVICE
+from quality_rule import VERSION as QUALITY_VERSION, poor_quality
 from stray_rule import RULE_VERSION, TemplateMismatch, load_template, rule_flags
 import manifest as mf
 import privacy
@@ -69,6 +70,8 @@ LEFT_BAND_THR, EXTRA_ZONE_THR = 0.011, 0.022   # ngưỡng lấy từ luật C4.
 STRAY_REASON = "Có thể có dấu nằm ngoài ô: cần người xác minh."
 SPILL_REASON = "Có nét lấn ra ngoài ô: cần người xác minh."
 BILEVEL_REASON = "Ảnh chỉ có hai mức sáng (đen trắng) nên hạt ảnh có thể bị đọc thành dấu: cần người xác minh."
+GRAIN_REASON = "Ảnh có quá nhiều hạt nhỏ, có thể bị đọc thành dấu: cần người xác minh."
+BLUR_REASON = "Ảnh bị mờ nên dấu có thể bị đọc sai: cần người xác minh."
 MISMATCH_REASON = "Ảnh không khớp mẫu in hoặc bố cục (layout) nên không kiểm tra được dấu ngoài ô: cần người xem."
 
 
@@ -172,11 +175,14 @@ def load_thresholds(data, path):
     """Thiếu ngưỡng thì dừng: mặc định 0 sẽ tự động phân loại mọi phiếu. Chỉ nhận ngưỡng chọn trên OOF Train."""
     try:
         content = json.loads(data)
-        th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version")}
+        th = {k: content[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version", "quality_rule_version",
+                                     "quality_max_specks", "quality_min_edge")}
         if content["threshold_source"] != "OOF_TRAIN_ONLY" \
                 or not all(type(v) in (int, float) and math.isfinite(v) for v in th.values()) \
                 or not all(0 <= th[k] <= 1 for k in ("tau_cnn", "tau_c45")) or th["leaf_min_n"] < 0 \
-                or th["stray_rule_version"] != RULE_VERSION:       # cờ Train tính theo phiên bản luật khác
+                or min(th["quality_max_specks"], th["quality_min_edge"]) < 0 \
+                or th["stray_rule_version"] != RULE_VERSION \
+                or th["quality_rule_version"] != QUALITY_VERSION:  # cờ Train tính theo phiên bản luật khác
             raise ValueError
         limits = content.get("limits")
         if not (isinstance(limits, dict) and limits.get("met") is True):
@@ -323,9 +329,11 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
         reason = f"{STRAY_REASON} {reason}"
     elif spill and label == "valid":
         reason = f"{SPILL_REASON} {reason}"
-    if bilevel:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
-        pend = True
-        reason = f"{BILEVEL_REASON} {reason}"
+    grainy, blurry = poor_quality(img, th, binary)
+    for poor, text in ((blurry, BLUR_REASON), (grainy, GRAIN_REASON), (bilevel, BILEVEL_REASON)):
+        if poor:                                         # chỉ siết định tuyến, không kết luận gì về phiếu
+            pend = True
+            reason = f"{text} {reason}"
     if resized:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
         pend = True
         reason = f"Ảnh khác cỡ {IMG_W} x {IMG_H} nên đã co giãn: cần người xác minh. {reason}"

@@ -24,7 +24,7 @@ import main                                                                  # n
 import predict                                                               # noqa: E402
 import train_cnn                                                             # noqa: E402
 from test_training_gates import closed, forbidden, opened                            # noqa: E402
-from test_wiring import PipelineCase, PredictCase, three                     # noqa: E402
+from test_wiring import ANY_QUALITY, PipelineCase, PredictCase, three        # noqa: E402
 
 GROUPS = np.array([f"g{i // 2}" for i in range(20)])
 Y = np.arange(20) // 2 % 2
@@ -312,25 +312,28 @@ class TestMainAndPredictRoute(PipelineCase):
         data = self.load_dataset.return_value
         data["F"][:, 0] = 0                      # như ảnh trắng của predict: cây giả đọc mọi phiếu là valid
         for count in (1, 4):
-            for stray, spill in ((False, False), (True, False), (False, True)):
+            for stray, spill, poor in ((False, False, False), (True, False, False), (False, True, False),
+                                       (False, False, True)):
                 flag = lambda *a, rows=None, s=(stray, spill): np.tile(s, (len(a[0]), 1))
                 self.stubs.update(predict_marks_ensemble=lambda m, C: marks(count, len(C)),
                                   oof_mark_probs=lambda C, M, **k: (marks(count, len(M)), [train_cnn.MarkCNN()]),
-                                  stray_flags=flag)
+                                  stray_flags=flag,
+                                  quality_flags=lambda f, *a, p=poor, **k: np.tile((False, p), (len(f), 1)))
                 shutil.rmtree(os.path.join(self.results, "cache"), ignore_errors=True)   # xác suất giả đổi
                 with self.pipeline():
                     main.main()
                     run = predict.mf.latest_run_dir(self.results)
                     c45, models, th = predict.load_models()
                     with mock.patch.object(predict, "predict_marks_ensemble", lambda *a: marks(count)), \
-                            mock.patch.object(predict, "rule_flags", lambda *a: (stray, spill)):
+                            mock.patch.object(predict, "rule_flags", lambda *a: (stray, spill)), \
+                            mock.patch.object(predict, "poor_quality", lambda *a: (False, poor)):
                         r = predict.predict_one(os.path.join(self.raw, "0.png"), c45, models, th, {})
                 with open(os.path.join(run, "predictions.csv"), encoding="utf-8") as f:
                     tested = {row["status"] for row in csv.DictReader(f)}
                 with open(os.path.join(run, "oof_predictions.csv"), encoding="utf-8") as f:
                     trained = list(csv.DictReader(f))
-                with self.subTest(count=count, stray=stray, spill=spill):
-                    expected = "PENDING_REVIEW" if stray or spill or count == 4 else "AUTO_CLASSIFIED"
+                with self.subTest(count=count, stray=stray, spill=spill, poor=poor):
+                    expected = "PENDING_REVIEW" if stray or spill or poor or count == 4 else "AUTO_CLASSIFIED"
                     self.assertEqual((r["technical_label"], r["status"], tested), ("valid", expected, {expected}))
                     self.assertEqual({(row["stray_flag"], row["spill_flag"]) for row in trained},
                                      {(str(stray), str(spill))})
@@ -339,7 +342,7 @@ class TestMainAndPredictRoute(PipelineCase):
 class TestPredictRouting(PredictCase):
     def test_predict_results_stay(self):
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, **ANY_QUALITY}
         for count in range(6):
             with self.subTest(count=count), \
                     mock.patch.multiple(predict, predict_marks_ensemble=lambda *a: marks(count),

@@ -26,10 +26,11 @@ sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abs
 import evaluate         # noqa: E402
 import predict          # noqa: E402
 import stray_rule       # noqa: E402
-from test_wiring import fake_template, three  # noqa: E402
+from test_wiring import ANY_QUALITY, fake_template, three  # noqa: E402
 
 LABELS = predict.CFG["labels"]
-TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "stray_rule_version": stray_rule.RULE_VERSION}
+TH = {"tau_cnn": 0.5, "tau_c45": 0.5, "leaf_min_n": 0, "stray_rule_version": stray_rule.RULE_VERSION,
+      **ANY_QUALITY}
 MODEL_FILES = ("hybrid_c45.json", "mark_cnn.pt", "stray_template.npz")
 # Từ và cụm từ kết luận bị cấm trong mọi đầu ra (A-AC-03a). So sánh không phân biệt hoa thường.
 VERDICT = r"(?i)hợp lệ|hop le|quy định|tối đa 3|chưa xác định|hợp pháp|valid\?|invalid|không có lỗi|cho phép|sai vị trí"

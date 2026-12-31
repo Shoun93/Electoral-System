@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from test_wiring import PipelineCase, PredictCase, main, predict, tree, write_samples
+from test_wiring import ANY_QUALITY, PipelineCase, PredictCase, main, predict, tree, write_samples
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(REPO, "dataset"))
@@ -64,12 +64,12 @@ class TestPreflightStorage(PipelineCase):
 
 class TestThresholdStatus(PredictCase):
     def load(self, **extra):
-        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, stray_rule_version=predict.RULE_VERSION,
+        data = json.dumps(dict(tau_cnn=0.5, tau_c45=0.5, leaf_min_n=0, stray_rule_version=predict.RULE_VERSION, **ANY_QUALITY,
                                threshold_source="OOF_TRAIN_ONLY", **extra))
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             th = predict.load_thresholds(data.encode(), "thresholds.json")
-        self.assertEqual(set(th), {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version"})
+        self.assertEqual(set(th), {"tau_cnn", "tau_c45", "leaf_min_n", "stray_rule_version", *ANY_QUALITY})
         return err.getvalue()
 
     def test_one_warning_when_the_limits_are_missed_or_not_recorded(self):
