@@ -18,6 +18,7 @@ from unittest import mock
 import cv2
 import numpy as np
 import torch
+from PIL import Image
 
 MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src"), os.path.dirname(os.path.abspath(__file__))]
@@ -275,6 +276,29 @@ class TestVerdictSeparation(TempDirCase):
         both, _ = self.predict_one("valid", 1, stray=True, spill=True)      # một câu, không phải hai
         self.assertTrue(both["reason"].startswith(predict.STRAY_REASON))
         self.assertNotIn(predict.SPILL_REASON, both["reason"])
+
+    def test_a_black_and_white_image_is_never_auto_classified(self):
+        """Ảnh 1-bit, kể cả đã lưu lại thành 8-bit: hạt (dithering) bị đọc thành dấu với độ tin cậy cao."""
+        grey = np.tile(np.linspace(0, 255, 1200).astype(np.uint8), (850, 1))
+        dithered = Image.fromarray(grey).convert("1")
+        images = {"1bit.png": dithered, "1bit.bmp": dithered, "1bit.tif": dithered, "8bit.png": dithered.convert("L"),
+                  "rgb.png": dithered.convert("RGB"), "small.png": dithered.resize((600, 425), Image.NEAREST)}
+        for name, image in images.items():
+            path = os.path.join(self.dir, name)
+            image.save(path)
+            for label, n in self.CASES:
+                with self.subTest(name, label=label, n_marked=n):
+                    r, _ = self.predict_one(label, n, path=path)
+                    self.assertEqual(r["status"], "PENDING_REVIEW")
+                    self.assertIn(predict.BILEVEL_REASON, r["reason"])
+                    self.assertEqual(r["technical_label"], label)
+                    self.assert_unresolved(r)
+                    self.assert_no_verdict(r["reason"])
+        path = os.path.join(self.dir, "grey.png")
+        Image.fromarray(grey).save(path)
+        r, _ = self.predict_one("valid", 2, path=path)
+        self.assertEqual(r["status"], "AUTO_CLASSIFIED")
+        self.assertNotIn(predict.BILEVEL_REASON, r["reason"])
 
     def test_the_real_rule_refuses_a_blank_page(self):
         tpl = stray_rule.build_template()

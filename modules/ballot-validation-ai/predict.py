@@ -68,6 +68,7 @@ BUSINESS_STATUS = "PENDING_REVIEW"
 LEFT_BAND_THR, EXTRA_ZONE_THR = 0.011, 0.022   # ngưỡng lấy từ luật C4.5 trong README
 STRAY_REASON = "Có thể có dấu nằm ngoài ô: cần người xác minh."
 SPILL_REASON = "Có nét lấn ra ngoài ô: cần người xác minh."
+BILEVEL_REASON = "Ảnh chỉ có hai mức sáng (đen trắng) nên hạt ảnh có thể bị đọc thành dấu: cần người xác minh."
 MISMATCH_REASON = "Ảnh không khớp mẫu in hoặc bố cục (layout) nên không kiểm tra được dấu ngoài ô: cần người xem."
 
 
@@ -221,7 +222,24 @@ def csv_target(path):
 
 
 def _create_private(path, data):
-    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi lỗi thì xóa file dở."""
+    """Tạo file mới với quyền 0600. FileExistsError nếu tên đã có, kể cả là symlink. Ghi đủ vào file tạm rồi mới đặt
+    tên bằng hard link, nên bị tắt giữa chừng thì chỉ còn file .part, không có `path` dở. Trừ khi hệ thống file không có hard link: ở đó
+    vẫn ghi thẳng, bị tắt đúng lúc ghi có thể để lại `path` dở."""
+    part = f"{path}.{secrets.token_hex(4)}.part"
+    _write_new(part, data)
+    try:
+        os.link(part, path)                          # khác os.replace: báo lỗi nếu đích đã tồn tại
+    except FileExistsError:
+        raise
+    except OSError:                                  # hệ thống file không có hard link (exFAT, một số ổ mạng)
+        _write_new(path, data)
+    finally:
+        with contextlib.suppress(OSError):           # `path` đã đủ, hoặc lỗi ở trên mới là lỗi cần báo
+            os.unlink(part)
+
+
+def _write_new(path, data):
+    """Ghi thẳng vào file mới, quyền 0600. FileExistsError nếu tên đã có. Ghi lỗi thì xóa file dở."""
     # Trên Windows mode "x" đi xuyên qua symlink trỏ vào chỗ chưa có file, nên kiểm tên trước; ở đó vẫn còn một
     # khoảng nhỏ giữa lúc kiểm và lúc mở. Trên POSIX mode "x" đóng khoảng đó.
     if os.path.lexists(path):
@@ -269,6 +287,8 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
     if error:
         return {"error": error, "technical_label": None, "status": "PENDING_REVIEW",
                 "business_status": BUSINESS_STATUS, "legal_label": assign_legal_label(None).legal_label}
+    low, high = img.min(), img.max()                     # ảnh một màu: để kiểm tra mẫu in bên dưới từ chối
+    bilevel = low < high and not ((img > low) & (img < high)).any()
     resized = img.shape != (IMG_H, IMG_W)
     if resized:
         img = cv2.resize(img, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA)
@@ -303,6 +323,9 @@ def predict_one(path, c45, cnn, th, layouts, save_annotated=False):
         reason = f"{STRAY_REASON} {reason}"
     elif spill and label == "valid":
         reason = f"{SPILL_REASON} {reason}"
+    if bilevel:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
+        pend = True
+        reason = f"{BILEVEL_REASON} {reason}"
     if resized:                                          # chỉ siết định tuyến, không kết luận gì về phiếu
         pend = True
         reason = f"Ảnh khác cỡ {IMG_W} x {IMG_H} nên đã co giãn: cần người xác minh. {reason}"
@@ -375,6 +398,9 @@ def main():
         csv_path = csv_target(a.csv) if a.csv is not None else None
     except (sec.SecretPathError, privacy.PrivacyPolicyError) as e:
         sys.exit(str(e))
+
+    if a.input is not None and not os.path.lexists(a.input):   # liên kết gãy: tính là ảnh không đọc được
+        sys.exit("Không tìm thấy ảnh hoặc thư mục đầu vào.")      # không nêu tên file
 
     layouts = load_layouts(a.layout) if a.layout is not None else {}
     c45, cnn, th = load_models()
