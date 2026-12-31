@@ -21,6 +21,7 @@ import baselines                                                             # n
 import main                                                                  # noqa: E402
 import predict                                                               # noqa: E402
 import preprocess                                                            # noqa: E402
+import quality_rule                                                          # noqa: E402
 import secrets_store as sec                                                  # noqa: E402
 import train_cnn                                                             # noqa: E402
 from c45 import C45Classifier                                                # noqa: E402
@@ -67,6 +68,15 @@ def no_flags(files, raw_dir, layouts, tpl, rows=None):
     return np.zeros((len(files), 2), bool)
 
 
+# Ngưỡng chất lượng ảnh để ngỏ: ảnh trắng của test không bị chuyển duyệt vì mờ (test_quality_rule.py kiểm luật thật).
+OPEN_QUALITY = {"max_specks": 1e9, "min_edge": 0}
+ANY_QUALITY = quality_rule.settings({"quality": OPEN_QUALITY})
+
+
+def no_quality_flags(files, raw_dir, limits, rows=None):
+    return np.zeros((len(files), 2), bool)
+
+
 def three(p):
     """Xác suất "có dấu" -> xác suất ba lớp (trống, phiếu bầu, nét gạch); phần có dấu là phiếu bầu."""
     p = np.asarray(p, dtype=float)
@@ -103,7 +113,7 @@ class PipelineCase(unittest.TestCase):
                 "C": np.zeros((n, 5, 48, 48), np.float32), "M": np.zeros((n, 5), int), "y": y, "files": files,
                 "groups": np.array([f"g{i // 5}" for i in range(n)]),
                 "split": np.array(["train"] * 30 + ["test"] * 10)}
-        self.cfg = {"results_dir": self.results,
+        self.cfg = {"results_dir": self.results, "quality": OPEN_QUALITY,
                     "data": dict(main.CFG["data"], origin="SYNTHETIC_RESEARCH_ONLY", raw_dir=raw, labels_csv=os.path.join(d, "all.csv"),
                                  boxes_json=os.path.join(d, "boxes.json"),
                                  processed_npz=os.path.join(d, "processed", "dataset.npz")),
@@ -148,7 +158,8 @@ class PipelineCase(unittest.TestCase):
                       "train_cnn": lambda *a, **k: None,
                       "predict_cnn": lambda m, X: (np.zeros(len(X), int), None), "oof_mark_probs": fake_marks,
                       "predict_marks_ensemble": lambda m, C: three(np.zeros((len(C), 5))),
-                      "build_template": fake_template, "stray_flags": no_flags, "oof_c45": fake_c45,
+                      "build_template": fake_template, "stray_flags": no_flags,
+                      "quality_flags": no_quality_flags, "oof_c45": fake_c45,
                       "nested_group_oof": fake_nested, "select_final": fake_select}
         self.env = {"BALLOT_SALT_KEY": Fernet.generate_key().decode(), "BALLOT_SECRETS_DIR": self.secrets}
 
@@ -210,7 +221,7 @@ class PipelineCase(unittest.TestCase):
 
 class TestPipelineWiring(PipelineCase):
     def test_every_training_and_oof_step_is_replaced(self):
-        for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "stray_flags", "oof_c45",
+        for name in ("train_baselines", "train_c45", "train_cnn", "oof_mark_probs", "stray_flags", "quality_flags", "oof_c45",
                      "nested_group_oof", "select_final"):
             with self.subTest(name):
                 self.assertIn(name, self.stubs)
@@ -378,7 +389,7 @@ class PredictCase(PipelineCase):
     def run_cli(self, *argv, results=None, origin="SYNTHETIC_RESEARCH_ONLY"):
         """predict.main() với mô hình giả. Trả về (mock của load_models, chữ in ra)."""
         c45 = mock.Mock(leaf_size=lambda H: np.array([100]), predict_proba=lambda H: np.eye(5)[[0]])
-        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}
+        th = {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, **ANY_QUALITY}
         out = io.StringIO()
         with mock.patch.dict(predict.CFG, {"results_dir": results or self.results,
                                            "data": dict(predict.CFG["data"], origin=origin)}), \
@@ -419,7 +430,7 @@ class TestPredictOutputs(PredictCase):
                     predict.predict_one(image, mock.Mock(leaf_size=lambda H: np.array([100]),
                                                          predict_proba=lambda H: np.eye(5)[[0]]),
                                         ([MarkCNN().to(train_cnn.DEVICE)], fake_template()),    # như load_models
-                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0}, {}, True)
+                                        {"tau_cnn": 0.0, "tau_c45": 0.0, "leaf_min_n": 0, **ANY_QUALITY}, {}, True)
                 self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "repo"))), [".git", "sub"])
 
     @POSIX

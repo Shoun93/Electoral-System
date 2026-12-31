@@ -13,6 +13,12 @@ preprocess:
   img_size: 224
   clahe_clip: 2.0
 
+# Ảnh có nhiều hạt nhỏ hơn 8 px hơn max_specks, hoặc độ sắc nét dưới min_edge, thì chuyển PENDING_REVIEW (src/quality_rule.py).
+# Chọn trên phiếu giả lập 1200 x 850, không phải ngưỡng nghiệm thu. predict.py dùng giá trị ghi trong run, không đọc ở đây.
+quality:
+  max_specks: 800
+  min_edge: 2.93
+
 features:
   inner_margin: 5
   box_ink_threshold: 0.15

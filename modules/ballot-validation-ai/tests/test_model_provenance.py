@@ -23,7 +23,7 @@ MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [MODULE, os.path.join(MODULE, "src")]
 
 from test_verdict_separation import MARKER, TH, Payload, TempDirCase        # noqa: E402
-from test_wiring import PipelineCase, fake_template, fixed_tree, main, predict, tree  # noqa: E402
+from test_wiring import ANY_QUALITY, PipelineCase, fake_template, fixed_tree, main, predict, tree  # noqa: E402
 
 import feature_c45                                                           # noqa: E402
 import manifest as mf                                                        # noqa: E402
@@ -215,7 +215,7 @@ class TestLoadModels(RunCase):
                 self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **change)).encode())
                 with self.assertRaisesRegex(SystemExit, "thresholds.json"):
                     predict.load_models()
-        edges = {"tau_cnn": 0, "tau_c45": 1, "stray_rule_version": stray_rule.RULE_VERSION, "leaf_min_n": 0}
+        edges = dict(TH, tau_cnn=0, tau_c45=1, leaf_min_n=0)
         self.rewrite(run, FILES[3], json.dumps(dict(THRESHOLDS, **edges)).encode())
         self.assertEqual(predict.load_models()[2], edges)
 
@@ -351,7 +351,7 @@ class TestRunProvenance(PipelineCase):
         sel = metrics["hybrid_selective_observed_test"]
         th = read_json(run, "thresholds.json")
         self.assertEqual(th, {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "threshold_source")},
-                              "stray_rule_version": stray_rule.RULE_VERSION,
+                              "stray_rule_version": stray_rule.RULE_VERSION, **ANY_QUALITY,
                               "limits": metrics["final_selection_used_for_selection_not_an_estimate"]["limits"]})
         self.assertEqual(th["threshold_source"], "OOF_TRAIN_ONLY")
         artifacts = read_json(run, "manifest.json")["artifacts"]

@@ -15,6 +15,7 @@ from cache import compute_cache_key, load_mark_prob_cache, save_mark_prob_cache
 from baselines import train_baselines
 from train_c45 import train_c45
 from train_cnn import DEVICE, train_cnn, predict_cnn, oof_mark_probs, predict_marks_ensemble
+from quality_rule import quality_flags, settings as quality_settings
 from stray_rule import RULE_VERSION, build_template, save_template, stray_flags
 from evaluate import (blank_report, invalid_to_valid_report, mark_box_report, stray_rule_report,
                       summarize)
@@ -125,6 +126,7 @@ def _detection_line(gray, p_marks):
 def _preflight():
     """A01, A02: kiểm tra nguồn dữ liệu, khóa và mọi đường dẫn trước khi đọc hoặc ghi dữ liệu. Trả về results_dir."""
     privacy.check_synthetic_only_policy(CFG["data"].get("origin"))      # không khai báo cũng bị từ chối
+    quality_settings(CFG)                       # ngưỡng thiếu hoặc sai thì dừng ở đây
     sec.require_env_key()
     results_dir = sec.assert_outside_git_worktree(abspath(CFG["results_dir"]))
     processed = sec.assert_outside_git_worktree(abspath(CFG["data"]["processed_npz"]))
@@ -219,6 +221,14 @@ def main():
                 _log_traceback(error)
                 raise
 
+def _add_quality(flags, poor):
+    """Cờ của luật dấu ngoài ô, thêm ảnh kém chất lượng vào cột 0: cột luôn chuyển duyệt, với mọi nhãn."""
+    return np.column_stack([flags[:, 0] | poor.any(axis=1), flags[:, 1]])
+
+def _quality_report(poor):
+    return {"n": len(poor), "n_grainy": int(poor[:, 0].sum()), "n_blurry": int(poor[:, 1].sum()),
+            "n_flagged": int(poor.any(axis=1).sum())}
+
 def _run(run_id, run_dir, results_dir):
     labels = CFG["labels"]
     labels_path = abspath(CFG["data"]["labels_csv"])
@@ -268,6 +278,15 @@ def _run(run_id, run_dir, results_dir):
     print(f"[dấu ngoài ô] Train: recall={r['recall']} ({r['n_flagged_with_stray']}/{r['n_with_stray']}), "
           f"báo nhầm={r['false_alarm']} ({r['n_flagged_without_stray']}/{r['n_without_stray']})", flush=True)
 
+    # Luật chất lượng ảnh cũng không học gì. Cờ vào chọn cấu hình như cờ dấu ngoài ô, nên D-18 tính cả luật này.
+    with _stage("luật chất lượng ảnh"):
+        quality = quality_settings(CFG)
+        poor_tr = quality_flags(files[tr], raw_dir, quality, rows=tr)
+    q = metrics["quality_rule_train"] = _quality_report(poor_tr)
+    print(f"[chất lượng ảnh] Train: {q['n_flagged']}/{q['n']} ảnh chuyển duyệt "
+          f"(nhiều hạt {q['n_grainy']}, mờ {q['n_blurry']})", flush=True)
+    route_tr = _add_quality(flag_tr, poor_tr)
+
     with _stage("baseline và C4.5 đối chứng"):
         baselines = train_baselines(F[tr], y[tr])
         c45_manual = train_c45(F[tr], y[tr], F[va], y[va], save=False)
@@ -310,14 +329,17 @@ def _run(run_id, run_dir, results_dir):
             return p_fit, predict_marks_ensemble(mark_models, C[tr[held_idx]])
 
     with _stage("chọn cấu hình"):
-        nested = nested_group_oof(F[tr], y[tr], groups[tr], flag_tr, stage1, seed=seed)
+        nested = nested_group_oof(F[tr], y[tr], groups[tr], route_tr, stage1, seed=seed)
         # c45_manual trên đúng các fold ngoài đó, tham số cố định của config: mọi dòng được dự đoán một lần.
         manual_oof = oof_c45(F[tr], y[tr], groups[tr], {k: CFG["c45"][k] for k in ("min_leaf", "cf")}, seed=seed,
                              splits=nested["splits"])[0].argmax(1)
-        best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, flag_tr, seed=seed)             # khóa trước Test
+        best = select_final(H_tr, y[tr], groups[tr], p_marks_tr, route_tr, seed=seed)            # khóa trước Test
     # Từ đây mới được đọc nhãn Test.
     flag_te = stray_flags(files[te], raw_dir, layouts, template, rows=te)
     metrics["stray_rule_observed_test"] = stray_rule_report(has_stray[te], flag_te[:, 0])
+    poor_te = quality_flags(files[te], raw_dir, quality, rows=te)
+    metrics["quality_rule_observed_test"] = _quality_report(poor_te)
+    route_te = _add_quality(flag_te, poor_te)
     test_preds = {}
     for name, model in baselines.items():
         test_preds[name] = model.predict(F[te])
@@ -338,7 +360,7 @@ def _run(run_id, run_dir, results_dir):
     pred_oof = proba_oof.argmax(1)
     pend_oof = is_pending(cc_oof, cd_oof, best["tau_cnn"], best["tau_c45"],
                           leaf_n=leaf_oof, leaf_min_n=best["leaf_min_n"],
-                          extra=review_flags(pred_oof, p_marks_tr, flag_tr))
+                          extra=review_flags(pred_oof, p_marks_tr, route_tr))
     if screening_report(y[tr], pred_oof, pend_oof, invalid_labels=invalid_labels) != best["oof"]:
         raise RuntimeError("OOF tái tính không khớp báo cáo lưới: dừng, không ghi kết quả")
 
@@ -349,7 +371,7 @@ def _run(run_id, run_dir, results_dir):
     cc_te, cd_te = confidences(p_marks_te, p_h)
     pend_te = is_pending(cc_te, cd_te, best["tau_cnn"], best["tau_c45"],
                          leaf_n=hybrid.leaf_size(H_te), leaf_min_n=best["leaf_min_n"],
-                         extra=review_flags(pred_h, p_marks_te, flag_te))
+                         extra=review_flags(pred_h, p_marks_te, route_te))
     sel = screening_report(y[te], pred_h, pend_te, invalid_labels=invalid_labels)
     sel.update(tau_cnn=best["tau_cnn"], tau_c45=best["tau_c45"], leaf_min_n=best["leaf_min_n"],
                min_leaf=best["min_leaf"], cf=best["cf"], threshold_source="OOF_TRAIN_ONLY",
@@ -358,7 +380,7 @@ def _run(run_id, run_dir, results_dir):
     # predict.py chỉ đọc file này: ngưỡng chọn trên OOF Train, không lẫn với số liệu Observed Test.
     mf.write_exclusive(os.path.join(run_dir, "thresholds.json"), _dump(
         {**{k: sel[k] for k in ("tau_cnn", "tau_c45", "leaf_min_n", "threshold_source")},
-         "stray_rule_version": RULE_VERSION,
+         "stray_rule_version": RULE_VERSION, **quality,
          "limits": limits_status(best["oof"])}))       # predict.py cảnh báo khi không đạt
     metrics["nested_outer_estimate"] = {
         "description": "estimate of the selection procedure (outer folds), not of the deployed model",
@@ -397,10 +419,10 @@ def _run(run_id, run_dir, results_dir):
             for k, i in enumerate(te))))
     mf.write_exclusive(os.path.join(run_dir, "oof_predictions.csv"), _csv_text(
         ["true", "pred", "pending", "conf_cnn", "conf_c45", "leaf_n", "stray_flag", "spill_flag",
-         "evaluation_label"], privacy.shuffled(
+         "quality_flag", "evaluation_label"], privacy.shuffled(
             [labels[y[i]], labels[pred_oof[k]], bool(pend_oof[k]), round(float(cc_oof[k]), 4),
              round(float(cd_oof[k]), 4), int(leaf_oof[k]), bool(flag_tr[k, 0]), bool(flag_tr[k, 1]),
-             privacy.EVALUATION_LABEL]
+             bool(poor_tr[k].any()), privacy.EVALUATION_LABEL]
             for k, i in enumerate(tr))))
     _write_label_arrays(os.path.join(run_dir, "ablation_outer_oof.npz"), "TRAIN_NESTED_OUTER_OOF", y[tr], groups[tr],
                         {"hybrid": nested["pred"], "c45_manual": manual_oof}, {"hybrid": nested["pending"]})
