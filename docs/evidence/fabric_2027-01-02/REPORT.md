@@ -36,7 +36,7 @@ Một máy, 3 tổ chức mỗi tổ chức một peer, một orderer Raft, Leve
 ## Chưa chứng minh
 - `org1-read` chỉ kiểm chặn trong chaincode. Chưa kiểm Org1 không giữ private data (phép so CouchDB trong README sổ cái: NOT RUN).
 - Hai ca dừng peer không phải phép kiểm riêng cho chính sách endorsement: gateway dừng ở bước tìm peer. `org2-only` cũng thiếu chữ ký theo `OutOf(2)`, nên chưa tách riêng được chính sách `AND(Org2, Org3)` của collection.
-- NOT RUN: nhiều máy, nhiều orderer với chaincode này, nút độc hại, DoS, kết quả từ mô hình AI, `deploy.sh`, các test T-ACF-07, T-ACF-10, T-ACF-11, T-DCF-09.
+- NOT RUN: nhiều máy, nhiều orderer với chaincode này, nút độc hại, DoS, kết quả từ mô hình AI (sau đó đã chạy một lần, [hồ sơ riêng](../fabric_model_2027-01-02/REPORT.md)), `deploy.sh`, các test T-ACF-07, T-ACF-10, T-ACF-11, T-DCF-09.
 - NOT_IMPLEMENTED: PBFT, SmartBFT. BLOCKED (B03): `CommitBatch`.
 
 ## Chữ ký rủi ro WP-07

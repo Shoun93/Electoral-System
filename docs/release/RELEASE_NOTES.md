@@ -16,6 +16,7 @@ Mục này thay cho các câu bên dưới nói `deploy_ccaas.sh`, client đo, k
 - PASS: triển khai CCaaS; 5.400/5.400 phiếu được ghi; 4 ca quyền và lỗi; ba sổ cái trùng nhau.
 - Chính sách endorsement: giao dịch chỉ có Org2 ký bị loại (`ENDORSEMENT_POLICY_FAILURE`). Chưa tách riêng chính sách `AND(Org2, Org3)` của collection. B-015 vì vậy **vẫn mở**.
 - Sửa dữ liệu tại một peer: không đổi được sổ cái của hai tổ chức kia. Mọi ca sửa phiếu đã thử đều bị phát hiện, nhưng cần nhiều phép kiểm; sửa metadata của khối thì không phép nào đã thử phát hiện được. Peer bị sửa **không** tự báo ngay.
+- Gửi kết quả của mô hình đóng băng (2500 phiếu giả lập, 25 tập) lên cùng mạng đó: PASS, một lần ([hồ sơ](../evidence/fabric_model_2027-01-02/REPORT.md)). Dùng công cụ riêng của lần đánh giá; kho chưa có lớp gửi giao dịch. Gửi `fabric_batch.json` do `main.py` tạo: NOT RUN.
 - Vẫn NOT RUN: tranh chấp MVCC, Org1 không giữ private data, nút độc hại, DoS, nhiều máy, các test T-ACF-07, T-ACF-10, T-ACF-11, T-DCF-09, `deploy.sh`. PBFT, SmartBFT: NOT_IMPLEMENTED. Đóng lô: BLOCKED (B03).
 - Trạng thái tiêu chí và phát hiện ở các mục dưới không đổi; PM chưa nghiệm thu.
 
@@ -290,6 +291,7 @@ PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md
 - Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-J, WP-K, WP-L, WP-P và WP-Q đổi `main.py`, `predict.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
 - Triển khai Fabric làm chữ ký hết hiệu lực, nên PM yêu cầu chỉ chạy đo trên Fabric sau khi chốt RC1. Chữ ký có hiệu lực cho ứng viên Tuyến A theo các điều kiện của gói, và hết hiệu lực khi bắt đầu triển khai Fabric, dùng dữ liệu thật hoặc sang Tuyến B; mã đổi thì phải xem lại các mục bị ảnh hưởng.
 - **Ký lại 2027-01-02:** chữ ký cũ đã hết hiệu lực do một kênh thử dựng ngày 2026-12-31. PM ký lại chỉ cho lần triển khai Fabric ngày 2027-01-02, trên máy cá nhân, chỉ dữ liệu giả lập; chữ ký có sau khi triển khai ([hồ sơ](../evidence/fabric_2027-01-02/REPORT.md)). Chưa có ghi nhận đã xem lại mục 10, 13, 14, 16.
+- **Ký thêm 2027-01-02:** PM ký trước khi chạy, chỉ cho lần gửi kết quả mô hình lên mạng thử đó, trên máy cá nhân, chỉ dữ liệu giả lập ([hồ sơ](../evidence/fabric_model_2027-01-02/REPORT.md)). Mục 10, 13, 14, 16 vẫn chưa có ghi nhận đã xem lại.
 - Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 
 **Theo quy tắc phát hành của gói kế hoạch (M02, mục 6), bản này chưa thể được ghi là sẵn sàng phát hành:** B-002 (P0) và A-003, A-004, A-005 còn mở; Q-04 và Q-06 mới chỉ tắt, chưa được chứng minh ở mức triển khai. Chấp nhận rủi ro ở cột cuối không tự gỡ quy tắc này. L-001 (PM, 2026-12-26): không chặn RC1 của Tuyến A, nhưng **chặn phát hành thật và dữ liệu thật**; vẫn mở (PD-03 = C so với Q-11) đến WP-17 hoặc quyết định mới.

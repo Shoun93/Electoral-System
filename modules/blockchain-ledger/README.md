@@ -16,6 +16,7 @@ cho đến B03).
 | Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
 | Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ✅ Đã chạy 2027-01-02, một lần, `sequence 1` ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). Nâng cấp và chạy lại sau lần dở dang: NOT RUN |
 | Đo hiệu năng và kịch bản lỗi | `benchmark/` | ✅ Đã chạy 2027-01-02: lượt đo và 4 ca lỗi ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). CI chỉ chạy `node --test` với gateway giả (job `node-tests`) |
+| Gửi kết quả của mô hình | chưa có trong kho | ⚠️ Chưa có lớp gửi giao dịch. Một lần đánh giá ngày 2027-01-02 đã gửi 2500 phiếu giả lập bằng công cụ riêng: PASS ([hồ sơ](../../docs/evidence/fabric_model_2027-01-02/REPORT.md)) |
 | Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
 
 Các mục ⚠️ chưa được kiểm chứng đủ trên mạng Fabric; phần còn thiếu ghi ở từng dòng.
