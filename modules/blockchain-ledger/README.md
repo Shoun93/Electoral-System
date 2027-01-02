@@ -10,15 +10,15 @@ cho đến B03).
 |---|---|---|
 | Cây Merkle (Go, thư viện chuẩn) | `chaincode/ballot/merkle/` | ✅ Đã kiểm thử: `go test ./merkle/` |
 | Cây Merkle (Python) | `modules/ballot-validation-ai/src/merkle.py` | ✅ Cùng vector với Go |
-| Chaincode (MSP, ghi một lần, private data, verify) | `chaincode/ballot/main.go` | ⚠️ `go vet`, `go test` với stub giả trong CI. Chưa có kiểm thử tự động trên mạng Fabric |
-| Collection riêng | `chaincode/ballot/collections.json` | ⚠️ Chưa triển khai |
+| Chaincode (MSP, ghi một lần, private data, verify) | `chaincode/ballot/main.go` | ⚠️ `go vet`, `go test` với stub giả trong CI. Đã chạy tay trên mạng Fabric ngày 2027-01-02 ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)); chưa có kiểm thử tự động trên mạng |
+| Collection riêng | `chaincode/ballot/collections.json` | ⚠️ Đã triển khai 2027-01-02; chưa kiểm riêng chính sách ghi `AND`, chưa kiểm Org1 không giữ private data |
 | Hàm chuẩn bị B03, B04, Q3.22 | `chaincode/ballot/b03prep/` | ⚠️ Unit test. Chaincode không import; chưa hoạt động ([thiết kế](../../docs/design/ledger_b03_b04_prep.md)) |
 | Triển khai mạng (cách cũ, gói mã Go) | `network/deploy.sh` | ⚠️ Chưa chạy |
-| Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ⚠️ NOT RUN. Mới qua `bash -n`, `shellcheck` và test tĩnh |
-| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ⚠️ NOT RUN. `node --test` với gateway giả, chưa nối mạng Fabric; CI chạy test này (job `node-tests`) |
+| Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ✅ Đã chạy 2027-01-02, một lần, `sequence 1` ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). Nâng cấp và chạy lại sau lần dở dang: NOT RUN |
+| Đo hiệu năng và kịch bản lỗi | `benchmark/` | ✅ Đã chạy 2027-01-02: lượt đo và 4 ca lỗi ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). CI chỉ chạy `node --test` với gateway giả (job `node-tests`) |
 | Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
 
-Các mục ⚠️ chưa được kiểm chứng trên mạng Fabric bằng mã hiện tại.
+Các mục ⚠️ chưa được kiểm chứng đủ trên mạng Fabric; phần còn thiếu ghi ở từng dòng.
 
 ## Thao tác đang tắt cho đến B03
 
@@ -59,8 +59,8 @@ lỗi `DISABLED_PENDING_B03_Q04` với mọi danh tính. Không có cờ hay c�
 - **Endorsement:** chính sách chaincode `OutOf(2, ...)`, cần 2 trong 3 tổ chức. Tên MSP khớp với test-network của fabric-samples. Với `RecordBallot`, client chỉ được xin endorsement ở peer của Org2 và Org3: yêu cầu gửi tới peer của Org1 sẽ cho peer đó thấy salt, nhãn, độ tin cậy và hash ảnh (dữ liệu transient), và chaincode không chặn được việc này. Điều này suy từ mã và tài liệu Fabric, chưa kiểm trên mạng thật (NOT RUN).
 - **Chính sách ghi private data:** chaincode vẫn là `OutOf(2, ...)`; collection `BallotPrivate` đòi
   `AND('Org2MSP.peer','Org3MSP.peer')` (`chaincode/ballot/collections.json`). Vì vậy `RecordBallot` cần cả Org2 và Org3, không
-  cần Org1. **Peer của Org2 hoặc Org3 ngừng thì không ghi được phiếu nào.** Suy từ tài liệu Fabric và test stub; NOT RUN
-  trên Fabric.
+  cần Org1. **Peer của Org2 hoặc Org3 ngừng thì không ghi được phiếu nào.** Đã thấy trên Fabric
+  ngày 2027-01-02 khi dừng từng peer; chưa kiểm riêng chính sách collection.
 - **Ghi một lần:** `putNew`/`putNewPrivate` không ghi đè khóa đã có, nên bản ghi đã commit không sửa được.
 - **Bí mật phiếu (WP-01):** sổ cái công khai chỉ giữ cam kết `ballotcommit:<commit>` (không có `pred`/`conf`/`imageSha256`/
   tên file). Bản ghi đầy đủ chỉ nằm trong collection private `BallotPrivate`, khóa bằng `pseudoID` ngẫu nhiên
@@ -119,7 +119,11 @@ Trước khi dùng thật, hãy kiểm tra lại đường dẫn trong `deploy.s
 | Đã viết script CCaaS, client đo và kịch bản lỗi, **chưa chạy** | Bất kỳ số TPS, độ trễ, kích thước world state hay kết quả chịu lỗi nào |
 | Fabric 3.x có orderer BFT (SmartBFT) | Nguyên mẫu này đã dùng hoặc đã kiểm thử SmartBFT |
 
-## Triển khai CCaaS (NOT RUN)
+Bảng này viết trước lượt chạy 2027-01-02, nên dòng thứ ba không còn đúng với hiện trạng. Việc đưa số đo mới vào bài báo chờ PM quyết định.
+
+## Triển khai CCaaS
+
+Quy trình dưới đây đã chạy ngày 2027-01-02 ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)).
 
 Chaincode chạy thành server riêng khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME`; kết nối peer–chaincode
 **không TLS** (`tls_required: false`), nên salt và nhãn (transient) đi dạng rõ trên mạng Docker. Chỉ dùng dữ liệu tổng hợp.
@@ -152,11 +156,13 @@ cd "$TN"
 - Script không xóa gì của mạng. Container chaincode cũ còn lại; người vận hành tự dọn.
 - Sau khi stop/start peer hoặc khởi động lại máy, kiểm tra container `ballot-ccaas-org*` còn chạy.
 
-## Đo hiệu năng và kịch bản lỗi (NOT RUN)
+## Đo hiệu năng và kịch bản lỗi
+
+Đã chạy ngày 2027-01-02; kết quả và giới hạn ở [hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md).
 
 Client Node (>= 22.12) dùng `@hyperledger/fabric-gateway` 1.13.0, khóa phiên bản trong `package-lock.json`. Gọi chương
 trình `peer` cho mỗi giao dịch sẽ đo cả thời gian khởi động chương trình. Bảng [tương thích][compat] của thư viện ghi
-Fabric 2.4.4+ được hỗ trợ, chỉ kiểm thử với 2.5: **chưa xác nhận với 3.1.5**.
+Fabric 2.4.4+ được hỗ trợ, chỉ kiểm thử với 2.5. Lượt 2027-01-02 chạy được với 3.1.5.
 
 Chaincode đòi thuộc tính `role` trong chứng thư. Đăng ký hai danh tính (tự đặt mật khẩu, không commit):
 

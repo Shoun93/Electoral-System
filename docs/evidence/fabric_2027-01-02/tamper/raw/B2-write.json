@@ -1,0 +1,23 @@
+[
+ {
+  "commit": "0630f15ae991f9dd3a2257947060c48aa08c4379dc5a71ca33ddc31961b26a8e",
+  "ok": true,
+  "endorseMs": 145.417394,
+  "submitCommitMs": 2061.8685450000003,
+  "totalMs": 2207.285939
+ },
+ {
+  "commit": "7f5006cc02ee88930ef0a383d4cb53ba257ed984635132d4efaa0f2a4bff903a",
+  "ok": true,
+  "endorseMs": 30.35898700000007,
+  "submitCommitMs": 2048.4754169999997,
+  "totalMs": 2078.8344039999997
+ },
+ {
+  "commit": "6d0cb7d3916026ba5c59c5a8a80114dcaee08b6b221ab53dc99cc3502c253ad7",
+  "ok": true,
+  "endorseMs": 28.712062999999944,
+  "submitCommitMs": 2047.300483,
+  "totalMs": 2076.012546
+ }
+]

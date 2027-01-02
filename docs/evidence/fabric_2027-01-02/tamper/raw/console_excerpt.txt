@@ -1,0 +1,28 @@
+# Trích đầu ra màn hình của các lần chạy 2027-01-02 (01:15-01:19 UTC), chép từ nhật ký phiên làm việc của agent.
+# Đã bỏ các dòng cảnh báo của peer và danh sách file. Không phải log gốc.
+
+== 2-live.sh, B1 (sau khi sửa world state)
+trạng thái: running exit=0
+Successfully executed verify tool. No error is found.
+
+== 2-live.sh, B2
+sửa khối 272 kiểu plain | chuỗi tự khớp: False
+ghi 3 / 3
+trạng thái: running exit=0
+Committed block [590] with 1 transaction(s)
+Successfully executed verify tool. Some error(s) are found.
+{"blockNum":272,"valid":false,"errors":["DataHash mismatch"]}
+
+== 2-live.sh, B3
+sửa khối 272 kiểu rechain | chuỗi tự khớp: True
+ghi 3 / 3
+trạng thái: running exit=0
+
+== 3-restore.sh
+--- B3: khối Org1 đã nhận sau khi sửa: 0; số lần từ chối: 42
+--- B1, B2: log có dấu hiệu tự phát hiện?
+bắt kịp sau khoảng 1s: Org1 block [593], Org2 block [593], Org3 block [593]
+Org 1 khối 594 mã băm khối cuối b29aecd04cfe2f66 lỗi []
+Org 2 khối 594 mã băm khối cuối b29aecd04cfe2f66 lỗi []
+Org 3 khối 594 mã băm khối cuối b29aecd04cfe2f66 lỗi []
+ba sổ cái trùng mọi khối: True

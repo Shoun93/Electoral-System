@@ -1,0 +1,17 @@
+{
+  "finishedAt": "2027-01-02T01:04:41.810Z",
+  "case": "org2-down",
+  "expected": "RecordBallot is not committed while the Org2 peer is stopped",
+  "observed": {
+    "write": {
+      "ok": false,
+      "stage": "endorse",
+      "code": "UNAVAILABLE",
+      "message": "14 UNAVAILABLE: failed to find any endorsing peers for org(s): Org2MSP",
+      "orgs": [],
+      "totalMs": 8.338434000001143
+    },
+    "ledger": "2 UNKNOWN: evaluate call to endorser returned error: chaincode response 500, không có commit a10166816ae93a0293b6a5c73193e8556c3d276c3812ce40cddd7fb33afec1d0 chaincode response 500, không có commit a10166816ae93a0293b6a5c73193e8556c3d276c3812ce40cddd7fb33afec1d0"
+  },
+  "verdict": "PASS"
+}

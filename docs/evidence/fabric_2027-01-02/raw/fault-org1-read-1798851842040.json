@@ -1,0 +1,9 @@
+{
+  "finishedAt": "2027-01-02T01:04:02.040Z",
+  "case": "org1-read",
+  "expected": "VerifyBallot by an Org1 identity is refused by the chaincode",
+  "observed": {
+    "org1": "2 UNKNOWN: evaluate call to endorser returned error: chaincode response 500, MSP/role Org1MSP/ không được phép xác minh phiếu chaincode response 500, MSP/role Org1MSP/ không được phép xác minh phiếu"
+  },
+  "verdict": "PASS"
+}
