@@ -1,0 +1,96 @@
+{
+ "evaluation_label": "đánh giá kỹ thuật trên dữ liệu giả lập",
+ "limits": {
+  "met": true,
+  "missed": [],
+  "text": "ĐẠT (giới hạn kỹ thuật cho dữ liệu giả lập, không phải nghiệm thu)"
+ },
+ "report": {
+  "coverage": 0.7596,
+  "selective_risk": 0.01,
+  "invalid_interception_rate": 0.9933,
+  "n": 2500,
+  "n_auto": 1899,
+  "n_wrong_auto": 19,
+  "n_invalid": 1500,
+  "n_intercepted": 1490
+ },
+ "without_quality_rule_report_only": {
+  "coverage": 0.7876,
+  "selective_risk": 0.0122,
+  "invalid_interception_rate": 0.9933,
+  "n": 2500,
+  "n_auto": 1969,
+  "n_wrong_auto": 24,
+  "n_invalid": 1500,
+  "n_intercepted": 1490,
+  "added_to_review": 70,
+  "added_read_right": 65
+ },
+ "bootstrap_group_95": {
+  "coverage": [
+   0.7508,
+   0.768
+  ],
+  "selective_risk": [
+   0.0058,
+   0.0147
+  ],
+  "invalid_interception_rate": [
+   0.9893,
+   0.9973
+  ]
+ },
+ "bootstrap_undefined_draws": {
+  "coverage": 0,
+  "selective_risk": 0,
+  "invalid_interception_rate": 0
+ },
+ "unreadable": 0,
+ "groups": 500,
+ "per_class": {
+  "valid": {
+   "n": 500,
+   "auto": 470,
+   "wrong": 1
+  },
+  "blank": {
+   "n": 500,
+   "auto": 484,
+   "wrong": 5
+  },
+  "erased": {
+   "n": 500,
+   "auto": 436,
+   "wrong": 0
+  },
+  "wrong_mark": {
+   "n": 500,
+   "auto": 29,
+   "wrong": 12
+  },
+  "multi_mark": {
+   "n": 500,
+   "auto": 480,
+   "wrong": 1
+  }
+ },
+ "auto_errors": {
+  "valid->wrong_mark": 1,
+  "blank->wrong_mark": 5,
+  "wrong_mark->valid": 9,
+  "wrong_mark->blank": 3,
+  "multi_mark->valid": 1
+ },
+ "seal_sha256": "c9eafda7af46e7b4549af73d8e6f2f2e183012d0dc30b9fde59cf5b0779d2f6a",
+ "scored_by_script_sha256": "e847538601b6a977d0a98f35f2ba7118cd4971bd7456b8ec107b7bf8c707bb5a",
+ "freeze_sha256": "5b73f5d0f2475d346ee466f72fcd7dee0a62da127a9ffd13885239dbdb0301f9",
+ "data": {
+  "seed": 181120062,
+  "n_images": 2500,
+  "raw_sha256": "1a0998388669d3dc867e54e9ca5b2e7de42de9559cb3cf524748959bc68e7e73",
+  "labels_sha256": "0230768d37e08d65c35c76e81f1c07a7d110ed0b99602ed09ee1d903acc71aa2",
+  "boxes_sha256": "0c7760a695098178982b3af9488857992bc933e168c34bfb0015366c61309c9f"
+ },
+ "predictions_sha256": "d5b1955146f6387da2b48d690b441de3e9ee53c7c7e1cfc492b2c197ee169461"
+}

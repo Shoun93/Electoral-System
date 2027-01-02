@@ -8,7 +8,8 @@ kèm đánh giá selective classification và hash-chain cục bộ.
 thêm luật nét lấn ra ngoài ô, chưa có luật ảnh mờ và nhiễu) **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-30.md).
 Mô hình đóng băng của lượt đó cũng ĐẠT trong một lần kiểm trên bộ giả lập mới: [kết quả](../../docs/evidence/frozen_test_2026-12-30/RESULT.md).
 Lượt mới nhất, 2027-01-02, thêm luật chuyển duyệt ảnh mờ và nhiễu và vẫn **ĐẠT** ở fold ngoài: [hồ sơ](../../docs/evidence/RUN_2027-01-02.md).
-Lần kiểm mô hình đóng băng chưa làm lại với luật này. Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu.
+Mô hình đóng băng có luật này cũng **ĐẠT** trong một lần kiểm trên một bộ giả lập mới khác: [kết quả](../../docs/evidence/frozen_test_2027-01-02/RESULT.md).
+Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu.
 
 > **Trạng thái:** đã có Phase 1 safeguards; ba cờ huấn luyện đã mở trên `main` (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu

@@ -2,7 +2,7 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2027-01-02 (dữ liệu 4.0, thêm luật chuyển duyệt ảnh mờ và nhiễu), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Lượt 2026-12-30, chưa có luật đó, cũng **ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)); lần kiểm này chưa làm lại với luật mới. Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2027-01-02 (dữ liệu 4.0, thêm luật chuyển duyệt ảnh mờ và nhiễu), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Lượt 2026-12-30, chưa có luật đó, cũng **ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Mô hình đóng băng của mỗi lượt được kiểm một lần trên một bộ giả lập mới và đều **ĐẠT** ([30/12](docs/evidence/frozen_test_2026-12-30/RESULT.md), [02/01, có luật mới](docs/evidence/frozen_test_2027-01-02/RESULT.md)). Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
 > **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2027-01-02, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; ngày 2027-01-02 PM ký lại cho một lần triển khai Fabric trên máy cá nhân; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
@@ -468,10 +468,13 @@ Commit `c47728f`, 25 phút: **ĐẠT** giới hạn kỹ thuật ở ước lư�
 | Đánh giá | Coverage (≥ 0.72) | Selective risk (≤ 0.02) | Interception (≥ 0.98) |
 |---|---|---|---|
 | Fold ngoài (ước lượng quy trình) | 0.7571 | 0.0091 | 0.9962 |
+| Mô hình đóng băng, bộ giả lập mới | 0.7596 | 0.0100 | 0.9933 |
 | Cấu hình cuối trên OOF Train (dùng để chọn, lạc quan) | 0.7571 | 0.0091 | 0.9971 |
 | Observed Test (chỉ mô tả) | 0.7400 | 0.0027 | 1.0000 |
 
-Ở OOF cuối, luật thêm 47 phiếu vào diện duyệt: máy vốn đọc sai 4 và đọc đúng 43. Lần kiểm mô hình đóng băng ở mục trên chưa làm lại với luật này.
+Ở OOF cuối, luật thêm 47 phiếu vào diện duyệt: máy vốn đọc sai 4 và đọc đúng 43.
+
+Mô hình đóng băng có luật này được kiểm **một lần** trên 2500 phiếu giả lập mới, seed do PM chọn sau khi đóng băng ([kết quả](docs/evidence/frozen_test_2027-01-02/RESULT.md)). Điểm yếu: 10/1500 phiếu không hợp lệ được tự động nhận thành `valid`, và 12 trong 29 phiếu `wrong_mark` được tự động nhận là sai. Không phải nghiệm thu: dữ liệu mới vẫn từ cùng bộ sinh.
 
 ### MLOps tối thiểu
 
