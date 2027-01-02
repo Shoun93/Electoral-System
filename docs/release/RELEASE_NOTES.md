@@ -345,7 +345,7 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 4. Go 1.21 hết được hỗ trợ từ 2024-08-13 (theo endoflife.date, đọc 2026-12-26; `go.dev` không truy cập được); CI dùng đúng 1.21.0. Go 1.24 cũng đã hết hỗ trợ (2026-02-10), nên WP-F không đề xuất chuyển sang 1.24; `go.mod` không đổi.
 5. Pillow 13.0.0 có GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), lúc rà chưa có bản sửa; mã trong kho không gọi `ImageMath`.
 6. Chưa khóa: bản vá của Python 3.11, pip, setuptools, gói apt `fonts-dejavu-core`, nhãn `ubuntu-latest`. `requirements.txt` chỉ có cận dưới, nên cài tại chỗ bằng file này không bị khóa.
-7. Chưa dựng hay chạy image nào. Workflow mới đã chạy đạt trên pull request #50 (lúc viết bản rà soát thì chưa chạy).
+7. Image của `Dockerfile` gốc chưa dựng; image chaincode đã dựng và chạy ngày 2027-01-02. Workflow mới đã chạy đạt trên pull request #50 (lúc viết bản rà soát thì chưa chạy).
 8. Container: xem lưu ý về user 10001 và dữ liệu ở trên; phải giải quyết và kiểm trên image thật trước một lượt chạy được phê duyệt trong container.
 9. Thư mục chaincode có `.dockerignore` riêng (#70), loại khóa, chứng chỉ, `.env`, ví, vật liệu MSP, file nén, `vendor`. File bí mật mang tên khác (ví dụ `id_rsa`, `prod.env`) không bị loại. Mới kiểm mẫu bằng test; image chaincode đã build ngày 2027-01-02 nhưng chưa kiểm nội dung image. `.dockerignore` gốc cũng vậy: trong `src/`, file chưa được Git theo dõi tên như `id_rsa`, `prod.env` hay `x.pkl` vẫn vào image.
 
