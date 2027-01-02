@@ -2,7 +2,7 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2027-01-02 (dữ liệu 4.0, thêm luật chuyển duyệt ảnh mờ và nhiễu), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Lượt 2026-12-30, chưa có luật đó, cũng **ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Mô hình đóng băng của mỗi lượt được kiểm một lần trên một bộ giả lập mới và đều **ĐẠT** ([30/12](docs/evidence/frozen_test_2026-12-30/RESULT.md), [02/01, có luật mới](docs/evidence/frozen_test_2027-01-02/RESULT.md)). Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)); kết quả của mô hình đóng băng cho 2500 phiếu giả lập đã được gửi lên mạng đó một lần ([hồ sơ](docs/evidence/fabric_model_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2027-01-02 (dữ liệu 4.0, thêm luật chuyển duyệt ảnh mờ và nhiễu), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Lượt 2026-12-30, chưa có luật đó, cũng **ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Mô hình đóng băng của mỗi lượt được kiểm một lần trên một bộ giả lập mới và đều **ĐẠT** ([30/12](docs/evidence/frozen_test_2026-12-30/RESULT.md), [02/01, có luật mới](docs/evidence/frozen_test_2027-01-02/RESULT.md)). Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)); kết quả của mô hình đóng băng cho 2500 phiếu giả lập đã được gửi lên mạng đó một lần ([hồ sơ](docs/evidence/fabric_model_2027-01-02/REPORT.md)). PBFT chưa triển khai trên mạng đa máy; đã thêm cấu hình **SmartBFT 4 orderer** cho Fabric 3.1.5 (`modules/blockchain-ledger/network/bft/`, **NOT RUN** trên Fabric thật) và module mô phỏng **PBFT 3 pha cục bộ** bằng Python (`src/pbft.py`, đã có unit test). Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
 > **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2027-01-02, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; ngày 2027-01-02 PM ký lại cho một lần triển khai Fabric trên máy cá nhân; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
@@ -12,7 +12,7 @@ Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp s
 |---|---|---|---|
 | Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2027-01-02, chỉ dữ liệu giả lập) đạt ba giới hạn kỹ thuật D-18 ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; đã chạy tay trên mạng Fabric 3 tổ chức, một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md), 2027-01-02); chưa có kiểm thử tự động trên mạng | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
-| Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
+| Đồng thuận PBFT / SmartBFT | [`modules/blockchain-ledger/network/bft`](modules/blockchain-ledger/network/bft), [`src/pbft.py`](modules/ballot-validation-ai/src/pbft.py) | ⚠️ Đã cấu hình & mô phỏng cục bộ; **NOT RUN** trên Fabric thật | SmartBFT 4 orderer (n=4, f=1) cho Fabric 3.1.5 (`configtx.yaml`, `compose-bft-orderers.yaml`, script `setup_bft_channel.sh` / `deploy_ccaas_bft.sh`: NOT RUN); module PBFT 3 pha cục bộ bằng Python có unit test (`test_pbft.py`) |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
 | Tổng hợp kết quả | — | 🔜 Kế hoạch | Tổng hợp từ nhiều trạm kiểm phiếu, đối chiếu với sổ cái |
 | Giao diện web | — | 🔜 Kế hoạch | Tra cứu kết quả công khai |
@@ -49,7 +49,7 @@ Electoral-System/
     └── blockchain-ledger/
         ├── chaincode/ballot/           # chaincode Go: main.go, merkle/, b03prep/ (chưa nối), collections.json, Dockerfile
         ├── benchmark/                  # client đo và kịch bản lỗi
-        ├── network/                    # deploy.sh (NOT RUN), deploy_ccaas.sh, ccaas/
+        ├── network/                    # deploy.sh (NOT RUN), deploy_ccaas.sh, ccaas/, bft/ (SmartBFT 4 orderer, NOT RUN)
         └── tools/reconcile_ledger.py   # công cụ đối soát ngoại tuyến bản export B02
 ```
 
@@ -342,6 +342,7 @@ modules/ballot-validation-ai/
 │   ├── baselines.py        # majority, Naive Bayes, kNN
 │   ├── evaluate.py         # báo cáo 5 lớp, nhị phân hợp lệ/không hợp lệ, ma trận nhầm lẫn
 │   ├── hashchain.py        # chuỗi khối cục bộ (SHA-256 + PoW nhẹ), lưu và xác minh
+│   ├── pbft.py             # mô phỏng đồng thuận PBFT 3 pha cục bộ (n>=3f+1, HMAC-SHA256, view change)
 │   ├── merkle.py           # gốc Merkle (cùng vector kiểm thử với Go)
 │   ├── monitor.py          # PSI, log lịch sử, cảnh báo suy giảm
 │   ├── commitment.py       # tính cam kết phiếu SHA-256(salt || ...) khớp chaincode Go
@@ -496,7 +497,7 @@ Tóm tắt thiết kế:
 - **Tập và lô (B02):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID, refsJSON)` ghi một đoạn liền nhau của tập (nhiều lô rời nhau cho một tập), đối chiếu với sổ cái và tự tính root/count; `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi. Công cụ đối soát ngoại tuyến bản export B02 nằm ở `modules/blockchain-ledger/tools/reconcile_ledger.py` (chưa kiểm trên export Fabric thật).
 - **⛔ Đang tắt cho đến B03:** `CommitBatch`, `AttestEmptySet` và `ProposeSupersedeExpectedSet` luôn trả lỗi `DISABLED_PENDING_B03_Q04`, nên bản này không đóng được lô nào. Gói `chaincode/ballot/b03prep/` mới chứa các hàm thuần có unit test; `main.go` chưa import. **Khóa tập không phải là phê duyệt** tập cuối cùng.
 - Chi tiết thiết kế đầy đủ: [`modules/blockchain-ledger/README.md`](modules/blockchain-ledger/README.md).
-- **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`, chỉ cấu hình Raft. PBFT và SmartBFT chưa làm.
+- **Nền tảng:** Hyperledger Fabric 3.1.5, kênh `electionchannel`. Lượt chạy ngày 2027-01-02 dùng orderer Raft (1 node); cấu hình **SmartBFT 4 orderer** nằm ở [`modules/blockchain-ledger/network/bft/`](modules/blockchain-ledger/network/bft/) (**NOT RUN** trên Fabric thật). Module mô phỏng PBFT 3 pha cục bộ nằm ở `modules/ballot-validation-ai/src/pbft.py`.
 
 ### Trạng thái
 
@@ -509,7 +510,7 @@ Tóm tắt thiết kế:
 | Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` đã chạy ngày 2027-01-02 ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)) |
 | Kiểm thử trên mạng 3 tổ chức | ⚠️ Chạy tay ngày 2027-01-02, một máy, dữ liệu giả lập: ghi, đọc, đăng ký, khóa tập, endorsement và sửa dữ liệu tại một peer ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). Gửi kết quả của mô hình đóng băng, 2500 phiếu giả lập: PASS, một lần ([hồ sơ](docs/evidence/fabric_model_2027-01-02/REPORT.md)); kho chưa có lớp gửi giao dịch. Chưa kiểm Org1 không giữ private data; đóng lô đang tắt. Lần chạy cũ: các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
-| PBFT, SmartBFT | ❌ Chưa làm |
+| PBFT, SmartBFT | ⚠️ Đã thêm cấu hình SmartBFT 4 orderer (`network/bft/`, **NOT RUN** trên Fabric thật) và module PBFT 3 pha cục bộ bằng Python (`src/pbft.py`, có unit test) |
 | Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Đã đo ngày 2027-01-02 trên một máy, một orderer ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)); số chỉ đúng cho cấu hình đó. CI chỉ chạy test Node với gateway giả |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
@@ -561,10 +562,10 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 
 - **Dữ liệu giả lập**, dễ tách hơn dữ liệu thật nhiều. Nhãn sinh bằng quy tắc vẽ, không do người gán nhãn.
 - **Blockchain cục bộ** (`src/hashchain.py`) là chuỗi khối một node, chỉ để kiểm thử tính toàn vẹn logic.
-- **Raft** không chịu được nút độc hại. Chỉ PBFT mới có khả năng đó, và PBFT chưa làm.
+- **Raft** (đã dùng trong lượt chạy 2027-01-02) không chịu được nút độc hại. Cấu hình **SmartBFT 4 orderer** cho Fabric 3.1.5 (`network/bft/`) đã viết nhưng **NOT RUN** trên mạng thật; `src/pbft.py` chỉ mô phỏng trong một tiến trình.
 - **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, mã băm định danh của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật việc Org1 không giữ private data. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
-- Đã có web demo. TPS, độ trễ và ca dừng peer mới đo trên một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)).
+- Chưa có web demo (`modules/election-server` đã bị xóa theo BD-01). TPS, độ trễ và ca dừng peer mới đo trên một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
 - **Chuỗi cung ứng còn mở:** hash của `torch==2.16.0+cpu` và digest của ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) đã ghim ngày 2026-12-27. Còn lại: `docker build` của `Dockerfile` gốc **NOT RUN** (image chaincode đã build ngày 2027-01-02); kiểm lỗ hổng của module Go **NOT RUN**; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ). Image ghim digest không tự nhận bản vá bảo mật của base image, phải thay digest có chủ ý. Chi tiết và cách thay: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
 

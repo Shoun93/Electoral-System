@@ -1,0 +1,28 @@
+# NOT RUN. CHƯA KIỂM THỬ: mẫu cryptogen cho 4 orderer SmartBFT (n=4, f=1).
+# Không commit thư mục organizations/, khóa riêng hay chứng chỉ sinh ra từ file này.
+
+OrdererOrgs:
+  - Name: Orderer
+    Domain: example.com
+    EnableNodeOUs: true
+    Specs:
+      - Hostname: orderer1
+        SANS:
+          - localhost
+          - 127.0.0.1
+          - orderer1.example.com
+      - Hostname: orderer2
+        SANS:
+          - localhost
+          - 127.0.0.1
+          - orderer2.example.com
+      - Hostname: orderer3
+        SANS:
+          - localhost
+          - 127.0.0.1
+          - orderer3.example.com
+      - Hostname: orderer4
+        SANS:
+          - localhost
+          - 127.0.0.1
+          - orderer4.example.com
