@@ -17,7 +17,7 @@ cho đến B03).
 | Triển khai CCaaS | `network/deploy_ccaas.sh`, `network/ccaas/` | ✅ Đã chạy 2027-01-02, một lần, `sequence 1` ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). Nâng cấp và chạy lại sau lần dở dang: NOT RUN |
 | Đo hiệu năng và kịch bản lỗi | `benchmark/` | ✅ Đã chạy 2027-01-02: lượt đo và 4 ca lỗi ([hồ sơ](../../docs/evidence/fabric_2027-01-02/REPORT.md)). CI chỉ chạy `node --test` với gateway giả (job `node-tests`) |
 | Gửi kết quả của mô hình | không có | ❌ NOT_IMPLEMENTED: chưa có lớp gửi giao dịch. Một lần đánh giá ngày 2027-01-02 đã gửi 2500 phiếu giả lập bằng công cụ riêng: PASS ([hồ sơ](../../docs/evidence/fabric_model_2027-01-02/REPORT.md)) |
-| Đồng thuận PBFT | không có | ❌ Chưa làm. SmartBFT (orderer BFT của Fabric 3.x) chưa cấu hình, chưa triển khai, chưa kiểm thử |
+| Đồng thuận PBFT / SmartBFT | `network/bft/`, `../ballot-validation-ai/src/pbft.py` | ⚠️ Đã cấu hình SmartBFT 4 orderer cho Fabric 3.1.5 (**NOT RUN** trên mạng Fabric thật); mô phỏng PBFT 3 pha cục bộ bằng Python có unit test (`test_pbft.py`) |
 
 Các mục ⚠️ chưa được kiểm chứng đủ trên mạng Fabric; phần còn thiếu ghi ở từng dòng.
 
@@ -105,20 +105,19 @@ Trước khi dùng thật, hãy kiểm tra lại đường dẫn trong `deploy.s
 
 ## Đồng thuận và endorsement
 
-- **Raft** (`etcdraft`, đang dùng theo test-network) chịu được orderer **ngừng** khi còn đa số, không chịu được orderer
+- **Raft** (`etcdraft`, đang dùng theo test-network trong lượt chạy 2027-01-02) chịu được orderer **ngừng** khi còn đa số, không chịu được orderer
   **độc hại** ([ordering_service.md][ord]). test-network mặc định chỉ có một orderer, nên orderer đó ngừng là mạng ngừng ghi.
-- **SmartBFT** có từ Fabric 3.0 ([ordering_service.md][ord]; cấu hình mẫu bốn node trong [bft_configuration.md][bft]). Trong
-  repo này nó chưa được cấu hình, triển khai hay kiểm thử.
-- **PBFT** chưa được hiện thực.
+- **SmartBFT** có từ Fabric 3.0 ([ordering_service.md][ord]; cấu hình mẫu bốn node trong [bft_configuration.md][bft]). Repo đã thêm bộ cấu hình và script 4 orderer tại [`network/bft/`](network/bft/) (kèm kiểm tra tĩnh `test_bft_config.py`), nhưng **NOT RUN** trên mạng Fabric 3.1.5 thật.
+- **PBFT cục bộ** đã được mô phỏng 3 pha (PRE_PREPARE / PREPARE / COMMIT + VIEW_CHANGE / NEW_VIEW, MAC HMAC-SHA256) tại `modules/ballot-validation-ai/src/pbft.py` kèm unit test `tests/test_pbft.py`. Đây không phải triển khai mạng đa máy hay SmartBFT của Fabric.
 - `OutOf(2, ...)` và `AND(...)` là **chính sách endorsement** (tổ chức nào phải ký kết quả giao dịch), không phải đồng
   thuận: chúng không sắp thứ tự giao dịch.
 
 | Bài báo được viết | Bài báo không được viết |
 |---|---|
-| Thiết kế dùng Hyperledger Fabric; cấu hình dự kiến chạy dùng orderer Raft | Hệ thống đạt đồng thuận PBFT hoặc BFT, hay chịu được orderer độc hại |
+| Thiết kế dùng Hyperledger Fabric; lượt chạy 2027-01-02 dùng orderer Raft | Lượt chạy Fabric 2027-01-02 đạt đồng thuận PBFT hoặc BFT, hay chịu được orderer độc hại |
 | Chaincode yêu cầu endorsement theo chính sách `OutOf`/`AND` (test stub) | Endorsement nhiều tổ chức là đồng thuận BFT |
 | Đã viết script CCaaS, client đo và kịch bản lỗi, **chưa chạy** | Bất kỳ số TPS, độ trễ, kích thước world state hay kết quả chịu lỗi nào |
-| Fabric 3.x có orderer BFT (SmartBFT) | Nguyên mẫu này đã dùng hoặc đã kiểm thử SmartBFT |
+| Đã viết cấu hình SmartBFT 4 orderer (**NOT RUN** trên Fabric thật) và mô phỏng PBFT cục bộ (có unit test) | Nguyên mẫu đã kiểm chứng SmartBFT trên mạng Fabric thật |
 
 Bảng này viết trước lượt chạy 2027-01-02, nên dòng thứ ba không còn đúng với hiện trạng. Việc đưa số đo mới vào bài báo chờ PM quyết định.
 
