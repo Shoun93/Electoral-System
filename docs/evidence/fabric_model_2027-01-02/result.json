@@ -1,0 +1,132 @@
+{
+ "note": "Gộp từ hai file kết quả gốc của client. Đã bỏ mã tập trên sổ cái (chỉ giữ số lượng và trạng thái).",
+ "submit": {
+  "source_sha256": "661bdd9432130e06aacd72acac3cd27df83079e59e8604bd2f1d96380ddec512",
+  "step": "submit",
+  "startedAt": "2027-01-02T08:32:39.507Z",
+  "finishedAt": "2027-01-02T08:35:27.624Z",
+  "channel": {
+   "consensusType": "etcdraft",
+   "batchTimeout": "2s",
+   "maxMessageCount": 10,
+   "absoluteMaxBytes": 103809024,
+   "preferredMaxBytes": 524288
+  },
+  "chainBefore": {
+   "org1": {
+    "height": 594,
+    "currentBlockHash": "sprs0Ez+L2YE5i7Z5y5njYnjQ782TQIgcy5aZBuJeE8="
+   },
+   "org2": {
+    "height": 594,
+    "currentBlockHash": "sprs0Ez+L2YE5i7Z5y5njYnjQ782TQIgcy5aZBuJeE8="
+   },
+   "org3": {
+    "height": 594,
+    "currentBlockHash": "sprs0Ez+L2YE5i7Z5y5njYnjQ782TQIgcy5aZBuJeE8="
+   }
+  },
+  "chainAfter": {
+   "org1": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org2": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org3": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   }
+  },
+  "sameChain": true,
+  "result": {
+   "ballots": 2500,
+   "alreadyOnLedger": 0,
+   "committed": 2500,
+   "notCommitted": 0,
+   "outcomeUnknown": 0,
+   "elapsedMs": 42356.495406,
+   "failures": {},
+   "latencyMs": {
+    "p50": 148.09736200000043,
+    "p95": 200.40488999999798
+   },
+   "stoppedAtCanary": false,
+   "sets": {
+    "count": 25,
+    "ballots": 2500,
+    "locked": 25
+   },
+   "ok": true,
+   "wrongRootRefused": true
+  }
+ },
+ "verify": {
+  "source_sha256": "c66a2a3f1215da0a2a3dac5abcdcd410fd5342c5e11c67e56ea34c9d9e930fac",
+  "step": "verify",
+  "startedAt": "2027-01-02T08:35:28.234Z",
+  "finishedAt": "2027-01-02T08:35:54.446Z",
+  "channel": {
+   "consensusType": "etcdraft",
+   "batchTimeout": "2s",
+   "maxMessageCount": 10,
+   "absoluteMaxBytes": 103809024,
+   "preferredMaxBytes": 524288
+  },
+  "chainBefore": {
+   "org1": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org2": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org3": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   }
+  },
+  "chainAfter": {
+   "org1": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org2": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   },
+   "org3": {
+    "height": 895,
+    "currentBlockHash": "8rCCoWYE5VysyFuVCTsEvLLxUrcVIJ/4l3HcVUxmTOk="
+   }
+  },
+  "sameChain": true,
+  "result": {
+   "ballots": 2500,
+   "commitFoundAtPeer": {
+    "org1": 2500,
+    "org2": 2500,
+    "org3": 2500
+   },
+   "privateRecordMatchesCommit": {
+    "org2": 2500,
+    "org3": 2500
+   },
+   "setsLockedWithPlannedRefs": 25,
+   "sets": 25,
+   "sameImageAgain": {
+    "refused": true,
+    "absent": true
+   },
+   "labelChangedAfterCommit": {
+    "refused": true,
+    "originalStillVerified": true
+   },
+   "org1CannotVerify": true,
+   "ok": true
+  }
+ }
+}
