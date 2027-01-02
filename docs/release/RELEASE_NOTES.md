@@ -8,6 +8,17 @@
 
 Viết tắt nguồn: *Sổ quyết định* = [`FINAL_OPEN_DECISION_REGISTER.md`](../phase1/planning-closure/2026-12-20/FINAL_OPEN_DECISION_REGISTER.md). *Chỉ mục I02* = [`I02_evidence_index.md`](../evidence/I02_evidence_index.md). *README AI* = [`modules/ballot-validation-ai/README.md`](../../modules/ballot-validation-ai/README.md). *README sổ cái* = [`modules/blockchain-ledger/README.md`](../../modules/blockchain-ledger/README.md).
 
+## Cập nhật 2027-01-02: chaincode đã chạy trên mạng Fabric cục bộ
+
+Mục này thay cho các câu bên dưới nói `deploy_ccaas.sh`, client đo, kịch bản lỗi hoặc ghi phiếu trên Fabric là NOT RUN, kể cả đoạn "Khoảng trống bằng chứng" ở mục 2. Kết quả: [hồ sơ](../evidence/fabric_2027-01-02/REPORT.md).
+
+- Một máy, 3 tổ chức, một orderer Raft, chỉ dữ liệu giả lập. PM triển khai và chạy đo.
+- PASS: triển khai CCaaS; 5.400/5.400 phiếu được ghi; 4 ca quyền và lỗi; ba sổ cái trùng nhau.
+- Chính sách endorsement: giao dịch chỉ có Org2 ký bị loại (`ENDORSEMENT_POLICY_FAILURE`). Chưa tách riêng chính sách `AND(Org2, Org3)` của collection. B-015 vì vậy **vẫn mở**.
+- Sửa dữ liệu tại một peer: không đổi được sổ cái của hai tổ chức kia. Mọi ca sửa phiếu đã thử đều bị phát hiện, nhưng cần nhiều phép kiểm; sửa metadata của khối thì không phép nào đã thử phát hiện được. Peer bị sửa **không** tự báo ngay.
+- Vẫn NOT RUN: tranh chấp MVCC, Org1 không giữ private data, nút độc hại, DoS, nhiều máy, các test T-ACF-07, T-ACF-10, T-ACF-11, T-DCF-09, `deploy.sh`. PBFT, SmartBFT: NOT_IMPLEMENTED. Đóng lô: BLOCKED (B03).
+- Trạng thái tiêu chí và phát hiện ở các mục dưới không đổi; PM chưa nghiệm thu.
+
 ## Cập nhật 2026-12-27: cờ mở trên `main` và kết quả lượt BD-03
 
 Mục này thay cho các câu bên dưới nói pipeline đang khóa, ba cờ `false` hoặc lượt chạy đầy đủ NOT RUN. Các câu đó mô tả
@@ -277,6 +288,7 @@ PM ký ngày 2026-12-26: gói WP-07 bản 2 (`WP-07_RISK_SIGNATURE_PACKAGE_R2.md
 - Hết hiệu lực khi một trong ba việc bắt đầu: dùng dữ liệu thật, triển khai Fabric, hoặc Tuyến B.
 - Mã trong `main.py`, `predict.py`, `src/` hoặc `chaincode/` đổi sau `1ca5ea4` thì phải xem lại các mục liên quan. WP-H, WP-J, WP-K, WP-L, WP-P và WP-Q đổi `main.py`, `predict.py` và `src/` sau RC1: với bất kỳ ứng viên nào sau RC1, **mục 10, 13, 14 và 16 phải được xem lại**.
 - Triển khai Fabric làm chữ ký hết hiệu lực, nên PM yêu cầu chỉ chạy đo trên Fabric sau khi chốt RC1. Chữ ký có hiệu lực cho ứng viên Tuyến A theo các điều kiện của gói, và hết hiệu lực khi bắt đầu triển khai Fabric, dùng dữ liệu thật hoặc sang Tuyến B; mã đổi thì phải xem lại các mục bị ảnh hưởng.
+- **Ký lại 2027-01-02:** chữ ký cũ đã hết hiệu lực do một kênh thử dựng ngày 2026-12-31. PM ký lại chỉ cho lần triển khai Fabric ngày 2027-01-02, trên máy cá nhân, chỉ dữ liệu giả lập; chữ ký có sau khi triển khai ([hồ sơ](../evidence/fabric_2027-01-02/REPORT.md)). Chưa có ghi nhận đã xem lại mục 10, 13, 14, 16.
 - Chữ ký không đóng phát hiện nào. Nó không nghiệm thu gói việc nào hay Phase 1. Nó không phải kết luận pháp lý.
 
 **Theo quy tắc phát hành của gói kế hoạch (M02, mục 6), bản này chưa thể được ghi là sẵn sàng phát hành:** B-002 (P0) và A-003, A-004, A-005 còn mở; Q-04 và Q-06 mới chỉ tắt, chưa được chứng minh ở mức triển khai. Chấp nhận rủi ro ở cột cuối không tự gỡ quy tắc này. L-001 (PM, 2026-12-26): không chặn RC1 của Tuyến A, nhưng **chặn phát hành thật và dữ liệu thật**; vẫn mở (PD-03 = C so với Q-11) đến WP-17 hoặc quyết định mới.
@@ -314,7 +326,7 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 - Bản clone trên Windows tạo trước WP-O không tự đổi sang LF (`git status` vẫn sạch): hãy clone lại.
 - Trên Windows không có DejaVu, `dataset/generate_dataset.py` dùng Times New Roman, nên ảnh khác ảnh sinh bằng DejaVu, trừ khi chỉ `--font-dir` tới thư mục có font DejaVu.
 - **`results_dir` và `BALLOT_SECRETS_DIR` phải nằm trên hệ thống file hỗ trợ hard link.** Từ WP-Q `main.py` thử trước khi chạy. Thư mục run và thư mục cha mới tạo có quyền riêng tư (0700). Tiến trình bị giết giữa link và unlink để lại file `*.tmp.*`; nếu file đó nằm trong thư mục run thì `export_shareable` từ chối run đó. NFS, mất điện: NOT RUN; pipeline trên Windows: NOT RUN, quyền 0700 không được kiểm trên Windows.
-- `network/deploy_ccaas.sh` (CCaaS) và client đo, kịch bản lỗi trong `benchmark/`: **NOT RUN trên Fabric**. Kết nối peer–chaincode không TLS, chỉ cho dữ liệu tổng hợp. `addOrg3.sh` phải chạy bên trong thư mục `addOrg3/`. Chỉ cấu hình Raft; không khẳng định BFT hay PBFT.
+- `network/deploy_ccaas.sh` (CCaaS) và client đo, kịch bản lỗi trong `benchmark/`: đã chạy trên mạng Fabric cục bộ ngày 2027-01-02 ([hồ sơ](../evidence/fabric_2027-01-02/REPORT.md)). Kết nối peer–chaincode không TLS, chỉ cho dữ liệu tổng hợp. `addOrg3.sh` phải chạy bên trong thư mục `addOrg3/`. Chỉ cấu hình Raft; không khẳng định BFT hay PBFT.
 - `dataset/generate_dataset.py` (phiên bản 4.0) từ chối thư mục `data/` đã có nội dung. Dữ liệu 4.0 không so sánh được với 3.0 và 2.0.
 - `dataset/generate_valid.py`: seed mặc định 1042, từ chối thư mục đích không rỗng, `samples.jsonl` ghi `image_sha256` của từng ảnh.
 - Kho không theo dõi file tạm nào trong `demo/`, `tools/` hay `scripts/`; `tools/evidence/` là công cụ của I02.
@@ -328,14 +340,14 @@ Nguồn: sổ phát hiện M00 và ma trận truy vết M01 của gói v2.3.2 (k
 
 **Còn mở** (A-AC-16 vì vậy **INCOMPLETE**):
 1. Hash của torch đã ghim (2026-12-27): bản CPU trong CI và `Dockerfile` gốc. Giới hạn: chỉ kiểm bằng `pip download` trên hai wheel đã tải, chưa chạy lệnh cài từ chỉ mục; lệnh cài torch cho GPU trong README không ghim hash.
-2. Digest của `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19` đã ghim (2026-12-27), nhưng `docker build` **NOT RUN**. Image ghim digest không còn tự nhận bản vá bảo mật của base image; phải thay digest có chủ ý ([cách thay](../audit/supply_chain_pins_pending.md)).
+2. Digest của `python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19` đã ghim (2026-12-27), nhưng `docker build` của `Dockerfile` gốc **NOT RUN** (image chaincode đã build ngày 2027-01-02). Image ghim digest không còn tự nhận bản vá bảo mật của base image; phải thay digest có chủ ý ([cách thay](../audit/supply_chain_pins_pending.md)).
 3. Kiểm lỗ hổng của các module Go: **NOT RUN**.
 4. Go 1.21 hết được hỗ trợ từ 2024-08-13 (theo endoflife.date, đọc 2026-12-26; `go.dev` không truy cập được); CI dùng đúng 1.21.0. Go 1.24 cũng đã hết hỗ trợ (2026-02-10), nên WP-F không đề xuất chuyển sang 1.24; `go.mod` không đổi.
 5. Pillow 13.0.0 có GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), lúc rà chưa có bản sửa; mã trong kho không gọi `ImageMath`.
 6. Chưa khóa: bản vá của Python 3.11, pip, setuptools, gói apt `fonts-dejavu-core`, nhãn `ubuntu-latest`. `requirements.txt` chỉ có cận dưới, nên cài tại chỗ bằng file này không bị khóa.
 7. Chưa dựng hay chạy image nào. Workflow mới đã chạy đạt trên pull request #50 (lúc viết bản rà soát thì chưa chạy).
 8. Container: xem lưu ý về user 10001 và dữ liệu ở trên; phải giải quyết và kiểm trên image thật trước một lượt chạy được phê duyệt trong container.
-9. Thư mục chaincode có `.dockerignore` riêng (#70), loại khóa, chứng chỉ, `.env`, ví, vật liệu MSP, file nén, `vendor`. File bí mật mang tên khác (ví dụ `id_rsa`, `prod.env`) không bị loại. Mới kiểm mẫu bằng test, chưa dựng image. `.dockerignore` gốc cũng vậy: trong `src/`, file chưa được Git theo dõi tên như `id_rsa`, `prod.env` hay `x.pkl` vẫn vào image.
+9. Thư mục chaincode có `.dockerignore` riêng (#70), loại khóa, chứng chỉ, `.env`, ví, vật liệu MSP, file nén, `vendor`. File bí mật mang tên khác (ví dụ `id_rsa`, `prod.env`) không bị loại. Mới kiểm mẫu bằng test; image chaincode đã build ngày 2027-01-02 nhưng chưa kiểm nội dung image. `.dockerignore` gốc cũng vậy: trong `src/`, file chưa được Git theo dõi tên như `id_rsa`, `prod.env` hay `x.pkl` vẫn vào image.
 
 Chi tiết: [`docs/audit/dependency_review_2026-12-24.md`](../audit/dependency_review_2026-12-24.md).
 
@@ -366,7 +378,7 @@ Job `unit-tests` của CI chạy lại lệnh tạo ở trên rồi `git diff --
 6. B02: thiết kế đã được duyệt, PD-02 cho B02 đã cấp và đã dùng (#55, #56). B03 và B04 ngoài phạm vi Tuyến A (mục 5). Các câu sau vẫn mở cho lần làm sau, trước khi nối vào chaincode (WP-E1 mới có hàm thuần): trả lời câu 3.2 (mã người duy nhất do tổ chức cấp chứng thư cấp), 3.4 (danh sách cố định các mã lý do khi thay thế một tập), 3.5 (ánh xạ vai trò `model_registrar`), 3.17 (danh sách nối `setID` với đơn vị kiểm phiếu); phê duyệt bản sửa mới của thiết kế; cấp PD-02. `[CẦN PM XÁC NHẬN]`
 7. Câu 11 (nâng phiên bản Go) còn mở `[CẦN PM XÁC NHẬN]`. Câu 12 đã quyết: bỏ `acceptance_feasible` (#63).
 8. Đóng các điểm mở của chuỗi cung ứng (mục 10).
-9. Máy chạy Fabric: hiện không có, nên các test Fabric vẫn NOT RUN (PM, 2026-12-24).
+9. Máy chạy Fabric: từ 2027-01-02 có mạng thử trên máy cá nhân của PM; các test Fabric của I02 vẫn NOT RUN.
 
 **RC1 đã được gắn tag** (mục 1). Ứng viên sau cần xem lại các mục rủi ro mà mã đổi đụng tới.
 

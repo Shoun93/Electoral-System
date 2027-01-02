@@ -1,0 +1,2 @@
+set -e; source ~/fabric-env.sh; W=~/tamper-20270102; mkdir -p $W/state; cp "$(cd "$(dirname "$0")" && pwd)"/state/* $W/state/; cd $W/state; go mod tidy 2>&1 | tail -2; go vet . ; CGO_ENABLED=0 go build -o ../statetamper . ; file ../statetamper | grep -o "statically linked"
+for o in 2 3; do docker run --rm -v compose_peer0.org$o.example.com:/v:ro busybox cat /v/ledgersData/chains/chains/electionchannel/blockfile_000000 > $W/org$o.blockfile; done; ls -l $W

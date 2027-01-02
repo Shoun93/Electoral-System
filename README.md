@@ -2,16 +2,16 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2026-12-30 (dữ liệu 4.0), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)). Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain đã viết nhưng chưa chạy trên Fabric. PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2026-12-30 (dữ liệu 4.0), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)). Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-30, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-30, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; ngày 2027-01-02 PM ký lại cho một lần triển khai Fabric trên máy cá nhân; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
 | Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2026-12-30, chỉ dữ liệu giả lập) đạt ba giới hạn kỹ thuật D-18 ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
-| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; chưa kiểm chứng tự động trên mạng Fabric | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
+| Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; đã chạy tay trên mạng Fabric 3 tổ chức, một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md), 2027-01-02); chưa có kiểm thử tự động trên mạng | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
 | Tổng hợp kết quả | — | 🔜 Kế hoạch | Tổng hợp từ nhiều trạm kiểm phiếu, đối chiếu với sổ cái |
@@ -48,8 +48,8 @@ Electoral-System/
     ├── ballot-validation-ai/           # pipeline AI + hash-chain cục bộ + MLOps tối thiểu
     └── blockchain-ledger/
         ├── chaincode/ballot/           # chaincode Go: main.go, merkle/, b03prep/ (chưa nối), collections.json, Dockerfile
-        ├── benchmark/                  # client đo và kịch bản lỗi (NOT RUN)
-        ├── network/                    # deploy.sh, deploy_ccaas.sh, ccaas/ (NOT RUN)
+        ├── benchmark/                  # client đo và kịch bản lỗi
+        ├── network/                    # deploy.sh (NOT RUN), deploy_ccaas.sh, ccaas/
         └── tools/reconcile_ledger.py   # công cụ đối soát ngoại tuyến bản export B02
 ```
 
@@ -286,7 +286,7 @@ cd /path/to/electoral-system                  # thay bằng đường dẫn repo
 FABRIC_SAMPLES="$HOME/fabric-samples" modules/blockchain-ledger/network/deploy.sh
 ```
 
-`deploy.sh` dùng quy trình `peer lifecycle` (`package --lang golang`). Quy trình CCaaS có `network/deploy_ccaas.sh` (NOT RUN; [hướng dẫn](modules/blockchain-ledger/README.md)).
+`deploy.sh` dùng quy trình `peer lifecycle` (`package --lang golang`). Quy trình CCaaS có `network/deploy_ccaas.sh` (đã chạy 2027-01-02; [hướng dẫn](modules/blockchain-ledger/README.md)).
 
 Không commit thư mục `organizations/`, khóa hay MSP.
 
@@ -474,7 +474,7 @@ Chi tiết và trạng thái từng thành phần: [`modules/blockchain-ledger/R
 Tóm tắt thiết kế:
 
 - **Tổ chức (MSP):** `Org1MSP` (ban tổ chức, đăng ký mô hình), `Org2MSP` (tổ kiểm phiếu, ghi kết quả; đóng lô đang tắt), `Org3MSP` (giám sát, khóa expected set, xác minh). Chaincode kiểm tra MSP (`requireMSP`) **và** vai trò nghiệp vụ (`requireRole`, thuộc tính Fabric CA — hạ tầng cấp attribute chưa có trong repo). Riêng `RecordModelAnchor` hiện chỉ kiểm tra `Org1MSP`, chưa kiểm tra `role`.
-- **Endorsement:** chaincode `OutOf(2, Org1MSP.peer, Org2MSP.peer, Org3MSP.peer)`; collection `BallotPrivate` đòi `AND('Org2MSP.peer','Org3MSP.peer')`, nên peer Org2 hoặc Org3 ngừng thì không ghi được phiếu (NOT RUN trên Fabric; [chi tiết](modules/blockchain-ledger/README.md)).
+- **Endorsement:** chaincode `OutOf(2, Org1MSP.peer, Org2MSP.peer, Org3MSP.peer)`; collection `BallotPrivate` đòi `AND('Org2MSP.peer','Org3MSP.peer')`, nên peer Org2 hoặc Org3 ngừng thì không ghi được phiếu (đã thấy khi dừng từng peer trên Fabric; chưa kiểm riêng chính sách collection, [hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md); [chi tiết](modules/blockchain-ledger/README.md)).
 - **Ghi một lần:** `putNew`/`putNewPrivate` từ chối ghi đè khóa đã có.
 - **Private data (WP-01):** collection `BallotPrivate` (chỉ Org2 và Org3 đọc/ghi) giữ bản ghi đầy đủ khóa bằng `pseudoID` ngẫu nhiên. Sổ cái công khai chỉ có cam kết (`ballotcommit:<commit>`), không có `pred`/`conf`/`imageSha256`/tên file.
 - **Tập và lô (B02):** `RegisterExpectedBallots`/`LockExpectedSet` tạo expected set đã khóa. Theo thiết kế, `CommitBatch(batchID, setID, refsJSON)` ghi một đoạn liền nhau của tập (nhiều lô rời nhau cho một tập), đối chiếu với sổ cái và tự tính root/count; `VerifyBatch` tái tính độc lập. Merkle v2: domain-separated, lá lẻ không nhân đôi. Công cụ đối soát ngoại tuyến bản export B02 nằm ở `modules/blockchain-ledger/tools/reconcile_ledger.py` (chưa kiểm trên export Fabric thật).
@@ -490,11 +490,11 @@ Tóm tắt thiết kế:
 | Cây Merkle Python (`src/merkle.py`) | ✅ cùng vector với Go |
 | Chaincode (`main.go`) | ⚠️ Biên dịch và `go test` chạy trong CI (stub giả). `go.mod` đặt `go 1.21.0` (đã hết hỗ trợ). `cc.Start()` chạy chế độ server khi có `CHAINCODE_SERVER_ADDRESS` và `CORE_CHAINCODE_ID_NAME` |
 | Dockerfile chaincode | ⚠️ Chưa build kiểm chứng |
-| Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` (NOT RUN) |
-| Kiểm thử trên mạng 3 tổ chức | ⚠️ Các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
+| Triển khai trên test-network | ⚠️ `deploy.sh` còn theo quy trình cũ (`package --lang golang`). CCaaS: `deploy_ccaas.sh` đã chạy ngày 2027-01-02 ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)) |
+| Kiểm thử trên mạng 3 tổ chức | ⚠️ Chạy tay ngày 2027-01-02, một máy, dữ liệu giả lập: ghi, đọc, đăng ký, khóa tập, endorsement và sửa dữ liệu tại một peer ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). Chưa kiểm Org1 không giữ private data; đóng lô đang tắt. Lần chạy cũ: các luồng ghi, đọc, endorsement, private data và VerifyBatch từng được báo là đã chạy trên máy phát triển với bản CCaaS chưa commit, trước B03-FC. **HISTORICAL/UNVERIFIED (2026-12-23):** không có log hay commit, không phải bằng chứng. Chưa có kiểm thử tự động |
 | Phân tích STRIDE | ⚠️ `docs/stride.md`: bản phân tích. Các kết quả trên mạng thật là HISTORICAL/UNVERIFIED; phần còn lại chỉ kiểm với stub giả hoặc chưa kiểm |
 | PBFT, SmartBFT | ❌ Chưa làm |
-| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Có script trong `modules/blockchain-ledger/benchmark/`, **NOT RUN**, chưa có số đo; CI chỉ chạy test Node với gateway giả |
+| Đo TPS, độ trễ và kịch bản lỗi peer | ⚠️ Đã đo ngày 2027-01-02 trên một máy, một orderer ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)); số chỉ đúng cho cấu hình đó. CI chỉ chạy test Node với gateway giả |
 | Kịch bản nút độc hại, DoS | ❌ Chưa làm |
 
 ### Chạy mạng Fabric (test-network)
@@ -513,14 +513,14 @@ cd "$HOME/fabric-samples/test-network"
 ./network.sh up createChannel -c electionchannel -ca
 (cd addOrg3 && ./addOrg3.sh up -c electionchannel -ca)
 
-# Triển khai chaincode (script trên main còn cũ; xem mục Trạng thái)
+# Triển khai chaincode dạng CCaaS
 cd /path/to/Electoral-System
-FABRIC_SAMPLES=$HOME/fabric-samples modules/blockchain-ledger/network/deploy.sh
+FABRIC_SAMPLES=$HOME/fabric-samples modules/blockchain-ledger/network/deploy_ccaas.sh
 ```
 
-`deploy.sh` giả định cấu trúc `organizations/` của fabric-samples v3.1.5. Không commit thư mục `organizations/`, khóa hay MSP.
+Script giả định cấu trúc `organizations/` của fabric-samples v3.1.5. Không commit thư mục `organizations/`, khóa hay MSP.
 
-Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Bản đó không có trong repo; `network/deploy_ccaas.sh` được viết mới và NOT RUN.
+Theo ghi chép cũ (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`), bản CCaaS trên máy phát triển dùng `./network.sh deployCCAAS` với `connection.json`, `metadata.json` (type `ccaas`) và container chaincode trên mạng `fabric_test`. Bản đó không có trong repo; `network/deploy_ccaas.sh` được viết mới, đã chạy ngày 2027-01-02. `network/deploy.sh` (cách cũ): NOT RUN.
 
 ## 3. Chạy bằng Docker
 
@@ -546,11 +546,11 @@ BALLOT_SECRETS_DIR=/electoral-local/secrets docker run --rm \
 - **Dữ liệu giả lập**, dễ tách hơn dữ liệu thật nhiều. Nhãn sinh bằng quy tắc vẽ, không do người gán nhãn.
 - **Blockchain cục bộ** (`src/hashchain.py`) là chuỗi khối một node, chỉ để kiểm thử tính toàn vẹn logic.
 - **Raft** không chịu được nút độc hại. Chỉ PBFT mới có khả năng đó, và PBFT chưa làm.
-- **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, mã băm định danh của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
+- **Sổ cái công khai**, theo thiết kế: về từng phiếu chỉ có cam kết và pseudoID ngẫu nhiên; ngoài ra có danh sách cam kết của từng tập, mã băm định danh của người đăng ký và người khóa, và hash mô hình. Thành viên kênh còn đọc được đối số, chứng thư người gửi giao dịch và hash của private data. Nhãn, độ tin cậy, hash ảnh và salt nằm trong private data của Org2 và Org3. Chưa kiểm trên Fabric thật việc Org1 không giữ private data. Commit cũ `ffe6f73` trong lịch sử kho vẫn có tên file cạnh nhãn, xem [release notes](docs/release/RELEASE_NOTES.md) mục 3.
 - **MLOps** mới ở mức tối thiểu. CI chỉ chạy test. Chưa có DVC, MLflow, triển khai tự động.
-- Đã có web demo. Chưa đo TPS, độ trễ, khả năng chịu lỗi (script có).
+- Đã có web demo. TPS, độ trễ và ca dừng peer mới đo trên một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)).
 - `torch` cần kiểm tra wheel cho phiên bản Python đang dùng.
-- **Chuỗi cung ứng còn mở:** hash của `torch==2.16.0+cpu` và digest của ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) đã ghim ngày 2026-12-27. Còn lại: `docker build` **NOT RUN**; kiểm lỗ hổng của module Go **NOT RUN**; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ). Image ghim digest không tự nhận bản vá bảo mật của base image, phải thay digest có chủ ý. Chi tiết và cách thay: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
+- **Chuỗi cung ứng còn mở:** hash của `torch==2.16.0+cpu` và digest của ba base image (`python:3.11-slim`, `golang:1.21-alpine`, `alpine:3.19`) đã ghim ngày 2026-12-27. Còn lại: `docker build` của `Dockerfile` gốc **NOT RUN** (image chaincode đã build ngày 2027-01-02); kiểm lỗ hổng của module Go **NOT RUN**; `go.mod` dùng Go `1.21.0` (đã hết hỗ trợ). Image ghim digest không tự nhận bản vá bảo mật của base image, phải thay digest có chủ ý. Chi tiết và cách thay: [`docs/audit/supply_chain_pins_pending.md`](docs/audit/supply_chain_pins_pending.md).
 
 ## Tài liệu
 

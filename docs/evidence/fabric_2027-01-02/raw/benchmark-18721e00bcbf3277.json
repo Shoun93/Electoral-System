@@ -1,0 +1,149 @@
+{
+  "startedAt": "2027-01-02T01:03:05.536Z",
+  "note": "batchSize = ballots in one expected set; CommitBatch benchmark BLOCKED (B03)",
+  "settings": {
+    "sizes": [
+      10
+    ],
+    "sets": 1,
+    "repetitions": 1,
+    "warmup": 5,
+    "concurrency": 5,
+    "seed": "1",
+    "runId": "18721e00bcbf3277"
+  },
+  "environment": {
+    "node": "v22.23.5",
+    "packages": {
+      "@grpc/grpc-js": "1.14.7",
+      "@hyperledger/fabric-gateway": "1.13.0",
+      "@hyperledger/fabric-protos": "0.3.8"
+    },
+    "os": "Linux 6.18.58.1-microsoft-standard-WSL2 x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-13450HX",
+    "cpus": 16,
+    "memoryBytes": 8128421888,
+    "peerVersions": [
+      "peer:\n Version: v3.1.5\n Commit SHA: 86c1172\n Go version: go1.26.4\n OS/Arch: linux/amd64\n Chaincode:\n  Base Docker Label: org.hyperledger.fabric\n  Docker Namespace: hyperledger",
+      "peer:\n Version: v3.1.5\n Commit SHA: 86c1172\n Go version: go1.26.4\n OS/Arch: linux/amd64\n Chaincode:\n  Base Docker Label: org.hyperledger.fabric\n  Docker Namespace: hyperledger",
+      "peer:\n Version: v3.1.5\n Commit SHA: 86c1172\n Go version: go1.26.4\n OS/Arch: linux/amd64\n Chaincode:\n  Base Docker Label: org.hyperledger.fabric\n  Docker Namespace: hyperledger"
+    ],
+    "containers": [
+      "ballot-ccaas-org3-seq1 ballot-ccaas:seq1",
+      "ballot-ccaas-org2-seq1 ballot-ccaas:seq1",
+      "ballot-ccaas-org1-seq1 ballot-ccaas:seq1",
+      "peer0.org3.example.com hyperledger/fabric-peer:latest",
+      "ca_org3 hyperledger/fabric-ca:latest",
+      "peer0.org2.example.com hyperledger/fabric-peer:latest",
+      "peer0.org1.example.com hyperledger/fabric-peer:latest",
+      "orderer.example.com hyperledger/fabric-orderer:latest",
+      "ca_org2 hyperledger/fabric-ca:latest",
+      "ca_orderer hyperledger/fabric-ca:latest",
+      "ca_org1 hyperledger/fabric-ca:latest"
+    ],
+    "repositoryCommit": "1f3cc81a7b41b11904cebeb078e0a672b858e32e",
+    "channel": {
+      "consensusType": "etcdraft",
+      "batchTimeout": "2s",
+      "maxMessageCount": 10,
+      "absoluteMaxBytes": 103809024,
+      "preferredMaxBytes": 524288
+    }
+  },
+  "worldStateUnit": "KiB on disk (du -sk stateLeveldb)",
+  "runs": [
+    {
+      "batchSize": 10,
+      "repetition": 1,
+      "sets": 1,
+      "setsSkipped": 0,
+      "worldStateBefore": {
+        "org1": 144,
+        "org2": 148,
+        "org3": 148
+      },
+      "worldStateAfter": {
+        "org1": 152,
+        "org2": 160,
+        "org3": 160
+      },
+      "phases": {
+        "RecordBallot": {
+          "submitted": 10,
+          "committed": 10,
+          "failed": {},
+          "errorSamples": {},
+          "elapsedMs": 4170.2647799999995,
+          "tps": 2.397929274888872,
+          "latencyMs": {
+            "endorse": {
+              "p50": 38.65047000000004,
+              "p95": 54.082680999999866,
+              "p99": 54.082680999999866
+            },
+            "submitToCommit": {
+              "p50": 2037.4405190000007,
+              "p95": 2054.0472019999997,
+              "p99": 2054.0472019999997
+            },
+            "total": {
+              "p50": 2075.73459,
+              "p95": 2100.421027,
+              "p99": 2100.421027
+            }
+          }
+        },
+        "RegisterExpectedBallots": {
+          "submitted": 1,
+          "committed": 1,
+          "failed": {},
+          "errorSamples": {},
+          "elapsedMs": 2069.8656149999997,
+          "tps": 0.48312315193467287,
+          "latencyMs": {
+            "endorse": {
+              "p50": 38.41113300000052,
+              "p95": 38.41113300000052,
+              "p99": 38.41113300000052
+            },
+            "submitToCommit": {
+              "p50": 2031.3649069999992,
+              "p95": 2031.3649069999992,
+              "p99": 2031.3649069999992
+            },
+            "total": {
+              "p50": 2069.7760399999997,
+              "p95": 2069.7760399999997,
+              "p99": 2069.7760399999997
+            }
+          }
+        },
+        "LockExpectedSet": {
+          "submitted": 1,
+          "committed": 1,
+          "failed": {},
+          "errorSamples": {},
+          "elapsedMs": 2068.998524999999,
+          "tps": 0.4833256224771839,
+          "latencyMs": {
+            "endorse": {
+              "p50": 23.862762999999177,
+              "p95": 23.862762999999177,
+              "p99": 23.862762999999177
+            },
+            "submitToCommit": {
+              "p50": 2044.8115689999995,
+              "p95": 2044.8115689999995,
+              "p99": 2044.8115689999995
+            },
+            "total": {
+              "p50": 2068.6743319999987,
+              "p95": 2068.6743319999987,
+              "p99": 2068.6743319999987
+            }
+          }
+        }
+      }
+    }
+  ]
+}

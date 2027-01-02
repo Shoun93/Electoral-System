@@ -1,0 +1,17 @@
+{
+  "finishedAt": "2027-01-02T01:04:07.577Z",
+  "case": "org2-only",
+  "expected": "RecordBallot endorsed by Org2 alone is not committed",
+  "observed": {
+    "write": {
+      "ok": false,
+      "stage": "commit",
+      "code": "ENDORSEMENT_POLICY_FAILURE",
+      "message": "transaction invalidated at commit",
+      "orgs": [],
+      "totalMs": 2055.1316729999994
+    },
+    "ledger": "2 UNKNOWN: evaluate call to endorser returned error: chaincode response 500, không có commit abd4c74b38d9c14d89552a8e2c1b666e740e0eaf83dbd9fefa44b67ed69e1035 chaincode response 500, không có commit abd4c74b38d9c14d89552a8e2c1b666e740e0eaf83dbd9fefa44b67ed69e1035"
+  },
+  "verdict": "PASS"
+}
