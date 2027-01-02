@@ -185,4 +185,5 @@ PM cho phép ngày 2026-12-29, cùng lúc với mạng đọc ô ba lớp (trố
 
 **Trạng thái:** IMPLEMENTED — PENDING VERIFICATION (chờ PM nghiệm thu). Đã có một lượt đầy đủ với hai cờ và mạng ba lớp (2026-12-30, dữ liệu giả lập): ĐẠT ba giới hạn D-18 ở fold ngoài
 ([hồ sơ](../evidence/RUN_2026-12-30.md)), và một lần kiểm mô hình đóng băng trên bộ giả lập mới cũng ĐẠT
-([kết quả](../evidence/frozen_test_2026-12-30/RESULT.md)). Không phải nghiệm thu; hai số 30 px và 5% vẫn chưa được phê duyệt.
+([kết quả](../evidence/frozen_test_2026-12-30/RESULT.md)). Lượt 2027-01-02 thêm luật ảnh mờ và nhiễu, cũng ĐẠT ở fold ngoài
+([hồ sơ](../evidence/RUN_2027-01-02.md)). Không phải nghiệm thu; hai số 30 px và 5% vẫn chưa được phê duyệt.
