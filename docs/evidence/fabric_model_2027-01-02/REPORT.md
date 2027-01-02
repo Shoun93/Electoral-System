@@ -12,7 +12,7 @@ PM cho phép và ký rủi ro trước khi chạy; một agent chạy; một age
 - Mã: `c47728f`. Mô hình và ngưỡng đúng [bản đóng băng](../frozen_test_2027-01-02/FREEZE.json). 2500 phiếu giả lập của bộ seed 181120062, **đã xem** ở [lần kiểm một lần](../frozen_test_2027-01-02/RESULT.md).
 - Mạng: một máy, 3 tổ chức mỗi tổ chức một peer, một orderer Raft. Là mạng của [hồ sơ này](../fabric_2027-01-02/REPORT.md), được bật lại, không triển khai mới. Không có BFT.
 - Mô hình đọc lại 2500 ảnh. Mỗi phiếu có pseudoID và muối mới. Phiếu máy tự nhận mang nhãn kỹ thuật (1899); phiếu chờ duyệt mang `PENDING_REVIEW` (601), như trong `main.py`.
-- Gửi theo thứ tự cam kết, 10 luồng; chỉ xin endorsement ở Org2 và Org3. 25 tập, mỗi tập 100 phiếu.
+- Gửi theo thứ tự cam kết, 10 luồng; khi ghi phiếu chỉ xin endorsement ở Org2 và Org3. 25 tập, mỗi tập 100 phiếu.
 
 ## Kết quả
 
