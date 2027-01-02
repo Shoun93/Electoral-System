@@ -1,0 +1,26 @@
+{
+ "commit": "c47728fceba9e098191ac9b4ec76ddd435f57db8",
+ "code": {
+  "modules/ballot-validation-ai": "5ac376c6446d26b725f98758d98b8bf1074b3644",
+  "dataset/generate_dataset.py": "12dad72f76c21305b5c2ead1ca0b20887a24fedf"
+ },
+ "run_id": "20270102T045546Z-cfca9865",
+ "artifacts": {
+  "manifest.json": "816545e726e9390b6b020adc739a578fe170df95da8b99ddc62aa3bcd97f9e4d",
+  "thresholds.json": "871bbe3bd82209a4f8c5c558b23d1e61a9fa2fdbab2c21658279a7934b2f861e",
+  "models/mark_cnn.pt": "d9285c75cabeef08fa758be224a3f50193c28fd06c333a343f142c1dc1f48b14",
+  "models/hybrid_c45.json": "5f0782c33b8421cbeebb5376a109822a9a9da28d0f440e159d25fa19029f703f",
+  "models/stray_template.npz": "c375b0a62584e6074bc9ccb81982143187dc156da8599547c6f2324e6092073f"
+ },
+ "runtime": {
+  "torch": "2.13.0+cu129",
+  "numpy": "2.4.6",
+  "cv2": "5.1.0",
+  "pillow": "13.0.0",
+  "python": "3.11.18",
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+ },
+ "protocol_sha256": "18405426878d90157f60577c9f817b3985810c5247d9ee312da846cfde30b51c",
+ "script_sha256": "e847538601b6a977d0a98f35f2ba7118cd4971bd7456b8ec107b7bf8c707bb5a"
+}
