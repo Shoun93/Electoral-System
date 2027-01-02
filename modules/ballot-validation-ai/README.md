@@ -4,10 +4,11 @@ Module nghiên cứu phân loại phiếu bầu bằng CNN phát hiện dấu th
 kèm đánh giá selective classification và hash-chain cục bộ.
 `main.py` đã nối phép chọn nested group-aware OOF. Một lượt đầy đủ trên dữ liệu giả lập (2026-12-27) hoàn tất và
 **KHÔNG ĐẠT coverage**: [hồ sơ lượt chạy](../../docs/evidence/RUN_BD03_2026-12-27.md). Các lượt đến
-2026-12-29 dùng thiết kế cũ (mạng đọc ô chỉ báo có dấu hay không) và đều **KHÔNG ĐẠT**. Lượt 2026-12-30 với thiết kế hiện tại
-(mạng ba lớp, thêm luật nét lấn ra ngoài ô) **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-30.md).
+2026-12-29 dùng thiết kế cũ (mạng đọc ô chỉ báo có dấu hay không) và đều **KHÔNG ĐẠT**. Lượt 2026-12-30 (mạng ba lớp,
+thêm luật nét lấn ra ngoài ô, chưa có luật ảnh mờ và nhiễu) **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài: [hồ sơ](../../docs/evidence/RUN_2026-12-30.md).
 Mô hình đóng băng của lượt đó cũng ĐẠT trong một lần kiểm trên bộ giả lập mới: [kết quả](../../docs/evidence/frozen_test_2026-12-30/RESULT.md).
-Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu.
+Lượt mới nhất, 2027-01-02, thêm luật chuyển duyệt ảnh mờ và nhiễu và vẫn **ĐẠT** ở fold ngoài: [hồ sơ](../../docs/evidence/RUN_2027-01-02.md).
+Lần kiểm mô hình đóng băng chưa làm lại với luật này. Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu.
 
 > **Trạng thái:** đã có Phase 1 safeguards; ba cờ huấn luyện đã mở trên `main` (mục 4),
 > nên `predict.py` chỉ chạy được khi đã có một run hoàn tất trong `results_dir` (mục 5). Đây là demo nghiên cứu trên dữ liệu giả lập; không phải hệ thống kiểm phiếu
@@ -27,6 +28,9 @@ Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu.
   Luật thứ hai: phiếu đọc là valid mà có mảnh mực từ 30 px với ít nhất 5% nằm ngoài ô cũng vào PENDING_REVIEW (hai số này
   chọn trên dữ liệu giả lập phát triển, chưa được phê duyệt).
   Luật cần bản vẽ thẻ của bộ sinh, nên máy chạy `main.py` phải có đúng font đã dùng để sinh dữ liệu; [thiết kế](../../docs/design/stray_flag_fix.md).
+- src/quality_rule.py: ảnh có quá nhiều hạt nhỏ hoặc quá mờ thì vào PENDING_REVIEW; không đổi nhãn. Hai ngưỡng ở mục `quality`
+  của `configs/config.yaml` chọn trên dữ liệu giả lập, chưa được phê duyệt. `predict.py` dùng ngưỡng ghi trong run và từ chối
+  run chưa có chúng.
 - src/decision.py: confidence, PENDING_REVIEW, các chỉ số selective và nested group-aware OOF
   (`nested_group_oof` để ước lượng quy trình chọn, `select_final` để chọn cấu hình dùng thật).
 - src/ablation.py: báo cáo so sánh các bộ phân loại trên mảng dự đoán có sẵn (`python src/ablation.py

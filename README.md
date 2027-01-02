@@ -2,15 +2,15 @@
 
 Hệ thống kiểm phiếu bầu cử có trí tuệ nhân tạo, kết hợp sổ cái blockchain (Hyperledger Fabric) để lưu kết quả có thể kiểm chứng.
 
-> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2026-12-30 (dữ liệu 4.0), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)). Cả hai chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
+> Trạng thái: **demo nghiên cứu, chưa đạt nghiệm thu**. Module AI từng chạy end-to-end trên dữ liệu giả lập trước Phase 1 (HISTORICAL/UNVERIFIED, đánh dấu 2026-12-23 trên `48909f2`: không có log lưu lại). Phần chuyển `PENDING_REVIEW` ở lần đo trước **chưa đạt** ràng buộc Selective Risk ≤ 0.02. Các bảng số đo cũ là của dữ liệu phiên bản 2.0 và mã cũ hơn. Các lượt từ 2026-12-27 đến 2026-12-29 **KHÔNG ĐẠT** ([số đo](#lượt-bd-03-2026-12-27-dữ-liệu-30)). Lượt mới nhất, 2027-01-02 (dữ liệu 4.0, thêm luật chuyển duyệt ảnh mờ và nhiễu), **ĐẠT** ba giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Lượt 2026-12-30, chưa có luật đó, cũng **ĐẠT** ([hồ sơ](docs/evidence/RUN_2026-12-30.md)), và mô hình đóng băng của lượt đó **ĐẠT** trong một lần kiểm trên bộ giả lập mới ([kết quả](docs/evidence/frozen_test_2026-12-30/RESULT.md)); lần kiểm này chưa làm lại với luật mới. Tất cả chỉ trên dữ liệu giả lập, không phải nghiệm thu. Mã blockchain mới chạy tay trên một mạng Fabric cục bộ, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md)). PBFT chưa làm. Kiểm toán và kế hoạch: [`docs/audit`](docs/audit). Giới hạn và trạng thái từng tiêu chí: [release notes (bản nháp)](docs/release/RELEASE_NOTES.md).
 
-> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2026-12-30, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2026-12-30.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; ngày 2027-01-02 PM ký lại cho một lần triển khai Fabric trên máy cá nhân; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
+> **Phase 1:** đã có safeguard audit ([`docs/audit/phase1_status.md`](docs/audit/phase1_status.md)). Từ 2026-12-27 ba cờ huấn luyện đã mở trên `main` (PR #95). Một lượt đầy đủ trên dữ liệu giả lập **KHÔNG ĐẠT coverage** ([hồ sơ](docs/evidence/RUN_BD03_2026-12-27.md)); lượt mới nhất, 2027-01-02, **ĐẠT** giới hạn kỹ thuật D-18 ở fold ngoài ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Nghiệm thu Independent Test vẫn BLOCKED (PM-10). Chính sách kỹ thuật D-18 không phải kết luận pháp lý hay nghiệm thu mô hình. PM đã ký chấp nhận rủi ro tạm thời WP-07 (#80, 2026-12-26) chỉ cho dữ liệu giả lập, không triển khai Fabric; ngày 2027-01-02 PM ký lại cho một lần triển khai Fabric trên máy cá nhân; chữ ký không đóng phát hiện nào và không phải nghiệm thu Phase 1 (xem [release notes](docs/release/RELEASE_NOTES.md) mục 9).
 
 ## Các module
 
 | Module | Thư mục | Trạng thái | Mô tả |
 |---|---|---|---|
-| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2026-12-30, chỉ dữ liệu giả lập) đạt ba giới hạn kỹ thuật D-18 ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
+| Kiểm phiếu bằng AI | [`modules/ballot-validation-ai`](modules/ballot-validation-ai) | ⚠️ Chưa nghiệm thu; lượt mới nhất (2027-01-02, chỉ dữ liệu giả lập) đạt ba giới hạn kỹ thuật D-18 ở fold ngoài | Phân loại phiếu bằng mô hình lai CNN theo ô + C4.5 (có luật IF-THEN), chuyển `PENDING_REVIEW` theo ngưỡng , ghi kết quả lên hash-chain |
 | Sổ cái blockchain | [`modules/blockchain-ledger`](modules/blockchain-ledger) | ⚠️ Chaincode có unit test; đã chạy tay trên mạng Fabric 3 tổ chức, một máy, dữ liệu giả lập ([hồ sơ](docs/evidence/fabric_2027-01-02/REPORT.md), 2027-01-02); chưa có kiểm thử tự động trên mạng | Hyperledger Fabric 3.1.5, 3 tổ chức, endorsement 2-trong-3 (ghi private data cần Org2 và Org3), private data, gốc Merkle theo lô (đóng lô đang tắt cho đến B03) |
 | Đồng thuận PBFT | — | ❌ Chưa làm | Chỉ cấu hình Raft. SmartBFT (orderer BFT của Fabric 3.x) cần cụm orderer BFT (mẫu bốn node), chưa cấu hình |
 | Đăng ký/xác thực cử tri | — | ⛔ Ngoài phạm vi (R01, R02) | Dự án không xây phần này |
@@ -334,6 +334,7 @@ modules/ballot-validation-ai/
 │   ├── train_c45.py        # huấn luyện C4.5, in luật
 │   ├── train_cnn.py        # CNN toàn ảnh (đối chứng, có LayerNorm(128)) và CNN đọc ô ba lớp
 │   ├── stray_rule.py       # luật xử lý ảnh: dấu ngoài ô và nét lấn ra ngoài ô, làm cờ PENDING_REVIEW
+│   ├── quality_rule.py     # luật ảnh nhiều hạt hoặc mờ, làm cờ PENDING_REVIEW
 │   ├── decision.py         # PENDING_REVIEW, chỉ số selective, khóa phê duyệt, nested group-aware OOF
 │   ├── ablation.py         # báo cáo so sánh bộ phân loại trên mảng dự đoán có sẵn
 │   ├── cache.py            # cache xác suất CNN theo checksum (CACHE_SCHEMA_VERSION = 3)
@@ -459,6 +460,18 @@ Commit `1f3cc81`, 25 phút: **ĐẠT** giới hạn kỹ thuật ở ước lư�
 | Observed Test (chỉ mô tả) | 0.7800 | 0.0077 | 1.0000 |
 
 Phiếu `wrong_mark` gần như luôn phải để người duyệt. Vai trò của từng thành phần, đo trên Train của lượt này và chỉ mô tả: [ablation](docs/evidence/ablation_2026-12-30/REPORT.md). Lượt ngay trước (2026-12-29, thiết kế cũ, dữ liệu 4.0 seed 20261230) **KHÔNG ĐẠT**: coverage 0.4954, selective risk 0.0277.
+
+#### Lượt 2027-01-02 (cùng dữ liệu và mô hình, thêm luật ảnh mờ và nhiễu)
+
+Commit `c47728f`, 25 phút: **ĐẠT** giới hạn kỹ thuật ở ước lượng quy trình ([hồ sơ](docs/evidence/RUN_2027-01-02.md)). Các file mô hình trùng SHA-256 với lượt 2026-12-30, nên chênh lệch là do luật mới.
+
+| Đánh giá | Coverage (≥ 0.72) | Selective risk (≤ 0.02) | Interception (≥ 0.98) |
+|---|---|---|---|
+| Fold ngoài (ước lượng quy trình) | 0.7571 | 0.0091 | 0.9962 |
+| Cấu hình cuối trên OOF Train (dùng để chọn, lạc quan) | 0.7571 | 0.0091 | 0.9971 |
+| Observed Test (chỉ mô tả) | 0.7400 | 0.0027 | 1.0000 |
+
+Ở OOF cuối, luật thêm 47 phiếu vào diện duyệt: máy vốn đọc sai 4 và đọc đúng 43. Lần kiểm mô hình đóng băng ở mục trên chưa làm lại với luật này.
 
 ### MLOps tối thiểu
 
